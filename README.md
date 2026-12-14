@@ -1,7 +1,7 @@
 ﻿# Blechbrand
 
 Browser-Autokampfspiel (eigenes Konzept, siehe [docs/konzept.md](docs/konzept.md)).
-Aktueller Stand: **Prototyp 0.2** – der „Rostbüffel“ in einer zerbombten 3D-Dünenwüste voller Wachtürme.
+Aktueller Stand: **Prototyp 0.3** – vier Start-Chassis in einer zerbombten 3D-Dünenwüste mit Wachtürmen und Kistenroute.
 
 ## Starten
 
@@ -28,7 +28,8 @@ Jede gespeicherte Änderung am Code lädt die Seite automatisch neu (Live-Reload
 | 1 – 4 | Gekaufte Waffe wechseln |
 | Leertaste | Turbo (Driften lädt ihn auf) |
 | Shift | Handbremse / Drift |
-| B | Shop (Werkstatt) |
+| B | Shop (Werkstatt): Waffen kaufen, Fahrzeug wählen |
+| V | Kamera: hinter dem Auto (Standard) / von oben |
 | H · M · P · R | Hupe · Ton aus · Pause · Neustart |
 
 ## Spielablauf
@@ -38,7 +39,9 @@ Jede gespeicherte Änderung am Code lädt die Seite automatisch neu (Live-Reload
 - **Gold** ist selten: 1 Gold pro zerstörtem Turm.
 - **Shop (B):** Schrotschleuder (120 Silber), Funkenbogen (350 Silber), Ölwerfer (550 Silber), Kaktusrakete (5 Gold).
   Gekaufte Waffen und das Geld bleiben im Browser gespeichert.
-- **Wachtürme** greifen jeden Spieler an, der in ihrem roten Kreis ist. Zerstörte Türme werden nach 40 Sekunden wieder aufgebaut.
+- **Fahrzeuge (kostenlos, im Shop):** Sandfloh (Buggy, schnell und leicht), Rostbüffel (Pickup, Allrounder, mehr Rammschaden), Brummbär (Lastwagen, schwer und robust), Zischer (Sportcoupé, wendig, Turbo lädt schneller).
+- **Kistenroute:** 10 Holzkisten liegen auf einer Runde. Der gelbe Pfeil zeigt zur nächsten. Jede Kiste bringt 10 Silber, die ganze Runde 50 Silber extra, und die Bestzeit wird gespeichert.
+- **Vier Wachtürme** greifen jeden Spieler an, der in ihrem roten Kreis ist. Zerstörte Türme werden nach 40 Sekunden wieder aufgebaut.
   Ohne Waffe kann man Türme auch mit Schwung rammen.
 
 ## Karte „Glutkessel“
@@ -59,6 +62,7 @@ Die Geräusche (Motor mit Gangwechsel, Reifenquietschen, Waffen, Explosionen mit
 | `src/arena.ts` | Gelände und Kulisse der Karte |
 | `src/car.ts` | Fahrzeugmodell und Fahrphysik im Gelände |
 | `src/tower.ts` | Wachturm |
+| `src/vehicles.ts` | Die vier Start-Chassis und ihre Werte |
 | `src/weapons.ts` | Waffenliste und Preise |
 | `src/save.ts` | Spielstand (Silber, Gold, gekaufte Waffen) |
 | `src/hud.ts`, `src/style.css` | Anzeige und Shop im Werkstatt-Klemmbrett-Stil |

@@ -5,6 +5,8 @@ import { Hud } from './hud';
 import { heightAt, rayTerrain } from './arena';
 import { loadSave, resetSave, storeSave } from './save';
 import { WEAPONS, weaponDef, type WeaponId } from './weapons';
+import { vehicleDef, type VehicleId } from './vehicles';
+import { wrapAngle } from './render';
 import * as sfx from './sfx';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -53,6 +55,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyH' && state === 'play') sfx.horn();
   if (e.code === 'KeyR' && state === 'play') { game.reset(); hud.fritz('Neustart! Alle Türme stehen wieder.', 2.5); }
   if (e.code === 'KeyB') toggleShop();
+  if (e.code === 'KeyV') { camMode = camMode === 'chase' ? 'top' : 'chase'; hud.fritz(camMode === 'chase' ? 'Kamera: hinter dem Auto' : 'Kamera: von oben', 1.5); }
   if ((e.code === 'KeyP' || e.code === 'Escape') && state !== 'shop') togglePause();
   else if (e.code === 'Escape' && state === 'shop') toggleShop();
   const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
@@ -73,7 +76,7 @@ const aimPoint = new THREE.Vector3();
 function readInput(): PlayerInput {
   const k = (...c: string[]) => c.some((x) => keys.has(x));
   ray.setFromCamera(mouse, camera);
-  if (!rayTerrain(ray.ray.origin, ray.ray.direction, aimPoint)) aimPoint.set(game.player.x, game.player.y, game.player.z - 10);
+  if (!rayTerrain(ray.ray.origin, ray.ray.direction, aimPoint)) aimPoint.copy(ray.ray.direction).multiplyScalar(90).add(ray.ray.origin);
   return {
     throttle: (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0),
     steer: (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0),
@@ -130,6 +133,16 @@ hud.overlay.addEventListener('click', (e) => {
       hud.showShop(save);
       return;
     }
+    const car = el.dataset.car as VehicleId | undefined;
+    if (car) {
+      save.vehicle = car;
+      storeSave(save);
+      game.player.setVehicle(car);
+      game.player.hp = game.player.maxHp;
+      hud.fritz(`${vehicleDef(car).name} steht bereit!`, 2.5);
+      hud.showShop(save);
+      return;
+    }
     const eq = el.dataset.equip as WeaponId | undefined;
     if (eq) { equip(eq); hud.showShop(save); }
     return;
@@ -145,6 +158,8 @@ hud.showStart();
 function startGame() {
   sfx.init();
   game.reset();
+  camYaw = game.player.heading;
+  camPos.set(game.player.x - Math.sin(camYaw) * 12, game.player.y + 6, game.player.z - Math.cos(camYaw) * 12);
   state = 'play';
   hud.hideOverlay();
   hud.center('');
@@ -174,6 +189,8 @@ function engineSound(dt: number) {
   sfx.engine(rpm, throttle, skid, p.boosting, p.speed, state === 'play' && p.alive);
 }
 
+let camMode: 'chase' | 'top' = 'chase';
+let camYaw = 0;
 const camPos = new THREE.Vector3(0, 60, 60);
 const camLook = new THREE.Vector3();
 const tmpV = new THREE.Vector3();
@@ -192,21 +209,32 @@ function frame(now: number) {
   }
   engineSound(dt);
 
-  // Kamera folgt dem Spieler (auch in der Höhe), leicht in Zielrichtung verschoben
-  const lookX = p.x + (aimPoint.x - p.x) * 0.18;
-  const lookZ = p.z + (aimPoint.z - p.z) * 0.18;
-  camLook.lerp(tmpV.set(lookX, Math.max(p.y, heightAt(lookX, lookZ)), lookZ), 1 - Math.exp(-6 * dt));
-  camPos.lerp(tmpV.set(camLook.x, camLook.y + 40, camLook.z + 26), 1 - Math.exp(-6 * dt));
+  if (camMode === 'chase') {
+    // Standard: hinter dem Fahrzeug, leicht von oben. Die Kamera dreht weich mit der Fahrtrichtung.
+    camYaw += wrapAngle(p.heading - camYaw) * (1 - Math.exp(-4 * dt));
+    const bx = -Math.sin(camYaw), bz = -Math.cos(camYaw);
+    const back = 10 + p.radius * 2.6, up = 4.8 + p.radius * 1.3;
+    const cx = p.x + bx * back, cz = p.z + bz * back;
+    const cy = Math.max(p.y + up, heightAt(cx, cz) + 2.5);
+    camPos.lerp(tmpV.set(cx, cy, cz), 1 - Math.exp(-10 * dt));
+    camLook.lerp(tmpV.set(p.x - bx * 7, p.y + 1.8, p.z - bz * 7), 1 - Math.exp(-12 * dt));
+  } else {
+    // Draufsicht, leicht in Zielrichtung verschoben
+    const lookX = p.x + (aimPoint.x - p.x) * 0.18;
+    const lookZ = p.z + (aimPoint.z - p.z) * 0.18;
+    camLook.lerp(tmpV.set(lookX, Math.max(p.y, heightAt(lookX, lookZ)), lookZ), 1 - Math.exp(-6 * dt));
+    camPos.lerp(tmpV.set(camLook.x, camLook.y + 40, camLook.z + 26), 1 - Math.exp(-6 * dt));
+  }
   camera.position.copy(camPos);
   camera.lookAt(camLook);
   sun.position.set(camLook.x - 50, camLook.y + 70, camLook.z + 35);
   sun.target.position.copy(camLook);
 
   hud.bars(p);
-  hud.wallet(save, game.sessionTowers);
+  hud.wallet(save, game.sessionTowers, game.nextCrate);
   hud.update(dt);
   mapT -= dt;
-  if (mapT <= 0) { mapT = 0.1; hud.minimap(game.cars, game.towers, game.pickups); }
+  if (mapT <= 0) { mapT = 0.1; hud.minimap(game.cars, game.towers, game.pickups, game.crates, game.nextCrate); }
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);

@@ -232,6 +232,17 @@ export function crash(vol = 1) {
   metal(vol, 220, 0.5);
 }
 
+/** Holzkiste zerschlagen: Splittern und dumpfes Poltern */
+export function crate() {
+  if (!ctx) return;
+  noiseSrc(0.25).connect(filter('bandpass', 1500, 600, 0.2, 1.5)).connect(env(0.7, 0.001, 0.22, 0, 0.3));
+  tone('triangle', 180, 90, 0.15, env(0.6, 0.001, 0.15));
+  for (let i = 0; i < 5; i++) {
+    const dl = Math.random() * 0.15;
+    noiseSrc(0.03, dl).connect(filter('bandpass', 2500 + Math.random() * 2000, 2500, 0.03, 3, dl)).connect(env(0.3, 0.001, 0.03, dl));
+  }
+}
+
 /** Münzen einsammeln */
 export function coins() {
   if (!ctx) return;

@@ -16,12 +16,15 @@ interface Lob { x0: number; z0: number; y0: number; x1: number; z1: number; y1: 
 interface FirePatch { x: number; z: number; r: number; life: number; owner: Car; group: THREE.Group; }
 interface Zap { line: THREE.Line; life: number; }
 interface Pickup { x: number; z: number; type: PickupType; mesh: THREE.Object3D; active: boolean; respawn: number; }
+interface Crate { x: number; z: number; mesh: THREE.Group; taken: boolean; }
 interface Particle { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; grow: number; gravity: number; fade: boolean; }
 
 const TOWER_RESPAWN = 40;
 const REWARD_SILBER = 40;
 const REWARD_GOLD = 1;
 const COIN_VALUE = 15;
+const CRATE_VALUE = 10;
+const LAP_BONUS = 50;
 
 const FRITZ_TOWER = [
   'Turm umgelegt! Das gibt Silber in die Kasse!',
@@ -50,6 +53,11 @@ export class Game {
   particles: Particle[] = [];
   time = 0;
   sessionTowers = 0;
+  crates: Crate[] = [];
+  nextCrate = 0;
+  lapStart = -1;
+  private beacon!: THREE.Mesh;
+  private arrow!: THREE.Group;
 
   private pelletGeo = new THREE.SphereGeometry(0.16, 6, 4);
   private pelletMat = new THREE.MeshBasicMaterial({ color: 0xffe9a8 });
@@ -61,13 +69,14 @@ export class Game {
 
   constructor(private scene: THREE.Scene, private camera: THREE.Camera, private hud: Hud, public save: SaveData) {
     this.arena = new Arena(scene);
-    this.player = new Car('Du', 0x1fc8c0, true, scene);
+    this.player = new Car('Du', true, scene, save.vehicle);
     this.player.setWeapon(save.equipped);
     this.cars.push(this.player);
     for (const [x, z] of this.arena.towerSpots) this.towers.push(new Tower(x, z, scene));
     for (const s of this.arena.pickupSpots) {
       this.pickups.push({ x: s.x, z: s.z, type: s.type, mesh: this.pickupMesh(s.type), active: true, respawn: 0 });
     }
+    this.buildCrates();
     this.reset();
   }
 
@@ -82,6 +91,7 @@ export class Game {
     for (const t of this.towers) t.setAlive(true);
     for (const p of this.pickups) { p.active = true; p.mesh.visible = true; }
     this.sessionTowers = 0;
+    this.resetCrates();
     const [x, z] = this.safeSpawn();
     this.player.respawn(x, z, Math.atan2(-x, -z));
     this.player.invuln = 0;
@@ -117,6 +127,7 @@ export class Game {
     this.updateFires(dt);
     this.updateZaps(dt);
     this.updatePickups(dt);
+    this.updateCrates(dt);
     this.updateRespawns(dt);
     this.updateParticles(dt);
     this.arena.update(dt, this.time);
@@ -196,7 +207,7 @@ export class Game {
       c.vx -= 1.4 * vn * nx; c.vz -= 1.4 * vn * nz;
       const impact = -vn;
       if (impact > 8) {
-        this.damageTower(t, (impact - 6) * 2.2, c);
+        this.damageTower(t, (impact - 6) * 2.2 * c.def.ramBonus * c.mass / 1.4, c);
         this.damage(c, (impact - 8) * 0.8);
         this.sparks(c.x - nx * c.radius, c.y + 1, c.z - nz * c.radius, 14, 0xffc94a);
         sfx.crash(this.vol(c) * Math.min(1, impact / 22));
@@ -207,8 +218,8 @@ export class Game {
   // ---------- Waffen ----------
   private muzzleOf(c: Car): [number, number, number] {
     const a = c.aimAngle;
-    const tx = c.x - c.fx * 0.9, tz = c.z - c.fz * 0.9;
-    return [tx + Math.sin(a) * 1.9, c.y + 2.5, tz + Math.cos(a) * 1.9];
+    const tx = c.x + c.fx * c.turretZ, tz = c.z + c.fz * c.turretZ;
+    return [tx + Math.sin(a) * 1.9, c.y + c.turretY + 0.45, tz + Math.cos(a) * 1.9];
   }
 
   private fire(c: Car) {
@@ -567,6 +578,111 @@ export class Game {
         break;
       }
     }
+  }
+
+  // ---------- Kistenroute ----------
+  private buildCrates() {
+    const wood = 0x9a6a3a, dark = 0x5a3a20;
+    this.arena.cratePoints.forEach(([x, z], i) => {
+      const g = new THREE.Group();
+      const box = mesh(new THREE.BoxGeometry(1.8, 1.8, 1.8), wood);
+      box.position.y = 0.9;
+      g.add(box);
+      for (const ry of [0, Math.PI / 2]) {
+        const brace = mesh(new THREE.BoxGeometry(0.25, 2.3, 0.1), dark, { edges: false });
+        brace.position.set(0, 0.9, 0.92);
+        brace.rotation.z = 0.78;
+        const holder = new THREE.Group();
+        holder.rotation.y = ry;
+        holder.add(brace);
+        const back = brace.clone();
+        back.position.z = -0.92;
+        holder.add(back);
+        g.add(holder);
+      }
+      const label = this.numberSprite(String(i + 1));
+      label.position.y = 3;
+      g.add(label);
+      g.position.set(x, heightAt(x, z), z);
+      g.rotation.y = i * 0.7;
+      this.scene.add(g);
+      this.crates.push({ x, z, mesh: g, taken: false });
+    });
+    // Lichtsäule über der nächsten Kiste
+    this.beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 40, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd21a, transparent: true, opacity: 0.25, depthWrite: false, side: THREE.DoubleSide }));
+    this.scene.add(this.beacon);
+    // Richtungspfeil über dem eigenen Auto
+    this.arrow = new THREE.Group();
+    const head = mesh(new THREE.ConeGeometry(0.7, 1.6, 4), 0xffd21a);
+    head.rotation.x = Math.PI / 2;
+    head.position.z = 0.8;
+    this.arrow.add(head);
+    const tail = mesh(new THREE.BoxGeometry(0.4, 0.25, 1.2), 0xffd21a);
+    tail.position.z = -0.4;
+    this.arrow.add(tail);
+    this.scene.add(this.arrow);
+  }
+
+  private numberSprite(text: string): THREE.Sprite {
+    const c = document.createElement('canvas');
+    c.width = c.height = 64;
+    const g = c.getContext('2d')!;
+    g.fillStyle = '#f4e7c9';
+    g.beginPath(); g.arc(32, 32, 28, 0, 7); g.fill();
+    g.lineWidth = 5; g.strokeStyle = '#2a1d14'; g.stroke();
+    g.fillStyle = '#2a1d14';
+    g.font = 'bold 34px Impact, Arial Black, sans-serif';
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.fillText(text, 32, 35);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    const s = new THREE.Sprite(new THREE.SpriteMaterial({ map: t, depthTest: false }));
+    s.scale.set(1.6, 1.6, 1);
+    return s;
+  }
+
+  private resetCrates() {
+    for (const c of this.crates) { c.taken = false; c.mesh.visible = true; }
+    this.nextCrate = 0;
+    this.lapStart = -1;
+  }
+
+  private updateCrates(dt: number) {
+    const next = this.crates[this.nextCrate];
+    const p = this.player;
+    for (const [i, c] of this.crates.entries()) {
+      if (c.taken) continue;
+      c.mesh.children[0].scale.setScalar(i === this.nextCrate ? 1 + Math.sin(this.time * 6) * 0.05 : 0.85);
+    }
+    this.beacon.position.set(next.x, heightAt(next.x, next.z) + 20, next.z);
+    this.arrow.visible = p.alive;
+    this.arrow.position.set(p.x, p.y + p.turretY + 3.2 + Math.sin(this.time * 4) * 0.2, p.z);
+    this.arrow.rotation.y = Math.atan2(next.x - p.x, next.z - p.z);
+    if (!p.alive || (p.x - next.x) ** 2 + (p.z - next.z) ** 2 > 3 ** 2 || p.y > heightAt(next.x, next.z) + 3.5) return;
+    // Kiste zerschlagen
+    next.taken = true;
+    next.mesh.visible = false;
+    for (let i = 0; i < 12; i++) {
+      this.particle(next.x, heightAt(next.x, next.z) + 1, next.z, (Math.random() - 0.5) * 12, 4 + Math.random() * 6, (Math.random() - 0.5) * 12, 0.9, 0.3, 0x9a6a3a, 0, 22, false);
+    }
+    sfx.crate();
+    if (this.nextCrate === 0) this.lapStart = this.time;
+    this.save.silber += CRATE_VALUE;
+    let label = `Kiste ${this.nextCrate + 1}/10  +${CRATE_VALUE} Silber`;
+    this.nextCrate++;
+    if (this.nextCrate >= this.crates.length) {
+      const lap = this.time - this.lapStart;
+      const best = this.save.bestLap === null || lap < this.save.bestLap;
+      if (best) this.save.bestLap = lap;
+      this.save.silber += LAP_BONUS;
+      label = `Runde komplett! +${LAP_BONUS} Silber`;
+      this.hud.fritz(`Kistenrunde in ${lap.toFixed(1)} Sekunden${best ? ' – neue Bestzeit!' : '.'} Die Kisten liegen wieder bereit.`, 4);
+      sfx.coins();
+      this.resetCrates();
+    }
+    storeSave(this.save);
+    this.popAt(next.x, heightAt(next.x, next.z) + 3, next.z, label, true);
+    void dt;
   }
 
   // ---------- Partikel ----------

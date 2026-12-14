@@ -61,8 +61,14 @@ export class Arena {
   private ash!: THREE.Points;
 
   towerSpots: [number, number][] = [
-    [-40, -40], [35, -45], [0, 0], [-45, 30], [45, 25], [10, 55], [-10, -62],
+    [-40, -40], [35, -45], [-45, 30], [45, 25],
   ];
+  /** Kistenroute: eine Runde um die Kesselmitte, in dieser Reihenfolge abzufahren */
+  cratePoints: [number, number][] = Array.from({ length: 10 }, (_, i) => {
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+    const r = i % 2 === 0 ? 44 : 30;
+    return [Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r)] as [number, number];
+  });
   spawnPoints: [number, number][] = [
     [-62, -5], [62, -5], [-25, 62], [60, -62], [-60, -62], [55, 60],
   ];

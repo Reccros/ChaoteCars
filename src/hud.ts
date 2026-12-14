@@ -4,6 +4,7 @@ import type { Tower } from './tower';
 import { TOWER_RANGE } from './tower';
 import type { SaveData } from './save';
 import { WEAPONS, weaponDef } from './weapons';
+import { VEHICLES } from './vehicles';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -15,6 +16,8 @@ export class Hud {
   private silber = $('silber');
   private gold = $('gold');
   private towers = $('towers');
+  private crates = $('crates');
+  private carname = $('carname');
   private fritzEl = $('fritz');
   private centerEl = $('center');
   private pops = $('pops');
@@ -29,10 +32,12 @@ export class Hud {
     this.heat.style.width = `${car.heat * 100}%`;
     this.heat.classList.toggle('hot', car.overheated);
     this.turbo.style.width = `${car.turbo * 100}%`;
+    this.carname.textContent = car.def.name.toUpperCase();
     this.weapon.textContent = car.weapon ? weaponDef(car.weapon).name : 'keine – B für den Shop';
   }
 
-  wallet(save: SaveData, sessionTowers: number) {
+  wallet(save: SaveData, sessionTowers: number, crates: number) {
+    this.crates.textContent = `${crates}/10`;
     this.silber.textContent = String(save.silber);
     this.gold.textContent = String(save.gold);
     this.towers.textContent = String(sessionTowers);
@@ -88,7 +93,7 @@ export class Hud {
     return c;
   }
 
-  minimap(cars: Car[], towers: Tower[], pickups: { x: number; z: number; active: boolean; type: string }[]) {
+  minimap(cars: Car[], towers: Tower[], pickups: { x: number; z: number; active: boolean; type: string }[], crates: { x: number; z: number; taken: boolean }[], next: number) {
     const g = this.map;
     const W = 170;
     const s = W / (HALF * 2);
@@ -106,9 +111,19 @@ export class Hud {
       g.fillStyle = p.type === 'silber' ? '#e6ebf0' : p.type === 'wrench' ? '#3fae4b' : '#ff6a13';
       g.fillRect(X(p.x) - 1.5, X(p.z) - 1.5, 3, 3);
     }
+    g.strokeStyle = 'rgba(255,210,26,0.5)'; g.lineWidth = 1; g.setLineDash([3, 3]);
+    g.beginPath();
+    crates.forEach((c, i) => (i === 0 ? g.moveTo(X(c.x), X(c.z)) : g.lineTo(X(c.x), X(c.z))));
+    g.closePath(); g.stroke(); g.setLineDash([]);
+    crates.forEach((c, i) => {
+      if (c.taken) return;
+      g.fillStyle = i === next ? '#ffd21a' : '#9a6a3a';
+      const r = i === next ? 4 : 2.5;
+      g.fillRect(X(c.x) - r, X(c.z) - r, r * 2, r * 2);
+    });
     for (const c of cars) {
       if (!c.alive) continue;
-      g.fillStyle = '#1fc8c0';
+      g.fillStyle = '#' + c.color.toString(16).padStart(6, '0');
       g.strokeStyle = '#1e140c'; g.lineWidth = 1.5;
       g.save();
       g.translate(X(c.x), X(c.z));
@@ -122,7 +137,7 @@ export class Hud {
 
   showStart() {
     this.overlay.innerHTML = `
-      <div class="paper"><div class="tape"></div><div class="stamp">PROTOTYP 0.2</div>
+      <div class="paper"><div class="tape"></div><div class="stamp">PROTOTYP 0.3</div>
         <h1>BLECHBRAND</h1>
         <h2>Glutkessel – eine zerbombte Dünenwüste voller Wachtürme</h2>
         <table class="keys">
@@ -132,10 +147,11 @@ export class Hud {
           <tr><td>1 – 4</td><td>Gekaufte Waffe wechseln</td></tr>
           <tr><td>Leertaste</td><td>Turbo · Driften lädt ihn auf</td></tr>
           <tr><td>Shift</td><td>Handbremse / Drift</td></tr>
-          <tr><td>B</td><td>Shop (Werkstatt)</td></tr>
+          <tr><td>B</td><td>Shop (Werkstatt): Waffen und Fahrzeuge</td></tr>
+          <tr><td>V</td><td>Kamera: hinter dem Auto / von oben</td></tr>
           <tr><td>H · M · P · R</td><td>Hupe · Ton aus · Pause · Neustart</td></tr>
         </table>
-        <div>Du startest ohne Waffe. Sammle Silbermünzen ein, kauf dir im Shop die erste Waffe und leg die Türme um. Jeder Turm greift dich an, sobald du in seinem roten Kreis bist. Ein zerstörter Turm bringt Silber und Gold. Ohne Waffe kannst du Türme auch mit Schwung rammen.</div>
+        <div>Du startest ohne Waffe. Sammle Silbermünzen ein, kauf dir im Shop die erste Waffe und leg die Türme um. Jeder Turm greift dich an, sobald du in seinem roten Kreis bist. Ein zerstörter Turm bringt Silber und Gold. Ohne Waffe kannst du Türme auch mit Schwung rammen. Der gelbe Pfeil führt dich über die Kistenroute: 10 Kisten der Reihe nach einsammeln.</div>
         <div class="go">Klicken zum Losfahren!</div>
       </div>`;
     this.overlay.classList.add('on');
@@ -160,11 +176,22 @@ export class Hud {
       return `<tr><td class="num">${i + 1}</td><td><b>${w.name}</b><br><small>${w.desc}</small></td>
         <td class="price ${w.currency}">${owned ? '✓ gekauft' : `${w.price} ${cur}`}</td><td>${action}</td></tr>`;
     }).join('');
+    const star = (n: number) => '★'.repeat(n) + '☆'.repeat(5 - n);
+    const cars = VEHICLES.map((v) => {
+      const sel = save.vehicle === v.id;
+      return `<tr><td class="num"><span class="swatch" style="background:#${v.color.toString(16).padStart(6, '0')}"></span></td>
+        <td><b>${v.name}</b> <small>(${v.klasse})</small><br><small>${v.desc}</small></td>
+        <td class="stars"><small>Tempo ${star(v.stars.tempo)}<br>Panzerung ${star(v.stars.panzerung)}<br>Masse ${star(v.stars.masse)}</small></td>
+        <td>${sel ? '<span class="tag">im Einsatz</span>' : `<button data-car="${v.id}">Fahren</button>`}</td></tr>`;
+    }).join('');
     this.overlay.innerHTML = `
       <div class="paper shop"><div class="tape"></div><div class="stamp">WERKSTATT</div>
         <h1>SHOP</h1>
         <h2>Dein Geld: <span class="coin silber">${save.silber} Silber</span> · <span class="coin gold">${save.gold} Gold</span></h2>
+        <h3>Waffen</h3>
         <table>${rows}</table>
+        <h3>Fahrzeuge <small>(alle kostenlos)</small></h3>
+        <table>${cars}</table>
         <div class="shop-foot">
           <button data-close>Zurück auf die Piste (B)</button>
           <button class="ghost" data-reset>Spielstand zurücksetzen</button>

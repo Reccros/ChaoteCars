@@ -78,3 +78,8 @@ body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user
 .shop button.ghost { background: transparent; box-shadow: none; font-weight: normal; font-size: 13px; }
 .shop .tag { font-weight: bold; color: #2f7a2a; }
 .shop-foot { display: flex; justify-content: space-between; margin-top: 14px; }
+
+.shop h3 { margin: 14px 0 0; font-family: Impact, 'Arial Black', sans-serif; letter-spacing: 1px; color: #5a3d26; }
+.shop .stars { white-space: nowrap; color: #8a6a4a; line-height: 1.25; }
+.shop .swatch { display: inline-block; width: 18px; height: 18px; border: 2px solid #2a1d14; border-radius: 3px; }
+#overlay .shop { max-height: 92vh; overflow-y: auto; max-width: 780px; }

@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp, mesh, toon } from './render';
 import { HALF, gradAt, heightAt } from './arena';
 import type { WeaponId } from './weapons';
+import { vehicleDef, type VehicleDef, type VehicleId } from './vehicles';
 
 export interface Controls {
   throttle: number; // -1..1
@@ -44,8 +45,13 @@ export class Car {
   private tmpM = new THREE.Matrix4();
   ctl: Controls = { throttle: 0, steer: 0, drift: false, turbo: false, fire: false };
 
-  constructor(public name: string, public color: number, public isPlayer: boolean, scene: THREE.Scene) {
-    this.buildModel();
+  def: VehicleDef = vehicleDef('rostbueffel');
+  turretZ = -0.9;
+  turretY = 2.0;
+
+  constructor(public name: string, public isPlayer: boolean, scene: THREE.Scene, vehicle: VehicleId = 'rostbueffel') {
+    this.group.add(this.body);
+    this.setVehicle(vehicle);
     scene.add(this.group);
   }
 
@@ -53,51 +59,132 @@ export class Car {
   get fx() { return Math.sin(this.heading); }
   get fz() { return Math.cos(this.heading); }
   get aimAngle() { return Math.atan2(this.aimX - this.x, this.aimZ - this.z); }
+  get color() { return this.def.color; }
 
-  // "Rostbüffel": Pickup mit dicken Reifen, kleiner Kabine, Nieten und Rammbügel.
-  private buildModel() {
-    const accent = this.color;
-    const chassis = mesh(new THREE.BoxGeometry(2.5, 0.9, 4.3), accent);
-    chassis.position.y = 1.0;
-    this.body.add(chassis);
-    const bed = mesh(new THREE.BoxGeometry(2.3, 0.35, 1.7), 0x6b4a35);
-    bed.position.set(0, 1.6, -1.15);
-    this.body.add(bed);
-    const cabin = mesh(new THREE.BoxGeometry(2.0, 0.85, 1.4), 0x8a5a3c);
-    cabin.position.set(0, 1.85, 0.35);
-    this.body.add(cabin);
-    const glass = mesh(new THREE.BoxGeometry(1.7, 0.45, 0.1), 0x8fb0b5, { edges: false });
-    glass.position.set(0, 1.95, 1.07);
-    this.body.add(glass);
-    const bumper = mesh(new THREE.BoxGeometry(2.7, 0.5, 0.5), 0x3a2e26);
-    bumper.position.set(0, 0.85, 2.3);
-    this.body.add(bumper);
-    const rivetMat = toon(0x2a1d14);
-    for (const sx of [-1.26, 1.26]) {
-      for (let i = 0; i < 4; i++) {
-        const r = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 4), rivetMat);
-        r.position.set(sx, 1.2, -1.5 + i);
+  /** Chassis wechseln: Werte übernehmen und Modell neu bauen */
+  setVehicle(id: VehicleId) {
+    const d = vehicleDef(id);
+    this.def = d;
+    this.maxHp = d.maxHp;
+    this.hp = Math.min(this.hp, d.maxHp);
+    this.mass = d.mass;
+    this.radius = d.radius;
+    this.body.clear();
+    this.wheels = [];
+    this.turret.clear();
+    if (id === 'sandfloh') this.buildSandfloh();
+    else if (id === 'brummbaer') this.buildBrummbaer();
+    else if (id === 'zischer') this.buildZischer();
+    else this.buildRostbueffel();
+    const base = mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.45, 10), 0x4a4038);
+    this.turret.add(base);
+    this.turret.position.set(0, this.turretY, this.turretZ);
+    this.body.add(this.turret);
+    const w = this.weapon;
+    this.gun = null;
+    this.setWeapon(w);
+  }
+
+  private wheel(x: number, z: number, r: number, width: number) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, r, z);
+    const w = mesh(new THREE.CylinderGeometry(r, r, width, 14), 0x24201c);
+    w.rotation.z = Math.PI / 2;
+    pivot.add(w);
+    const hub = mesh(new THREE.CylinderGeometry(r * 0.42, r * 0.42, width + 0.05, 6), 0xbfb6a8, { edges: false });
+    hub.rotation.z = Math.PI / 2;
+    pivot.add(hub);
+    this.body.add(pivot);
+    this.wheels.push(pivot);
+  }
+
+  private part(geo: THREE.BufferGeometry, color: number, x: number, y: number, z: number, edges = true) {
+    const m = mesh(geo, color, { edges });
+    m.position.set(x, y, z);
+    this.body.add(m);
+    return m;
+  }
+
+  private rivets(x: number, y: number, z0: number, n: number) {
+    const mat = toon(0x2a1d14);
+    for (const sx of [-x, x]) {
+      for (let i = 0; i < n; i++) {
+        const r = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 4), mat);
+        r.position.set(sx, y, z0 + i);
         this.body.add(r);
       }
     }
-    for (const [sx, sz] of [[-1.35, 1.4], [1.35, 1.4], [-1.35, -1.4], [1.35, -1.4]]) {
-      const pivot = new THREE.Group();
-      pivot.position.set(sx, 0.7, sz);
-      const w = mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.65, 12), 0x24201c);
-      w.rotation.z = Math.PI / 2;
-      pivot.add(w);
-      const hub = mesh(new THREE.CylinderGeometry(0.3, 0.3, 0.7, 6), 0xbfb6a8, { edges: false });
-      hub.rotation.z = Math.PI / 2;
-      pivot.add(hub);
-      this.body.add(pivot);
-      this.wheels.push(pivot);
+  }
+
+  // Rostbüffel: Pickup mit dicken Reifen, kleiner Kabine, Nieten und Rammbügel
+  private buildRostbueffel() {
+    const c = this.def.color;
+    this.wheel(-1.35, 1.4, 0.7, 0.65); this.wheel(1.35, 1.4, 0.7, 0.65);
+    this.wheel(-1.35, -1.4, 0.7, 0.65); this.wheel(1.35, -1.4, 0.7, 0.65);
+    this.part(new THREE.BoxGeometry(2.5, 0.9, 4.3), c, 0, 1.0, 0);
+    this.part(new THREE.BoxGeometry(2.3, 0.35, 1.7), 0x6b4a35, 0, 1.6, -1.15);
+    this.part(new THREE.BoxGeometry(2.0, 0.85, 1.4), 0x8a5a3c, 0, 1.85, 0.35);
+    this.part(new THREE.BoxGeometry(1.7, 0.45, 0.1), 0x8fb0b5, 0, 1.95, 1.07, false);
+    this.part(new THREE.BoxGeometry(2.7, 0.5, 0.5), 0x3a2e26, 0, 0.85, 2.3);
+    for (const sx of [-0.8, 0.8]) this.part(new THREE.BoxGeometry(0.15, 0.9, 0.15), 0x3a2e26, sx, 1.2, 2.55, false);
+    this.rivets(1.26, 1.2, -1.5, 4);
+    this.turretZ = -0.9; this.turretY = 2.0;
+  }
+
+  // Sandfloh: offener Buggy mit Überrollbügel und riesigen Hinterrädern
+  private buildSandfloh() {
+    const c = this.def.color;
+    this.wheel(-1.2, 1.5, 0.55, 0.45); this.wheel(1.2, 1.5, 0.55, 0.45);
+    this.wheel(-1.3, -1.3, 0.85, 0.7); this.wheel(1.3, -1.3, 0.85, 0.7);
+    this.part(new THREE.BoxGeometry(1.4, 0.35, 3.8), 0x3a2e26, 0, 0.75, 0);
+    this.part(new THREE.BoxGeometry(1.7, 0.4, 1.4), c, 0, 1.0, 1.3);
+    this.part(new THREE.BoxGeometry(0.9, 0.6, 0.8), 0x4a3a30, 0, 1.2, -0.1);
+    const tube = 0x2f2a25;
+    for (const sx of [-0.65, 0.65]) {
+      this.part(new THREE.BoxGeometry(0.12, 1.3, 0.12), tube, sx, 1.65, -0.5, false);
+      const diag = this.part(new THREE.BoxGeometry(0.12, 0.12, 1.6), tube, sx, 2.0, 0.25, false);
+      diag.rotation.x = 0.45;
     }
-    // Waffenhalterung auf der Ladefläche (leer, bis eine Waffe gekauft ist)
-    const base = mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.45, 10), 0x4a4038);
-    this.turret.add(base);
-    this.turret.position.set(0, 2.0, -0.9);
-    this.body.add(this.turret);
-    this.group.add(this.body);
+    this.part(new THREE.BoxGeometry(1.42, 0.12, 0.12), tube, 0, 2.3, -0.5, false);
+    this.part(new THREE.BoxGeometry(1.9, 0.45, 0.9), c, 0, 1.25, -1.6);
+    this.part(new THREE.CylinderGeometry(0.18, 0.18, 0.9, 8), 0x5a5048, 0.5, 1.0, -2.2).rotation.x = Math.PI / 2;
+    this.turretZ = -1.5; this.turretY = 1.65;
+  }
+
+  // Brummbär: Lastwagen mit kantiger Kabine, Pritsche und drei Achsen
+  private buildBrummbaer() {
+    const c = this.def.color;
+    this.wheel(-1.45, 2.0, 0.85, 0.7); this.wheel(1.45, 2.0, 0.85, 0.7);
+    this.wheel(-1.45, -0.9, 0.85, 0.7); this.wheel(1.45, -0.9, 0.85, 0.7);
+    this.wheel(-1.45, -2.5, 0.85, 0.7); this.wheel(1.45, -2.5, 0.85, 0.7);
+    this.part(new THREE.BoxGeometry(2.6, 0.7, 6.2), 0x3a2e26, 0, 1.2, 0);
+    this.part(new THREE.BoxGeometry(2.7, 1.7, 1.9), c, 0, 2.35, 2.0);
+    this.part(new THREE.BoxGeometry(2.3, 0.6, 0.1), 0x8fb0b5, 0, 2.7, 2.97, false);
+    this.part(new THREE.BoxGeometry(2.9, 0.7, 0.5), 0x5a5048, 0, 1.2, 3.25);
+    for (const sx of [-0.9, -0.3, 0.3, 0.9]) this.part(new THREE.BoxGeometry(0.12, 0.5, 0.1), 0x2a1d14, sx, 1.25, 3.52, false);
+    this.part(new THREE.BoxGeometry(2.7, 0.25, 3.8), 0x6b4a35, 0, 1.7, -1.1);
+    for (const sx of [-1.3, 1.3]) this.part(new THREE.BoxGeometry(0.15, 0.6, 3.8), c, sx, 2.05, -1.1);
+    this.part(new THREE.CylinderGeometry(0.16, 0.16, 1.8, 8), 0x2f2a25, 1.2, 3.6, 1.2, false);
+    this.rivets(1.37, 2.0, 1.3, 2);
+    this.turretZ = -1.2; this.turretY = 2.1;
+  }
+
+  // Zischer: flaches Sportcoupé mit Heckflügel und Lufthutze
+  private buildZischer() {
+    const c = this.def.color;
+    this.wheel(-1.2, 1.45, 0.55, 0.5); this.wheel(1.2, 1.45, 0.55, 0.5);
+    this.wheel(-1.25, -1.4, 0.6, 0.6); this.wheel(1.25, -1.4, 0.6, 0.6);
+    this.part(new THREE.BoxGeometry(2.3, 0.6, 4.5), c, 0, 0.75, 0);
+    const nose = this.part(new THREE.BoxGeometry(2.2, 0.3, 1.2), c, 0, 0.95, 1.7);
+    nose.rotation.x = 0.12;
+    const cabin = this.part(new THREE.BoxGeometry(1.7, 0.55, 1.7), 0x2a2420, 0, 1.3, -0.2);
+    cabin.rotation.x = -0.08;
+    this.part(new THREE.BoxGeometry(1.5, 0.35, 0.08), 0x8fb0b5, 0, 1.3, 0.66, false);
+    this.part(new THREE.BoxGeometry(0.6, 0.25, 0.9), 0x2a2420, 0, 1.15, 1.2);
+    this.part(new THREE.BoxGeometry(2.2, 0.1, 0.55), 0x2a2420, 0, 1.55, -2.05);
+    for (const sx of [-0.8, 0.8]) this.part(new THREE.BoxGeometry(0.1, 0.5, 0.3), 0x2a2420, sx, 1.3, -2.05, false);
+    this.part(new THREE.BoxGeometry(0.5, 0.06, 4.0), 0xf4e7c9, 0, 1.06, 0.2, false);
+    this.turretZ = -1.25; this.turretY = 1.25;
   }
 
   private gun: THREE.Object3D | null = null;
@@ -163,12 +250,13 @@ export class Car {
 
   step(dt: number) {
     const c = this.ctl;
-    let grip = 7, drag = 0.25, accel = 30, maxSpeed = 30, steerRate = 2.7;
+    const d = this.def;
+    let grip = d.grip, drag = 0.25, accel = d.accel, maxSpeed = d.maxSpeed, steerRate = d.steer;
     this.drifting = c.drift && this.grounded;
     if (this.drifting) { grip *= 0.22; steerRate *= 1.35; }
     this.boosting = c.turbo && this.turbo > 0 && c.throttle > 0;
     if (this.boosting) {
-      accel *= 1.9; maxSpeed = 46;
+      accel *= 1.9; maxSpeed = d.maxSpeed * 1.5;
       this.turbo = Math.max(0, this.turbo - 0.33 * dt);
     }
 
@@ -187,7 +275,7 @@ export class Car {
       }
       if (fwd > maxSpeed) fwd *= Math.exp(-2 * dt);
       fwd *= Math.exp(-drag * dt);
-      if (Math.abs(lat) > 4 && this.speed > 10) this.turbo = Math.min(1, this.turbo + 0.16 * dt);
+      if (Math.abs(lat) > 4 && this.speed > 10) this.turbo = Math.min(1, this.turbo + 0.16 * d.turboCharge * dt);
       lat *= Math.exp(-grip * dt);
       const sf = clamp(fwd / 7, -1, 1);
       this.heading -= c.steer * steerRate * sf * dt;
