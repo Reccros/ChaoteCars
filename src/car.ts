@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { clamp, mesh, toon } from './render';
-import type { Arena, Surface } from './arena';
+import { HALF, gradAt, heightAt } from './arena';
+import type { WeaponId } from './weapons';
 
 export interface Controls {
   throttle: number; // -1..1
@@ -8,17 +9,9 @@ export interface Controls {
   drift: boolean;
   turbo: boolean;
   fire: boolean;
-  special: boolean;
 }
 
-export interface BotState {
-  thinkT: number;
-  target: Car | null;
-  goalX: number; goalZ: number;
-  stuckT: number; reverseT: number; reverseSteer: number;
-  orbit: number;
-  errX: number; errZ: number;
-}
+const G = 26; // Schwerkraft
 
 export class Car {
   group = new THREE.Group();
@@ -33,20 +26,23 @@ export class Car {
   hp = 100; maxHp = 100;
   heat = 0; overheated = false;
   turbo = 0.4;
-  special = 0;
-  fireCd = 0; specialCd = 0; jumpCd = 0;
+  weapon: WeaponId | null = null;
+  fireCd = 0;
   alive = true; respawnT = 0; invuln = 0;
-  kills = 0; deaths = 0;
-  lastHitBy: Car | null = null; lastHitT = -99;
-  aimX = 0; aimZ = 0;
-  surface: Surface = 'sand';
+  deaths = 0;
+  aimX = 0; aimY = 0; aimZ = 0;
   grounded = true;
   drifting = false;
+  boosting = false;
+  landing = 0;   // Aufprallstärke der letzten Landung (für Sound), wird vom Spiel zurückgesetzt
   smokeT = 0;
-  private lastGh = 0;
+  fwdSpeed = 0;
+  latSpeed = 0;
   private wheelSpin = 0;
-  ctl: Controls = { throttle: 0, steer: 0, drift: false, turbo: false, fire: false, special: false };
-  bot: BotState | null = null;
+  private up = new THREE.Vector3(0, 1, 0);
+  private tmpQ = new THREE.Quaternion();
+  private tmpM = new THREE.Matrix4();
+  ctl: Controls = { throttle: 0, steer: 0, drift: false, turbo: false, fire: false };
 
   constructor(public name: string, public color: number, public isPlayer: boolean, scene: THREE.Scene) {
     this.buildModel();
@@ -64,21 +60,18 @@ export class Car {
     const chassis = mesh(new THREE.BoxGeometry(2.5, 0.9, 4.3), accent);
     chassis.position.y = 1.0;
     this.body.add(chassis);
-    const bed = mesh(new THREE.BoxGeometry(2.3, 0.35, 1.7), 0x8a4a2a);
+    const bed = mesh(new THREE.BoxGeometry(2.3, 0.35, 1.7), 0x6b4a35);
     bed.position.set(0, 1.6, -1.15);
     this.body.add(bed);
-    const cabin = mesh(new THREE.BoxGeometry(2.0, 0.85, 1.4), 0xb5653c);
+    const cabin = mesh(new THREE.BoxGeometry(2.0, 0.85, 1.4), 0x8a5a3c);
     cabin.position.set(0, 1.85, 0.35);
     this.body.add(cabin);
-    const glass = mesh(new THREE.BoxGeometry(1.7, 0.45, 0.1), 0x9ad7e0, { edges: false });
+    const glass = mesh(new THREE.BoxGeometry(1.7, 0.45, 0.1), 0x8fb0b5, { edges: false });
     glass.position.set(0, 1.95, 1.07);
     this.body.add(glass);
-    const bumper = mesh(new THREE.BoxGeometry(2.7, 0.5, 0.5), 0x4a3a2e);
+    const bumper = mesh(new THREE.BoxGeometry(2.7, 0.5, 0.5), 0x3a2e26);
     bumper.position.set(0, 0.85, 2.3);
     this.body.add(bumper);
-    const stripe = mesh(new THREE.BoxGeometry(0.5, 0.05, 2.0), 0xf4e7c9, { edges: false });
-    stripe.position.set(0, 1.47, 1.2);
-    this.body.add(stripe);
     const rivetMat = toon(0x2a1d14);
     for (const sx of [-1.26, 1.26]) {
       for (let i = 0; i < 4; i++) {
@@ -99,57 +92,89 @@ export class Car {
       this.body.add(pivot);
       this.wheels.push(pivot);
     }
-    // Geschützturm mit Nietenkanone
-    const base = mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.45, 10), 0x5a5048);
+    // Waffenhalterung auf der Ladefläche (leer, bis eine Waffe gekauft ist)
+    const base = mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.45, 10), 0x4a4038);
     this.turret.add(base);
-    const barrel = mesh(new THREE.BoxGeometry(0.32, 0.32, 2.0), 0x3a332d);
-    barrel.position.set(0, 0.12, 1.0);
-    this.turret.add(barrel);
-    const tip = mesh(new THREE.BoxGeometry(0.45, 0.45, 0.25), accent);
-    tip.position.set(0, 0.12, 2.0);
-    this.turret.add(tip);
-    this.turret.position.set(0, 2.55, -0.9);
+    this.turret.position.set(0, 2.0, -0.9);
     this.body.add(this.turret);
     this.group.add(this.body);
   }
 
+  private gun: THREE.Object3D | null = null;
+  /** Baut das Waffenmodell auf dem Turm passend zur ausgerüsteten Waffe */
+  setWeapon(id: WeaponId | null) {
+    this.weapon = id;
+    if (this.gun) this.turret.remove(this.gun);
+    this.gun = null;
+    if (!id) return;
+    const g = new THREE.Group();
+    if (id === 'schrot') {
+      for (const sx of [-0.18, 0.18]) {
+        const b = mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.8, 8), 0x2f2a25);
+        b.rotation.x = Math.PI / 2;
+        b.position.set(sx, 0.35, 0.9);
+        g.add(b);
+      }
+      const stock = mesh(new THREE.BoxGeometry(0.7, 0.4, 0.8), 0x6b4a35);
+      stock.position.set(0, 0.35, 0);
+      g.add(stock);
+    } else if (id === 'funken') {
+      const coil = mesh(new THREE.CylinderGeometry(0.35, 0.35, 1.2, 10), 0xb87333);
+      coil.rotation.x = Math.PI / 2;
+      coil.position.set(0, 0.45, 0.6);
+      g.add(coil);
+      const tip = mesh(new THREE.SphereGeometry(0.35, 10, 8), 0x7fe7ff);
+      tip.position.set(0, 0.45, 1.35);
+      g.add(tip);
+    } else if (id === 'oel') {
+      const tank = mesh(new THREE.CylinderGeometry(0.4, 0.4, 1.1, 10), 0x2a2420);
+      tank.position.set(0, 0.8, -0.2);
+      g.add(tank);
+      const nozzle = mesh(new THREE.BoxGeometry(0.3, 0.3, 1.6), 0x5a5048);
+      nozzle.position.set(0, 0.45, 0.8);
+      g.add(nozzle);
+    } else {
+      for (const sx of [-0.3, 0.3]) {
+        const tube = mesh(new THREE.BoxGeometry(0.5, 0.5, 1.6), 0x3f6b3a);
+        tube.position.set(sx, 0.5, 0.4);
+        g.add(tube);
+      }
+    }
+    this.gun = g;
+    this.turret.add(g);
+  }
+
   placeAt(x: number, z: number, heading: number) {
-    this.x = x; this.z = z; this.y = 0;
+    this.x = x; this.z = z; this.y = heightAt(x, z);
     this.vx = this.vz = this.vy = 0;
     this.heading = heading;
-    this.lastGh = 0;
+    this.grounded = true;
   }
 
   respawn(x: number, z: number, heading: number) {
     this.placeAt(x, z, heading);
     this.hp = this.maxHp;
     this.heat = 0; this.overheated = false;
-    this.turbo = 0.4; this.special = 0;
+    this.turbo = 0.4;
     this.alive = true;
-    this.invuln = 2;
-    this.lastHitBy = null;
+    this.invuln = 2.5;
     this.group.visible = true;
   }
 
-  step(dt: number, arena: Arena) {
+  step(dt: number) {
     const c = this.ctl;
-    this.surface = arena.surfaceAt(this.x, this.z);
-    let grip = 7.5, drag = 0.25, accel = 32, maxSpeed = 30, steerRate = 2.7;
-    if (this.surface === 'salt') { grip = 1.4; }
-    if (this.surface === 'oil') { grip = 0.6; accel *= 0.8; }
-    if (this.surface === 'quicksand') { drag = 2.6; accel *= 0.45; maxSpeed = 11; }
+    let grip = 7, drag = 0.25, accel = 30, maxSpeed = 30, steerRate = 2.7;
     this.drifting = c.drift && this.grounded;
     if (this.drifting) { grip *= 0.22; steerRate *= 1.35; }
-    const boosting = c.turbo && this.turbo > 0 && c.throttle > 0;
-    if (boosting) {
+    this.boosting = c.turbo && this.turbo > 0 && c.throttle > 0;
+    if (this.boosting) {
       accel *= 1.9; maxSpeed = 46;
       this.turbo = Math.max(0, this.turbo - 0.33 * dt);
     }
 
     const fx = this.fx, fz = this.fz;
-    const rx = fz, rz = -fx; // Seitenrichtung
     let fwd = this.vx * fx + this.vz * fz;
-    let lat = this.vx * rx + this.vz * rz;
+    let lat = this.vx * fz - this.vz * fx;
 
     if (this.grounded) {
       if (c.throttle > 0) {
@@ -162,53 +187,70 @@ export class Car {
       }
       if (fwd > maxSpeed) fwd *= Math.exp(-2 * dt);
       fwd *= Math.exp(-drag * dt);
-      // Driften lädt den Turbo
-      if (Math.abs(lat) > 4 && this.speed > 10) this.turbo = Math.min(1, this.turbo + 0.16 * dt * (this.surface === 'salt' ? 1.8 : 1));
+      if (Math.abs(lat) > 4 && this.speed > 10) this.turbo = Math.min(1, this.turbo + 0.16 * dt);
       lat *= Math.exp(-grip * dt);
       const sf = clamp(fwd / 7, -1, 1);
       this.heading -= c.steer * steerRate * sf * dt;
       const nfx = Math.sin(this.heading), nfz = Math.cos(this.heading);
       this.vx = nfx * fwd + nfz * lat;
       this.vz = nfz * fwd - nfx * lat;
+      // Hangabtrieb: bergab wird man schneller, bergauf langsamer
+      const [gx, gz] = gradAt(this.x, this.z);
+      this.vx -= gx * G * 0.75 * dt;
+      this.vz -= gz * G * 0.75 * dt;
     }
+    this.fwdSpeed = fwd;
+    this.latSpeed = lat;
 
     this.x += this.vx * dt;
     this.z += this.vz * dt;
+    const lim = HALF - 1;
+    if (Math.abs(this.x) > lim) { this.x = Math.sign(this.x) * lim; this.vx *= -0.3; }
+    if (Math.abs(this.z) > lim) { this.z = Math.sign(this.z) * lim; this.vz *= -0.3; }
 
-    // Rampen und Sprünge
-    this.jumpCd -= dt;
-    const gh = arena.groundHeight(this.x, this.z);
-    if (this.y > gh + 0.05 || this.vy > 0) {
-      this.grounded = false;
-      this.vy -= 30 * dt;
-      this.y += this.vy * dt;
-      if (this.y <= gh) { this.y = gh; this.vy = 0; this.grounded = true; }
-    } else {
-      this.grounded = true;
-      if (gh < this.lastGh - 0.001 && this.speed > 10 && this.jumpCd <= 0) {
-        this.vy = 3 + this.speed * 0.33;
-        this.jumpCd = 0.5;
+    // Höhe: dem Gelände folgen, über Kuppen abheben
+    const gh = heightAt(this.x, this.z);
+    if (this.grounded) {
+      const implied = (gh - this.y) / dt;
+      const ballistic = this.y + (this.vy - G * dt) * dt;
+      // Nur abheben, wenn der Boden deutlich schneller wegfällt, als man fallen würde (Kuppe)
+      if (gh < ballistic - 0.03 && this.speed > 12) {
         this.grounded = false;
+        this.vy -= G * dt;
+        this.y += this.vy * dt;
       } else {
         this.y = gh;
+        this.vy = clamp(implied, -30, 25);
+      }
+    } else {
+      this.vy -= G * dt;
+      this.y += this.vy * dt;
+      if (this.y <= gh) {
+        this.landing = Math.max(0, -this.vy);
+        this.y = gh; this.vy = 0; this.grounded = true;
       }
     }
-    this.lastGh = gh;
 
-    // Waffen kühlen ab
-    this.fireCd -= dt; this.specialCd -= dt;
+    this.fireCd -= dt;
     this.heat = Math.max(0, this.heat - (c.fire ? 0.28 : 0.55) * dt);
     if (this.overheated && this.heat < 0.35) this.overheated = false;
     this.invuln = Math.max(0, this.invuln - dt);
     this.wheelSpin += fwd * dt / 0.7;
   }
 
-  syncVisual(time: number) {
+  syncVisual(time: number, dt: number) {
     this.group.position.set(this.x, this.y, this.z);
-    this.group.rotation.y = this.heading;
+    // Fahrzeug an den Hang anlegen
+    const [gx, gz] = gradAt(this.x, this.z);
+    const n = this.grounded ? new THREE.Vector3(-gx, 1, -gz).normalize() : this.up.set(0, 1, 0);
+    const f = new THREE.Vector3(this.fx, 0, this.fz);
+    f.addScaledVector(n, -f.dot(n)).normalize();
+    const r = new THREE.Vector3().crossVectors(n, f);
+    this.tmpM.makeBasis(r, n, f);
+    this.tmpQ.setFromRotationMatrix(this.tmpM);
+    this.group.quaternion.slerp(this.tmpQ, 1 - Math.exp(-14 * dt));
     this.turret.rotation.y = this.aimAngle - this.heading;
-    const lat = this.vx * this.fz - this.vz * this.fx;
-    this.body.rotation.z = clamp(lat * 0.012, -0.12, 0.12);
+    this.body.rotation.z = clamp(this.latSpeed * 0.012, -0.12, 0.12);
     this.body.rotation.x = this.grounded ? 0 : clamp(-this.vy * 0.02, -0.3, 0.3);
     for (let i = 0; i < 4; i++) {
       const w = this.wheels[i];

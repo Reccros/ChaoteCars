@@ -1,11 +1,11 @@
-# Blechbrand
+﻿# Blechbrand
 
 Browser-Autokampfspiel (eigenes Konzept, siehe [docs/konzept.md](docs/konzept.md)).
-Aktueller Stand: **Prototyp 0.1** – ein Fahrzeug („Rostbüffel“) auf der Wüsten-Arena „Glutkessel“ gegen 5 Bots.
+Aktueller Stand: **Prototyp 0.2** – der „Rostbüffel“ in einer zerbombten 3D-Dünenwüste voller Wachtürme.
 
 ## Starten
 
-**Am einfachsten:** Doppelklick auf `Blechbrand starten.bat`.
+**Am einfachsten:** Doppelklick auf `Blechbrand-starten.bat`.
 Beim ersten Mal werden die Pakete installiert, danach öffnet sich das Spiel im Browser unter http://localhost:5173.
 Das schwarze Fenster offen lassen, solange du spielst.
 
@@ -24,32 +24,44 @@ Jede gespeicherte Änderung am Code lädt die Seite automatisch neu (Live-Reload
 |---|---|
 | W A S D / Pfeile | Fahren und lenken |
 | Maus | Zielen |
-| Linke Maustaste | Nietenkanone (überhitzt bei Dauerfeuer) |
-| Rechte Maustaste | Kaktusrakete (aufsammeln, zielsuchend) |
+| Linke Maustaste | Schießen (gekaufte Waffe) |
+| 1 – 4 | Gekaufte Waffe wechseln |
 | Leertaste | Turbo (Driften lädt ihn auf) |
 | Shift | Handbremse / Drift |
+| B | Shop (Werkstatt) |
 | H · M · P · R | Hupe · Ton aus · Pause · Neustart |
 
-## Was im Prototyp drin ist
+## Spielablauf
 
-- Glutkessel mit allen Zonen aus dem Konzept: durchfahrbarer Wasserturm, Salzpfanne (rutschig), Solarfeld (Panele zerbrechen), Kaktushain (Kakteen fallen beim Rammen um), Ölgrube (Rakete setzt sie in Brand), Schrottcanyon, Treibsand, Dünenkamm mit Sprungrampen, zwei Container-Tribünen mit jubelnden Zuschauern
-- Arcade-Fahrphysik mit Drift, Turbo und Sprüngen
-- Nietenkanone mit Hitze, Kaktusrakete, Rammschaden
-- Power-ups: Schraubenschlüssel, Nitrokanister, Kaktusraketen
-- Staubteufel alle 90 Sekunden, Kommentator Funk-Fritz, Minikarte
-- Modus Schrottplatz-Rauferei (4 Minuten, jeder gegen jeden)
+- Du startest ohne Waffe und mit 150 Silber.
+- **Silber** gibt es für Münzstapel auf der Karte (15) und für zerstörte Türme (40).
+- **Gold** ist selten: 1 Gold pro zerstörtem Turm.
+- **Shop (B):** Schrotschleuder (120 Silber), Funkenbogen (350 Silber), Ölwerfer (550 Silber), Kaktusrakete (5 Gold).
+  Gekaufte Waffen und das Geld bleiben im Browser gespeichert.
+- **Wachtürme** greifen jeden Spieler an, der in ihrem roten Kreis ist. Zerstörte Türme werden nach 40 Sekunden wieder aufgebaut.
+  Ohne Waffe kann man Türme auch mit Schwung rammen.
+
+## Karte „Glutkessel“
+
+Eine verwüstete Wüste nach dem Krieg: Dünen mit Höhen und Tiefen, Bombenkrater, Brandflecken,
+Ruinen, Wracks und Rauchsäulen am Rand, Asche in der Luft. In der Spielfläche gibt es keine festen Hindernisse.
+Über Dünenkämme springt man bei hohem Tempo.
 
 Alle Grafiken und Geräusche werden im Code erzeugt, es gibt keine fremden Assets.
+Die Geräusche (Motor mit Gangwechsel, Reifenquietschen, Waffen, Explosionen mit Hall) werden live synthetisiert.
 
 ## Projektaufbau
 
 | Datei | Inhalt |
 |---|---|
-| `src/main.ts` | Start, Eingabe, Kamera, Spielschleife |
-| `src/game.ts` | Spiellogik: Waffen, Schaden, Bots, Power-ups, Staubteufel |
-| `src/arena.ts` | Karte „Glutkessel“ |
-| `src/car.ts` | Fahrzeugmodell und Fahrphysik |
-| `src/hud.ts`, `src/style.css` | Anzeige im Werkstatt-Klemmbrett-Stil |
+| `src/main.ts` | Start, Eingabe, Kamera, Shop-Bedienung, Motorgeräusch |
+| `src/game.ts` | Spiellogik: Waffen, Türme, Schaden, Einsammeln |
+| `src/arena.ts` | Gelände und Kulisse der Karte |
+| `src/car.ts` | Fahrzeugmodell und Fahrphysik im Gelände |
+| `src/tower.ts` | Wachturm |
+| `src/weapons.ts` | Waffenliste und Preise |
+| `src/save.ts` | Spielstand (Silber, Gold, gekaufte Waffen) |
+| `src/hud.ts`, `src/style.css` | Anzeige und Shop im Werkstatt-Klemmbrett-Stil |
 | `src/sfx.ts` | Synthetische Soundeffekte |
 
 Technik: TypeScript, Three.js, Vite.

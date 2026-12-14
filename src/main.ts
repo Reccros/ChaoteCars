@@ -2,6 +2,9 @@ import './style.css';
 import * as THREE from 'three';
 import { Game, type PlayerInput } from './game';
 import { Hud } from './hud';
+import { heightAt, rayTerrain } from './arena';
+import { loadSave, resetSave, storeSave } from './save';
+import { WEAPONS, weaponDef, type WeaponId } from './weapons';
 import * as sfx from './sfx';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -10,21 +13,22 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
+// Nachkriegs-Stimmung: Dunst, fahles Licht durch Rauch und Staub
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0xf6c98a);
-scene.fog = new THREE.Fog(0xf6c98a, 110, 260);
-
-// Grelles Mittagslicht
-scene.add(new THREE.HemisphereLight(0xfff1d6, 0xb07a45, 1.3));
-const sun = new THREE.DirectionalLight(0xffffff, 2.4);
-sun.position.set(40, 90, 30);
+const haze = 0x8c8173;
+scene.background = new THREE.Color(haze);
+scene.fog = new THREE.Fog(haze, 70, 230);
+scene.add(new THREE.HemisphereLight(0xd8c8b0, 0x4a3c30, 1.1));
+const sun = new THREE.DirectionalLight(0xffd9a8, 2.0);
+sun.position.set(-50, 70, 35);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -95, right: 95, top: 95, bottom: -95, near: 1, far: 250 });
-sun.shadow.bias = -0.0005;
+Object.assign(sun.shadow.camera, { left: -100, right: 100, top: 100, bottom: -100, near: 1, far: 260 });
+sun.shadow.bias = -0.0006;
 scene.add(sun);
+scene.add(sun.target);
 
-const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 600);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 700);
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
@@ -33,67 +37,118 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
+const save = loadSave();
 const hud = new Hud();
-const game = new Game(scene, camera, hud);
+const game = new Game(scene, camera, hud, save);
 
 // ---------- Eingabe ----------
 const keys = new Set<string>();
 const mouse = new THREE.Vector2();
-let lmb = false, rmb = false;
+let lmb = false;
 addEventListener('keydown', (e) => {
   keys.add(e.code);
-  if (e.code === 'Space' || e.code.startsWith('Arrow')) e.preventDefault();
+  if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Tab') e.preventDefault();
   if (e.repeat) return;
-  if (e.code === 'KeyM') hud.fritz(sfx.toggleMute() ? 'Ton aus. Funk-Fritz schmollt.' : 'Ton wieder an!', 2);
+  if (e.code === 'KeyM') hud.fritz(sfx.toggleMute() ? 'Ton aus.' : 'Ton wieder an!', 2);
   if (e.code === 'KeyH' && state === 'play') sfx.horn();
-  if (e.code === 'KeyR' && state !== 'start') startRound();
-  if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
+  if (e.code === 'KeyR' && state === 'play') { game.reset(); hud.fritz('Neustart! Alle Türme stehen wieder.', 2.5); }
+  if (e.code === 'KeyB') toggleShop();
+  if ((e.code === 'KeyP' || e.code === 'Escape') && state !== 'shop') togglePause();
+  else if (e.code === 'Escape' && state === 'shop') toggleShop();
+  const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
+  if (n >= 0 && state === 'play') equip(WEAPONS[n].id, true);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => { keys.clear(); lmb = rmb = false; });
+addEventListener('blur', () => { keys.clear(); lmb = false; });
 canvas.addEventListener('mousemove', (e) => {
   mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
 });
-canvas.addEventListener('mousedown', (e) => { if (e.button === 0) lmb = true; if (e.button === 2) rmb = true; });
-addEventListener('mouseup', (e) => { if (e.button === 0) lmb = false; if (e.button === 2) rmb = false; });
+canvas.addEventListener('mousedown', (e) => { if (e.button === 0) lmb = true; });
+addEventListener('mouseup', (e) => { if (e.button === 0) lmb = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
 
 const ray = new THREE.Raycaster();
-const aimPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.5);
 const aimPoint = new THREE.Vector3();
 
 function readInput(): PlayerInput {
   const k = (...c: string[]) => c.some((x) => keys.has(x));
   ray.setFromCamera(mouse, camera);
-  if (!ray.ray.intersectPlane(aimPlane, aimPoint)) aimPoint.set(game.player.x, 0, game.player.z - 10);
+  if (!rayTerrain(ray.ray.origin, ray.ray.direction, aimPoint)) aimPoint.set(game.player.x, game.player.y, game.player.z - 10);
   return {
     throttle: (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0),
     steer: (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0),
     drift: k('ShiftLeft', 'ShiftRight'),
     turbo: k('Space'),
     fire: lmb,
-    special: rmb,
     aimX: aimPoint.x,
+    aimY: aimPoint.y + 1.5,
     aimZ: aimPoint.z,
   };
 }
 
-// ---------- Spielablauf ----------
-let state: 'start' | 'play' | 'pause' | 'end' = 'start';
-hud.showStart();
-hud.overlay.addEventListener('click', () => {
+// ---------- Shop ----------
+function equip(id: WeaponId, fromKey = false) {
+  if (!save.owned.includes(id)) {
+    if (fromKey) hud.fritz(`${weaponDef(id).name} hast du noch nicht. Ab in den Shop (B)!`, 2.5);
+    return;
+  }
+  save.equipped = id;
+  storeSave(save);
+  game.player.setWeapon(id);
+}
+
+function toggleShop() {
+  if (state === 'play') { state = 'shop'; lmb = false; hud.showShop(save); }
+  else if (state === 'shop') { state = 'play'; hud.hideOverlay(); }
+}
+
+hud.overlay.addEventListener('click', (e) => {
   sfx.init();
-  if (state === 'start' || state === 'end') startRound();
+  const el = (e.target as HTMLElement).closest('button');
+  if (state === 'shop') {
+    if (!el) return;
+    if (el.dataset.close !== undefined) { toggleShop(); return; }
+    if (el.dataset.reset !== undefined) {
+      if (confirm('Spielstand wirklich zurücksetzen? Silber, Gold und gekaufte Waffen gehen verloren.')) {
+        resetSave(save);
+        game.player.setWeapon(null);
+        hud.showShop(save);
+      }
+      return;
+    }
+    const buy = el.dataset.buy as WeaponId | undefined;
+    if (buy) {
+      const w = weaponDef(buy);
+      const have = w.currency === 'gold' ? save.gold : save.silber;
+      if (have < w.price || save.owned.includes(buy)) return;
+      if (w.currency === 'gold') save.gold -= w.price; else save.silber -= w.price;
+      save.owned.push(buy);
+      storeSave(save);
+      equip(buy);
+      sfx.buy();
+      hud.fritz(`${w.name} gekauft und montiert! Zeig den Türmen, wer hier der Chef ist!`, 3);
+      hud.showShop(save);
+      return;
+    }
+    const eq = el.dataset.equip as WeaponId | undefined;
+    if (eq) { equip(eq); hud.showShop(save); }
+    return;
+  }
+  if (state === 'start') startGame();
   else if (state === 'pause') { state = 'play'; hud.hideOverlay(); }
 });
 
-function startRound() {
+// ---------- Spielablauf ----------
+let state: 'start' | 'play' | 'pause' | 'shop' = 'start';
+hud.showStart();
+
+function startGame() {
   sfx.init();
   game.reset();
   state = 'play';
   hud.hideOverlay();
   hud.center('');
-  hud.fritz('Willkommen im Glutkessel! Motoren an, Hirn aus und los!', 4);
+  hud.fritz(save.owned.length ? 'Zurück im Glutkessel! Die Türme warten schon.' : 'Willkommen im Glutkessel! Sammle Silber und hol dir im Shop (B) deine erste Waffe.', 4.5);
 }
 
 function togglePause() {
@@ -101,8 +156,27 @@ function togglePause() {
   else if (state === 'pause') { state = 'play'; hud.hideOverlay(); }
 }
 
+// Motor: einfache Gangschaltung, damit die Drehzahl realistisch steigt und fällt
+const GEARS = [0, 8, 15, 23, 32, 48];
+let rpm = 900;
+function engineSound(dt: number) {
+  const p = game.player;
+  const sp = Math.abs(p.fwdSpeed);
+  let gear = 1;
+  while (gear < GEARS.length - 1 && sp > GEARS[gear]) gear++;
+  const lo = GEARS[gear - 1], hi = GEARS[gear];
+  const throttle = state === 'play' && p.alive ? Math.abs(p.ctl.throttle) : 0;
+  let target = 1100 + Math.min(1, (sp - lo) / (hi - lo)) * 4800;
+  if (!p.grounded || (p.drifting && throttle > 0)) target = Math.max(target, 3500 + throttle * 2500); // Räder drehen frei
+  if (sp < 2) target = 900 + throttle * 1800;
+  rpm += (target - rpm) * (1 - Math.exp(-(target > rpm ? 9 : 5) * dt));
+  const skid = p.grounded ? Math.min(1, Math.max(0, Math.abs(p.latSpeed) - 3) / 10) : 0;
+  sfx.engine(rpm, throttle, skid, p.boosting, p.speed, state === 'play' && p.alive);
+}
+
 const camPos = new THREE.Vector3(0, 60, 60);
 const camLook = new THREE.Vector3();
+const tmpV = new THREE.Vector3();
 let last = performance.now();
 let mapT = 0;
 
@@ -114,24 +188,25 @@ function frame(now: number) {
 
   if (state === 'play') {
     game.update(dt, readInput());
-    if (game.over) { state = 'end'; setTimeout(() => hud.showEnd(game.cars), 1500); }
     hud.center(p.alive ? '' : `Verschrottet! Zurück in ${Math.ceil(p.respawnT)}…`);
   }
+  engineSound(dt);
 
-  // Kamera folgt dem Spieler, leicht in Zielrichtung verschoben
+  // Kamera folgt dem Spieler (auch in der Höhe), leicht in Zielrichtung verschoben
   const lookX = p.x + (aimPoint.x - p.x) * 0.18;
   const lookZ = p.z + (aimPoint.z - p.z) * 0.18;
-  camLook.lerp(new THREE.Vector3(lookX, 0, lookZ), 1 - Math.exp(-6 * dt));
-  camPos.lerp(new THREE.Vector3(camLook.x, 44, camLook.z + 27), 1 - Math.exp(-6 * dt));
+  camLook.lerp(tmpV.set(lookX, Math.max(p.y, heightAt(lookX, lookZ)), lookZ), 1 - Math.exp(-6 * dt));
+  camPos.lerp(tmpV.set(camLook.x, camLook.y + 40, camLook.z + 26), 1 - Math.exp(-6 * dt));
   camera.position.copy(camPos);
   camera.lookAt(camLook);
+  sun.position.set(camLook.x - 50, camLook.y + 70, camLook.z + 35);
+  sun.target.position.copy(camLook);
 
   hud.bars(p);
-  hud.time(game.matchLeft);
-  hud.scoreLine(p.kills, game.rank(), game.cars.length);
+  hud.wallet(save, game.sessionTowers);
   hud.update(dt);
   mapT -= dt;
-  if (mapT <= 0) { mapT = 0.1; hud.minimap(game.arena, game.cars, game.pickups, game.devil); }
+  if (mapT <= 0) { mapT = 0.1; hud.minimap(game.cars, game.towers, game.pickups); }
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);

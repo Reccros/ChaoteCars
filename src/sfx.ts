@@ -1,102 +1,351 @@
-// Alle Geräusche werden live synthetisiert: keine fremden Audiodateien.
+// Alle Geräusche werden live mit der Web-Audio-API erzeugt: keine fremden Audiodateien.
+// Für einen realistischeren Klang gibt es einen Hall (Faltung mit erzeugter Impulsantwort),
+// mehrschichtige Schüsse (Knall, Körper, Druckwelle, Nachhall) und einen Motor mit Gangwechseln.
 
 let ctx: AudioContext | null = null;
 let master!: GainNode;
+let verb!: ConvolverNode;
+let verbSend!: GainNode;
 let noise!: AudioBuffer;
 let muted = false;
-const VOL = 0.35;
+const VOL = 0.5;
+
+// Motor
+let engineGain!: GainNode;
+let engineFilter!: BiquadFilterNode;
+let engineOscs: OscillatorNode[] = [];
+const engineRatios: number[] = [];
+let intakeFilter!: BiquadFilterNode;
+let intakeGain!: GainNode;
+let skidGain!: GainNode;
+let skidFilter!: BiquadFilterNode;
+let turboOsc!: OscillatorNode;
+let turboGain!: GainNode;
+let windGain!: GainNode;
 
 export function init() {
   if (ctx) { void ctx.resume(); return; }
   ctx = new AudioContext();
   master = ctx.createGain();
   master.gain.value = muted ? 0 : VOL;
-  master.connect(ctx.destination);
-  noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const comp = ctx.createDynamicsCompressor();
+  comp.threshold.value = -14;
+  comp.ratio.value = 4;
+  master.connect(comp).connect(ctx.destination);
+
+  noise = ctx.createBuffer(1, ctx.sampleRate * 2, ctx.sampleRate);
   const d = noise.getChannelData(0);
   for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
+
+  // Hall: offenes Gelände mit kurzer, rauer Reflexion
+  verb = ctx.createConvolver();
+  const len = Math.floor(ctx.sampleRate * 2.2);
+  const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let ch = 0; ch < 2; ch++) {
+    const data = ir.getChannelData(ch);
+    for (let i = 0; i < len; i++) {
+      const t = i / ctx.sampleRate;
+      const echo = t > 0.18 && t < 0.24 ? 1.8 : 1; // ein Echo von den Ruinen
+      data[i] = (Math.random() * 2 - 1) * Math.exp(-t * 2.6) * echo * 0.6;
+    }
+  }
+  verb.buffer = ir;
+  verbSend = ctx.createGain();
+  verbSend.gain.value = 0.35;
+  verbSend.connect(verb).connect(master);
+
+  buildEngine();
 }
 
 export function toggleMute(): boolean {
   muted = !muted;
-  if (ctx) master.gain.value = muted ? 0 : VOL;
+  if (ctx) master.gain.setTargetAtTime(muted ? 0 : VOL, ctx.currentTime, 0.02);
   return muted;
 }
 
-function gain(v: number, attack: number, decay: number): GainNode {
+// ---------- Bausteine ----------
+const now = () => ctx!.currentTime;
+
+function env(v: number, attack: number, decay: number, delay = 0, reverb = 0): GainNode {
   const g = ctx!.createGain();
-  const t = ctx!.currentTime;
+  const t = now() + delay;
   g.gain.setValueAtTime(0.0001, t);
   g.gain.linearRampToValueAtTime(v, t + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
   g.connect(master);
+  if (reverb > 0) {
+    const s = ctx!.createGain();
+    s.gain.value = reverb;
+    g.connect(s).connect(verbSend);
+  }
   return g;
 }
 
-function osc(type: OscillatorType, f0: number, f1: number, dur: number, g: GainNode) {
+function noiseSrc(dur: number, delay = 0): AudioBufferSourceNode {
+  const s = ctx!.createBufferSource();
+  s.buffer = noise;
+  s.loop = true;
+  const t = now() + delay;
+  s.start(t, Math.random() * 1.5);
+  s.stop(t + dur + 0.05);
+  return s;
+}
+
+function filter(type: BiquadFilterType, f0: number, f1 = f0, dur = 0.1, q = 0.7, delay = 0): BiquadFilterNode {
+  const f = ctx!.createBiquadFilter();
+  f.type = type;
+  f.Q.value = q;
+  const t = now() + delay;
+  f.frequency.setValueAtTime(f0, t);
+  if (f1 !== f0) f.frequency.exponentialRampToValueAtTime(f1, t + dur);
+  return f;
+}
+
+function tone(type: OscillatorType, f0: number, f1: number, dur: number, out: AudioNode, delay = 0) {
   const o = ctx!.createOscillator();
-  const t = ctx!.currentTime;
   o.type = type;
+  const t = now() + delay;
   o.frequency.setValueAtTime(f0, t);
-  o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
-  o.connect(g);
+  if (f1 !== f0) o.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  o.connect(out);
   o.start(t);
   o.stop(t + dur + 0.05);
 }
 
-function burst(filter: BiquadFilterType, freq: number, dur: number, g: GainNode) {
-  const s = ctx!.createBufferSource();
-  s.buffer = noise;
-  const f = ctx!.createBiquadFilter();
-  f.type = filter;
-  f.frequency.value = freq;
-  s.connect(f).connect(g);
-  s.start();
-  s.stop(ctx!.currentTime + dur);
+function distortion(amount: number): WaveShaperNode {
+  const w = ctx!.createWaveShaper();
+  const n = 1024, curve = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const x = (i / (n - 1)) * 2 - 1;
+    curve[i] = Math.tanh(x * amount);
+  }
+  w.curve = curve;
+  return w;
 }
 
-export function shot(vol = 1) {
-  if (!ctx || vol < 0.03) return;
-  osc('square', 1100, 180, 0.06, gain(0.09 * vol, 0.002, 0.06));
+/** Metallischer Klang: unharmonische Teiltöne wie bei angeschlagenem Blech */
+function metal(vol: number, base: number, dur: number, delay = 0) {
+  for (const [ratio, amp] of [[1, 1], [2.76, 0.6], [5.4, 0.4], [8.93, 0.25]] as const) {
+    tone('sine', base * ratio, base * ratio * 0.98, dur, env(0.12 * vol * amp, 0.001, dur / ratio ** 0.5, delay, 0.2), delay);
+  }
 }
 
-export function hit(vol = 1) {
-  if (!ctx || vol < 0.03) return;
-  burst('highpass', 2500, 0.06, gain(0.12 * vol, 0.002, 0.05));
+// ---------- Waffen ----------
+/** Schrotschleuder: harter Knall, Druckwelle, Hall, danach das Durchladen */
+export function shotgun(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  noiseSrc(0.12).connect(filter('highpass', 1800)).connect(env(1.0 * vol, 0.001, 0.07, 0, 0.6));
+  noiseSrc(0.35).connect(filter('lowpass', 2400, 300, 0.3)).connect(env(0.9 * vol, 0.002, 0.3, 0, 0.8));
+  tone('sine', 150, 42, 0.18, env(1.0 * vol, 0.001, 0.2));
+  // Durchladen (Klick-klack)
+  for (const dl of [0.32, 0.45]) {
+    noiseSrc(0.03, dl).connect(filter('bandpass', 3200, 3200, 0.03, 4, dl)).connect(env(0.35 * vol, 0.001, 0.03, dl));
+    metal(0.5 * vol, 1400 + dl * 400, 0.06, dl);
+  }
 }
 
-export function crash(vol = 1) {
-  if (!ctx || vol < 0.03) return;
-  burst('bandpass', 700, 0.3, gain(0.45 * vol, 0.004, 0.25));
-  osc('triangle', 160, 60, 0.15, gain(0.3 * vol, 0.002, 0.14));
+/** Funkenbogen: knisternder Lichtbogen mit Netzbrummen */
+export function zap(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  const g = ctx.createGain();
+  const steps = 14, t = now();
+  g.gain.setValueAtTime(0, t);
+  for (let i = 1; i <= steps; i++) g.gain.setValueAtTime(Math.random() * Math.random() * 0.8 * vol, t + (i / steps) * 0.13);
+  g.gain.setValueAtTime(0, t + 0.14);
+  g.connect(master);
+  noiseSrc(0.15).connect(filter('bandpass', 2600 + Math.random() * 1500, 2600, 0.1, 1.2)).connect(g);
+  const buzz = env(0.13 * vol, 0.005, 0.13, 0, 0.2);
+  const hp = filter('highpass', 300);
+  hp.connect(buzz);
+  tone('sawtooth', 100, 100, 0.14, hp);
+  tone('sawtooth', 150.5, 150.5, 0.14, hp);
 }
 
-export function boom(vol = 1) {
-  if (!ctx || vol < 0.03) return;
-  burst('lowpass', 600, 1.0, gain(0.9 * vol, 0.005, 0.9));
-  osc('sine', 120, 35, 0.5, gain(0.8 * vol, 0.005, 0.5));
+/** Ölwerfer: Fauchen beim Abschuss */
+export function oilLaunch(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  noiseSrc(0.5).connect(filter('bandpass', 350, 1600, 0.35, 1.5)).connect(env(0.7 * vol, 0.04, 0.45, 0, 0.3));
+  noiseSrc(0.6).connect(filter('lowpass', 260)).connect(env(0.6 * vol, 0.03, 0.5));
+  noiseSrc(0.05).connect(filter('highpass', 2000)).connect(env(0.3 * vol, 0.001, 0.05));
 }
 
+/** Entzünden: dumpfes "Wumms" mit Flammenrauschen */
+export function ignite(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  noiseSrc(1.2).connect(filter('lowpass', 180, 2200, 0.25)).connect(env(0.9 * vol, 0.05, 1.0, 0, 0.6));
+  tone('sine', 75, 40, 0.4, env(0.7 * vol, 0.02, 0.4));
+}
+
+/** Rakete: Zündknall und lang anhaltendes Zischen */
 export function rocket(vol = 1) {
-  if (!ctx || vol < 0.03) return;
-  burst('bandpass', 1800, 0.4, gain(0.25 * vol, 0.01, 0.35));
+  if (!ctx || vol < 0.02) return;
+  tone('sine', 120, 50, 0.15, env(0.6 * vol, 0.001, 0.15));
+  noiseSrc(1.1).connect(filter('bandpass', 2200, 900, 1.0, 0.9)).connect(env(0.55 * vol, 0.01, 1.0, 0, 0.4));
+  noiseSrc(0.3).connect(filter('highpass', 4000)).connect(env(0.25 * vol, 0.001, 0.25));
 }
 
+/** Explosion: Knall, Bassdruck, Grollen und Nachknistern, mit viel Hall */
+export function explosion(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  noiseSrc(0.08).connect(filter('highpass', 1200)).connect(env(1.0 * vol, 0.001, 0.08, 0, 0.5));
+  noiseSrc(2.2).connect(filter('lowpass', 1400, 120, 1.6)).connect(env(1.3 * vol, 0.004, 1.9, 0, 1.0));
+  tone('sine', 70, 28, 0.9, env(1.4 * vol, 0.003, 1.0));
+  for (let i = 0; i < 9; i++) {
+    const dl = 0.15 + Math.random() * 0.8;
+    noiseSrc(0.03, dl).connect(filter('highpass', 3000, 3000, 0.03, 0.7, dl)).connect(env(0.25 * vol * Math.random(), 0.001, 0.03, dl));
+  }
+}
+
+/** Turmgeschütz: schwerer Abschuss aus der Ferne */
+export function towerShot(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  noiseSrc(0.06).connect(filter('highpass', 900)).connect(env(0.6 * vol, 0.001, 0.06, 0, 0.6));
+  noiseSrc(0.3).connect(filter('lowpass', 1100, 200, 0.25)).connect(env(0.7 * vol, 0.002, 0.28, 0, 0.9));
+  tone('sine', 110, 45, 0.22, env(0.8 * vol, 0.001, 0.24));
+}
+
+/** Treffer auf Blech */
+export function hitMetal(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  metal(vol, 380 + Math.random() * 300, 0.25);
+  noiseSrc(0.04).connect(filter('highpass', 2500)).connect(env(0.4 * vol, 0.001, 0.04));
+}
+
+/** Einschlag im Sand */
+export function hitSand(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  noiseSrc(0.15).connect(filter('lowpass', 700, 200, 0.12)).connect(env(0.35 * vol, 0.002, 0.13));
+}
+
+/** Aufsetzen nach einem Sprung: Federung und Blech */
+export function land(vol = 1) {
+  if (!ctx || vol < 0.05) return;
+  tone('sine', 90, 38, 0.25, env(0.9 * vol, 0.002, 0.25));
+  noiseSrc(0.2).connect(filter('lowpass', 500)).connect(env(0.6 * vol, 0.002, 0.18));
+  metal(0.6 * vol, 160, 0.3, 0.02);
+}
+
+/** Zusammenstoß */
+export function crash(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  noiseSrc(0.35).connect(filter('bandpass', 900, 400, 0.3, 0.8)).connect(env(0.8 * vol, 0.002, 0.3, 0, 0.4));
+  metal(vol, 220, 0.5);
+}
+
+/** Münzen einsammeln */
+export function coins() {
+  if (!ctx) return;
+  for (let i = 0; i < 4; i++) {
+    const dl = i * 0.045 + Math.random() * 0.02;
+    metal(0.7, 2200 + Math.random() * 900, 0.18, dl);
+  }
+}
+
+/** Werkzeug / Nitro einsammeln */
 export function pickup() {
   if (!ctx) return;
-  osc('square', 520, 520, 0.08, gain(0.12, 0.002, 0.08));
-  setTimeout(() => ctx && osc('square', 780, 780, 0.1, gain(0.12, 0.002, 0.1)), 70);
+  metal(0.8, 900, 0.3);
+  noiseSrc(0.25).connect(filter('bandpass', 1200, 4000, 0.2, 1)).connect(env(0.3, 0.01, 0.2));
+}
+
+/** Kasse im Shop */
+export function buy() {
+  if (!ctx) return;
+  coins();
+  metal(0.9, 1800, 0.5, 0.15);
 }
 
 export function horn() {
   if (!ctx) return;
-  osc('sawtooth', 330, 320, 0.4, gain(0.14, 0.01, 0.4));
-  osc('sawtooth', 415, 405, 0.4, gain(0.14, 0.01, 0.4));
+  const d = distortion(3);
+  const g = env(0.2, 0.02, 0.5);
+  const f = filter('lowpass', 2200);
+  d.connect(f).connect(g);
+  tone('sawtooth', 330, 322, 0.5, d);
+  tone('sawtooth', 415, 405, 0.5, d);
 }
 
-export function siren() {
-  if (!ctx) return;
-  for (let i = 0; i < 3; i++) {
-    setTimeout(() => ctx && osc('triangle', 600, 900, 0.35, gain(0.15, 0.02, 0.35)), i * 400);
+// ---------- Motor ----------
+function buildEngine() {
+  const c = ctx!;
+  engineGain = c.createGain();
+  engineGain.gain.value = 0;
+  engineFilter = c.createBiquadFilter();
+  engineFilter.type = 'lowpass';
+  engineFilter.frequency.value = 400;
+  engineFilter.Q.value = 1.2;
+  const shaper = distortion(2.5);
+  shaper.connect(engineFilter).connect(engineGain).connect(master);
+  // Zündfrequenz, eine Oktave darunter (Brummen) und Obertöne, leicht verstimmt
+  for (const [type, ratio, amp] of [['sawtooth', 1, 0.5], ['square', 0.5, 0.35], ['sawtooth', 2.01, 0.18], ['triangle', 0.25, 0.4]] as const) {
+    const o = c.createOscillator();
+    o.type = type;
+    o.frequency.value = 30 * ratio;
+    engineRatios.push(ratio);
+    const g = c.createGain();
+    g.gain.value = amp;
+    o.connect(g).connect(shaper);
+    o.start();
+    engineOscs.push(o);
   }
+  // Ansauggeräusch
+  intakeFilter = c.createBiquadFilter();
+  intakeFilter.type = 'bandpass';
+  intakeFilter.Q.value = 2;
+  intakeGain = c.createGain();
+  intakeGain.gain.value = 0;
+  const n1 = c.createBufferSource();
+  n1.buffer = noise; n1.loop = true;
+  n1.connect(intakeFilter).connect(intakeGain).connect(master);
+  n1.start();
+  // Reifenquietschen beim Driften
+  skidFilter = c.createBiquadFilter();
+  skidFilter.type = 'bandpass';
+  skidFilter.frequency.value = 1100;
+  skidFilter.Q.value = 6;
+  skidGain = c.createGain();
+  skidGain.gain.value = 0;
+  const n2 = c.createBufferSource();
+  n2.buffer = noise; n2.loop = true;
+  n2.connect(skidFilter).connect(skidGain).connect(master);
+  n2.start();
+  // Turbolader-Pfeifen
+  turboOsc = c.createOscillator();
+  turboOsc.type = 'sine';
+  turboOsc.frequency.value = 2500;
+  turboGain = c.createGain();
+  turboGain.gain.value = 0;
+  turboOsc.connect(turboGain).connect(master);
+  turboOsc.start();
+  // Fahrtwind
+  windGain = c.createGain();
+  windGain.gain.value = 0;
+  const wf = c.createBiquadFilter();
+  wf.type = 'lowpass';
+  wf.frequency.value = 500;
+  const n3 = c.createBufferSource();
+  n3.buffer = noise; n3.loop = true;
+  n3.connect(wf).connect(windGain).connect(master);
+  n3.start();
+}
+
+/**
+ * Motor pro Bild aktualisieren.
+ * rpm: Drehzahl (900..6500), throttle: 0..1, skid: 0..1, boost, speed in m/s
+ */
+export function engine(rpm: number, throttle: number, skid: number, boost: boolean, speed: number, on: boolean) {
+  if (!ctx) return;
+  const t = now(), k = 0.04;
+  const fire = (rpm / 60) * 2; // Vierzylinder-Viertakter: zwei Zündungen pro Umdrehung
+  engineOscs.forEach((o, i) => o.frequency.setTargetAtTime(fire * engineRatios[i], t, k));
+  const load = 0.35 + throttle * 0.65;
+  engineFilter.frequency.setTargetAtTime(220 + rpm * 0.16 * load + throttle * 500, t, k);
+  engineGain.gain.setTargetAtTime(on ? 0.09 + throttle * 0.11 + rpm / 6500 * 0.05 : 0, t, 0.08);
+  intakeFilter.frequency.setTargetAtTime(fire * 6, t, k);
+  intakeGain.gain.setTargetAtTime(on ? throttle * 0.05 + 0.01 : 0, t, 0.08);
+  skidGain.gain.setTargetAtTime(on ? skid * 0.16 : 0, t, 0.05);
+  skidFilter.frequency.setTargetAtTime(900 + skid * 600 + Math.random() * 150, t, 0.02);
+  turboOsc.frequency.setTargetAtTime(1800 + rpm * 0.6, t, k);
+  turboGain.gain.setTargetAtTime(on && boost ? 0.025 : 0, t, 0.15);
+  windGain.gain.setTargetAtTime(on ? Math.min(0.12, speed / 45 * 0.12) : 0, t, 0.2);
 }

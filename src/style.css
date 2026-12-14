@@ -1,5 +1,5 @@
 * { box-sizing: border-box; }
-html, body { margin: 0; height: 100%; overflow: hidden; background: #f6c98a; }
+html, body { margin: 0; height: 100%; overflow: hidden; background: #8c8173; }
 body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user-select: none; }
 #game { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
 #hud { position: fixed; inset: 0; pointer-events: none; }
@@ -31,11 +31,13 @@ body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user
 @keyframes blink { 50% { opacity: 0.4; } }
 
 #top { top: 14px; left: 50%; transform: translateX(-50%) rotate(0.8deg); padding: 6px 18px; display: flex; gap: 22px; align-items: baseline; }
-#timer { font-family: Impact, 'Arial Black', sans-serif; font-size: 30px; }
-#score { font-weight: bold; font-size: 15px; }
+#top b { font-family: Impact, 'Arial Black', sans-serif; font-size: 26px; margin-right: 4px; }
+#top .tw { font-weight: bold; }
+.coin { font-weight: bold; }
+.coin::before { content: ''; display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-right: 6px; border: 2px solid #3b2a1c; vertical-align: -1px; }
+.coin.silber::before { background: radial-gradient(circle at 35% 35%, #ffffff, #b7bec7); }
+.coin.gold::before { background: radial-gradient(circle at 35% 35%, #fff3a8, #d9a21a); }
 
-#feed { position: absolute; top: 18px; right: 18px; width: 280px; text-align: right; }
-#feed div { display: inline-block; margin: 0 0 6px; padding: 4px 10px; background: rgba(40, 25, 15, 0.78); color: #fff4dc; font-weight: bold; font-size: 14px; border-radius: 3px; animation: fade 5s forwards; }
 @keyframes fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 
 #fritz { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); max-width: 60vw; padding: 8px 16px; background: #2a1d14; color: #ffd21a; font-weight: bold; font-size: 17px; border-radius: 4px; opacity: 0; transition: opacity 0.3s; }
@@ -62,3 +64,17 @@ body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user
 #overlay .go { margin-top: 14px; font-family: Impact, 'Arial Black', sans-serif; font-size: 26px; color: #1a8f88; animation: blink 1s steps(2) infinite; }
 #overlay .stamp { position: absolute; right: 20px; top: 24px; transform: rotate(12deg); border: 3px solid #c0392b; color: #c0392b; padding: 2px 8px; font-weight: bold; font-family: Impact, sans-serif; letter-spacing: 1px; opacity: 0.8; }
 #overlay .me td { color: #b5401c; font-weight: bold; }
+
+.shop { min-width: 620px; }
+.shop table { width: 100%; }
+.shop td { vertical-align: middle; padding: 8px 10px 8px 0; border-bottom: 1px dashed #b9a165; }
+.shop td.num { font-family: Impact, sans-serif; font-size: 20px; color: #8a6a4a; }
+.shop small { color: #5a3d26; }
+.shop .price { white-space: nowrap; font-weight: bold; }
+.shop .price.gold { color: #a87a00; }
+.shop .price.silber { color: #5e6873; }
+.shop button { font: bold 15px 'Trebuchet MS', sans-serif; padding: 6px 14px; border: 2px solid #2a1d14; background: #1fc8c0; color: #1e140c; border-radius: 3px; cursor: pointer; box-shadow: 2px 2px 0 #2a1d14; }
+.shop button:disabled { background: #cbbfa3; color: #7a6a55; cursor: not-allowed; box-shadow: none; }
+.shop button.ghost { background: transparent; box-shadow: none; font-weight: normal; font-size: 13px; }
+.shop .tag { font-weight: bold; color: #2f7a2a; }
+.shop-foot { display: flex; justify-content: space-between; margin-top: 14px; }
