@@ -83,3 +83,36 @@ body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user
 .shop .stars { white-space: nowrap; color: #8a6a4a; line-height: 1.25; }
 .shop .swatch { display: inline-block; width: 18px; height: 18px; border: 2px solid #2a1d14; border-radius: 3px; }
 #overlay .shop { max-height: 92vh; overflow-y: auto; max-width: 780px; }
+
+/* ---------- Shop-Seite (eigene Seite mit Reitern) ---------- */
+#overlay.page { background: radial-gradient(ellipse at 50% 30%, #4a3a2c 0%, #231a13 70%, #15100c 100%); cursor: default; align-items: stretch; }
+.shoppage { width: 100%; max-width: 1280px; margin: 0 auto; padding: 22px 32px; display: flex; flex-direction: column; color: #f1e4c8; overflow-y: auto; }
+.shoppage header { display: flex; align-items: center; gap: 24px; border-bottom: 2px dashed #6b5440; padding-bottom: 12px; }
+.shoppage .title { font-family: Impact, 'Arial Black', sans-serif; font-size: 44px; letter-spacing: 3px; color: #e2a33a; -webkit-text-stroke: 1px #1e140c; }
+.shoppage .title small { font-size: 20px; color: #b79a74; letter-spacing: 1px; -webkit-text-stroke: 0; }
+.shoppage .money { flex: 1; font-size: 22px; font-weight: bold; display: flex; gap: 22px; }
+.shoppage .coin.silber { color: #d9dee4; }
+.shoppage .coin.gold { color: #f2c23a; }
+.shoppage button { font: bold 16px 'Trebuchet MS', sans-serif; padding: 8px 18px; border: 2px solid #1e140c; background: #e2a33a; color: #1e140c; border-radius: 4px; cursor: pointer; box-shadow: 3px 3px 0 #1e140c; }
+.shoppage button:hover:not(:disabled) { background: #f2bb52; }
+.shoppage button:disabled { background: #5a4a3a; color: #9a8a74; cursor: not-allowed; box-shadow: none; }
+.shoppage button.ghost { background: transparent; color: #b79a74; box-shadow: none; border-color: #6b5440; font-weight: normal; font-size: 13px; }
+.shoppage nav { display: flex; gap: 10px; margin: 18px 0 14px; }
+.shoppage nav button { font-family: Impact, 'Arial Black', sans-serif; font-size: 24px; letter-spacing: 2px; padding: 6px 30px; background: #3a2c20; color: #b79a74; box-shadow: none; border-color: #6b5440; }
+.shoppage nav button.on { background: #e2a33a; color: #1e140c; border-color: #1e140c; box-shadow: 3px 3px 0 #1e140c; }
+.shoppage .cards { display: grid; grid-template-columns: repeat(auto-fill, minmax(270px, 1fr)); gap: 18px; }
+.shoppage .card { background: #2e241b; border: 2px solid #5a4636; border-radius: 6px; overflow: hidden; display: flex; flex-direction: column; }
+.shoppage .card.sel { border-color: #e2a33a; box-shadow: 0 0 0 2px #e2a33a55; }
+.shoppage .card img { width: 100%; aspect-ratio: 420 / 250; background: radial-gradient(ellipse at 50% 70%, #8c7a62 0%, #4a3c2e 80%); display: block; }
+.shoppage .card .body { padding: 12px 14px 14px; display: flex; flex-direction: column; flex: 1; }
+.shoppage .card h4 { margin: 0; font-family: Impact, 'Arial Black', sans-serif; font-size: 24px; letter-spacing: 1px; color: #f1e4c8; }
+.shoppage .card h4 small { font-family: 'Trebuchet MS', sans-serif; font-size: 13px; color: #b79a74; letter-spacing: 0; margin-left: 6px; }
+.shoppage .card p { margin: 6px 0 10px; font-size: 14px; color: #cdbb9c; min-height: 38px; }
+.shoppage .stat { display: flex; align-items: center; gap: 8px; font-size: 13px; margin: 3px 0; }
+.shoppage .stat span { width: 74px; color: #b79a74; }
+.shoppage .stat i { flex: 1; height: 8px; background: #1e170f; border-radius: 4px; overflow: hidden; }
+.shoppage .stat b { display: block; height: 100%; background: linear-gradient(90deg, #c9782a, #e2a33a); }
+.shoppage .buy { margin-top: auto; padding-top: 12px; display: flex; align-items: center; justify-content: space-between; }
+.shoppage .price { font-weight: bold; font-size: 17px; }
+.shoppage .owned, .shoppage .tag { color: #8fd17a; font-weight: bold; }
+.shoppage footer { margin-top: 20px; display: flex; align-items: center; gap: 18px; font-size: 13px; color: #8a7458; }

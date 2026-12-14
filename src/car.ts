@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { clamp, mesh, toon } from './render';
 import { HALF, gradAt, heightAt } from './arena';
 import type { WeaponId } from './weapons';
+import { M, buildBrummbaer, buildRostbueffel, buildSandfloh, buildZischer, type WheelRig } from './carmodels';
 import { vehicleDef, type VehicleDef, type VehicleId } from './vehicles';
 
 export interface Controls {
@@ -18,7 +19,7 @@ export class Car {
   group = new THREE.Group();
   body = new THREE.Group();
   turret = new THREE.Group();
-  wheels: THREE.Object3D[] = [];
+  wheels: WheelRig[] = [];
   x = 0; z = 0; y = 0;
   vx = 0; vz = 0; vy = 0;
   heading = 0;
@@ -72,119 +73,19 @@ export class Car {
     this.body.clear();
     this.wheels = [];
     this.turret.clear();
-    if (id === 'sandfloh') this.buildSandfloh();
-    else if (id === 'brummbaer') this.buildBrummbaer();
-    else if (id === 'zischer') this.buildZischer();
-    else this.buildRostbueffel();
-    const base = mesh(new THREE.CylinderGeometry(0.55, 0.7, 0.45, 10), 0x4a4038);
+    const build = id === 'sandfloh' ? buildSandfloh : id === 'brummbaer' ? buildBrummbaer : id === 'zischer' ? buildZischer : buildRostbueffel;
+    const res = build(this.body, d.color);
+    this.wheels = res.wheels;
+    this.turretZ = res.turretZ; this.turretY = res.turretY;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.62, 0.3, 16), M.steel());
+    base.castShadow = true;
+    base.position.y = 0.1;
     this.turret.add(base);
     this.turret.position.set(0, this.turretY, this.turretZ);
     this.body.add(this.turret);
     const w = this.weapon;
     this.gun = null;
     this.setWeapon(w);
-  }
-
-  private wheel(x: number, z: number, r: number, width: number) {
-    const pivot = new THREE.Group();
-    pivot.position.set(x, r, z);
-    const w = mesh(new THREE.CylinderGeometry(r, r, width, 14), 0x24201c);
-    w.rotation.z = Math.PI / 2;
-    pivot.add(w);
-    const hub = mesh(new THREE.CylinderGeometry(r * 0.42, r * 0.42, width + 0.05, 6), 0xbfb6a8, { edges: false });
-    hub.rotation.z = Math.PI / 2;
-    pivot.add(hub);
-    this.body.add(pivot);
-    this.wheels.push(pivot);
-  }
-
-  private part(geo: THREE.BufferGeometry, color: number, x: number, y: number, z: number, edges = true) {
-    const m = mesh(geo, color, { edges });
-    m.position.set(x, y, z);
-    this.body.add(m);
-    return m;
-  }
-
-  private rivets(x: number, y: number, z0: number, n: number) {
-    const mat = toon(0x2a1d14);
-    for (const sx of [-x, x]) {
-      for (let i = 0; i < n; i++) {
-        const r = new THREE.Mesh(new THREE.SphereGeometry(0.08, 6, 4), mat);
-        r.position.set(sx, y, z0 + i);
-        this.body.add(r);
-      }
-    }
-  }
-
-  // Rostbüffel: Pickup mit dicken Reifen, kleiner Kabine, Nieten und Rammbügel
-  private buildRostbueffel() {
-    const c = this.def.color;
-    this.wheel(-1.35, 1.4, 0.7, 0.65); this.wheel(1.35, 1.4, 0.7, 0.65);
-    this.wheel(-1.35, -1.4, 0.7, 0.65); this.wheel(1.35, -1.4, 0.7, 0.65);
-    this.part(new THREE.BoxGeometry(2.5, 0.9, 4.3), c, 0, 1.0, 0);
-    this.part(new THREE.BoxGeometry(2.3, 0.35, 1.7), 0x6b4a35, 0, 1.6, -1.15);
-    this.part(new THREE.BoxGeometry(2.0, 0.85, 1.4), 0x8a5a3c, 0, 1.85, 0.35);
-    this.part(new THREE.BoxGeometry(1.7, 0.45, 0.1), 0x8fb0b5, 0, 1.95, 1.07, false);
-    this.part(new THREE.BoxGeometry(2.7, 0.5, 0.5), 0x3a2e26, 0, 0.85, 2.3);
-    for (const sx of [-0.8, 0.8]) this.part(new THREE.BoxGeometry(0.15, 0.9, 0.15), 0x3a2e26, sx, 1.2, 2.55, false);
-    this.rivets(1.26, 1.2, -1.5, 4);
-    this.turretZ = -0.9; this.turretY = 2.0;
-  }
-
-  // Sandfloh: offener Buggy mit Überrollbügel und riesigen Hinterrädern
-  private buildSandfloh() {
-    const c = this.def.color;
-    this.wheel(-1.2, 1.5, 0.55, 0.45); this.wheel(1.2, 1.5, 0.55, 0.45);
-    this.wheel(-1.3, -1.3, 0.85, 0.7); this.wheel(1.3, -1.3, 0.85, 0.7);
-    this.part(new THREE.BoxGeometry(1.4, 0.35, 3.8), 0x3a2e26, 0, 0.75, 0);
-    this.part(new THREE.BoxGeometry(1.7, 0.4, 1.4), c, 0, 1.0, 1.3);
-    this.part(new THREE.BoxGeometry(0.9, 0.6, 0.8), 0x4a3a30, 0, 1.2, -0.1);
-    const tube = 0x2f2a25;
-    for (const sx of [-0.65, 0.65]) {
-      this.part(new THREE.BoxGeometry(0.12, 1.3, 0.12), tube, sx, 1.65, -0.5, false);
-      const diag = this.part(new THREE.BoxGeometry(0.12, 0.12, 1.6), tube, sx, 2.0, 0.25, false);
-      diag.rotation.x = 0.45;
-    }
-    this.part(new THREE.BoxGeometry(1.42, 0.12, 0.12), tube, 0, 2.3, -0.5, false);
-    this.part(new THREE.BoxGeometry(1.9, 0.45, 0.9), c, 0, 1.25, -1.6);
-    this.part(new THREE.CylinderGeometry(0.18, 0.18, 0.9, 8), 0x5a5048, 0.5, 1.0, -2.2).rotation.x = Math.PI / 2;
-    this.turretZ = -1.5; this.turretY = 1.65;
-  }
-
-  // Brummbär: Lastwagen mit kantiger Kabine, Pritsche und drei Achsen
-  private buildBrummbaer() {
-    const c = this.def.color;
-    this.wheel(-1.45, 2.0, 0.85, 0.7); this.wheel(1.45, 2.0, 0.85, 0.7);
-    this.wheel(-1.45, -0.9, 0.85, 0.7); this.wheel(1.45, -0.9, 0.85, 0.7);
-    this.wheel(-1.45, -2.5, 0.85, 0.7); this.wheel(1.45, -2.5, 0.85, 0.7);
-    this.part(new THREE.BoxGeometry(2.6, 0.7, 6.2), 0x3a2e26, 0, 1.2, 0);
-    this.part(new THREE.BoxGeometry(2.7, 1.7, 1.9), c, 0, 2.35, 2.0);
-    this.part(new THREE.BoxGeometry(2.3, 0.6, 0.1), 0x8fb0b5, 0, 2.7, 2.97, false);
-    this.part(new THREE.BoxGeometry(2.9, 0.7, 0.5), 0x5a5048, 0, 1.2, 3.25);
-    for (const sx of [-0.9, -0.3, 0.3, 0.9]) this.part(new THREE.BoxGeometry(0.12, 0.5, 0.1), 0x2a1d14, sx, 1.25, 3.52, false);
-    this.part(new THREE.BoxGeometry(2.7, 0.25, 3.8), 0x6b4a35, 0, 1.7, -1.1);
-    for (const sx of [-1.3, 1.3]) this.part(new THREE.BoxGeometry(0.15, 0.6, 3.8), c, sx, 2.05, -1.1);
-    this.part(new THREE.CylinderGeometry(0.16, 0.16, 1.8, 8), 0x2f2a25, 1.2, 3.6, 1.2, false);
-    this.rivets(1.37, 2.0, 1.3, 2);
-    this.turretZ = -1.2; this.turretY = 2.1;
-  }
-
-  // Zischer: flaches Sportcoupé mit Heckflügel und Lufthutze
-  private buildZischer() {
-    const c = this.def.color;
-    this.wheel(-1.2, 1.45, 0.55, 0.5); this.wheel(1.2, 1.45, 0.55, 0.5);
-    this.wheel(-1.25, -1.4, 0.6, 0.6); this.wheel(1.25, -1.4, 0.6, 0.6);
-    this.part(new THREE.BoxGeometry(2.3, 0.6, 4.5), c, 0, 0.75, 0);
-    const nose = this.part(new THREE.BoxGeometry(2.2, 0.3, 1.2), c, 0, 0.95, 1.7);
-    nose.rotation.x = 0.12;
-    const cabin = this.part(new THREE.BoxGeometry(1.7, 0.55, 1.7), 0x2a2420, 0, 1.3, -0.2);
-    cabin.rotation.x = -0.08;
-    this.part(new THREE.BoxGeometry(1.5, 0.35, 0.08), 0x8fb0b5, 0, 1.3, 0.66, false);
-    this.part(new THREE.BoxGeometry(0.6, 0.25, 0.9), 0x2a2420, 0, 1.15, 1.2);
-    this.part(new THREE.BoxGeometry(2.2, 0.1, 0.55), 0x2a2420, 0, 1.55, -2.05);
-    for (const sx of [-0.8, 0.8]) this.part(new THREE.BoxGeometry(0.1, 0.5, 0.3), 0x2a2420, sx, 1.3, -2.05, false);
-    this.part(new THREE.BoxGeometry(0.5, 0.06, 4.0), 0xf4e7c9, 0, 1.06, 0.2, false);
-    this.turretZ = -1.25; this.turretY = 1.25;
   }
 
   private gun: THREE.Object3D | null = null;
@@ -195,37 +96,42 @@ export class Car {
     this.gun = null;
     if (!id) return;
     const g = new THREE.Group();
+    const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, axis: 'y' | 'z' = 'y') => {
+      const o = new THREE.Mesh(geo, m);
+      o.position.set(x, y, z);
+      if (axis === 'z') o.rotation.x = Math.PI / 2;
+      o.castShadow = true;
+      g.add(o);
+      return o;
+    };
+    // Lafette mit Schutzschild
+    add(new THREE.BoxGeometry(0.75, 0.3, 0.8), M.dark(), 0, 0.3, -0.05);
     if (id === 'schrot') {
-      for (const sx of [-0.18, 0.18]) {
-        const b = mesh(new THREE.CylinderGeometry(0.16, 0.16, 1.8, 8), 0x2f2a25);
-        b.rotation.x = Math.PI / 2;
-        b.position.set(sx, 0.35, 0.9);
-        g.add(b);
+      for (const sx of [-0.12, 0.12]) {
+        add(new THREE.CylinderGeometry(0.09, 0.09, 1.5, 12), M.steel(), sx, 0.55, 0.75, 'z');
+        add(new THREE.CylinderGeometry(0.11, 0.11, 0.12, 12), M.dark(), sx, 0.55, 1.45, 'z');
       }
-      const stock = mesh(new THREE.BoxGeometry(0.7, 0.4, 0.8), 0x6b4a35);
-      stock.position.set(0, 0.35, 0);
-      g.add(stock);
+      add(new THREE.BoxGeometry(0.5, 0.36, 0.7), M.steel(), 0, 0.55, 0.05);
+      add(new THREE.BoxGeometry(0.16, 0.3, 0.42), M.wood(), 0, 0.4, -0.45);
+      add(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 10), M.dark(), 0, 0.33, 0.55, 'z');
     } else if (id === 'funken') {
-      const coil = mesh(new THREE.CylinderGeometry(0.35, 0.35, 1.2, 10), 0xb87333);
-      coil.rotation.x = Math.PI / 2;
-      coil.position.set(0, 0.45, 0.6);
-      g.add(coil);
-      const tip = mesh(new THREE.SphereGeometry(0.35, 10, 8), 0x7fe7ff);
-      tip.position.set(0, 0.45, 1.35);
-      g.add(tip);
+      add(new THREE.CylinderGeometry(0.22, 0.26, 0.5, 14), M.dark(), 0, 0.55, -0.1, 'z');
+      for (let i = 0; i < 6; i++) add(new THREE.TorusGeometry(0.2, 0.05, 8, 18), M.paint(0xb87333), 0, 0.55, 0.25 + i * 0.12);
+      add(new THREE.CylinderGeometry(0.06, 0.06, 1.2, 10), M.steel(), 0, 0.55, 0.6, 'z');
+      const tip = add(new THREE.SphereGeometry(0.2, 16, 12), new THREE.MeshStandardMaterial({ color: 0x9ff3ff, emissive: 0x39c8ff, emissiveIntensity: 1.4, roughness: 0.2 }), 0, 0.55, 1.25);
+      tip.castShadow = false;
     } else if (id === 'oel') {
-      const tank = mesh(new THREE.CylinderGeometry(0.4, 0.4, 1.1, 10), 0x2a2420);
-      tank.position.set(0, 0.8, -0.2);
-      g.add(tank);
-      const nozzle = mesh(new THREE.BoxGeometry(0.3, 0.3, 1.6), 0x5a5048);
-      nozzle.position.set(0, 0.45, 0.8);
-      g.add(nozzle);
+      add(new THREE.CylinderGeometry(0.3, 0.3, 0.8, 16), M.paint(0x3a3f2a), 0, 0.75, -0.2, 'y');
+      add(new THREE.CylinderGeometry(0.31, 0.31, 0.06, 16), M.steel(), 0, 1.0, -0.2, 'y');
+      add(new THREE.CylinderGeometry(0.08, 0.1, 1.3, 12), M.steel(), 0, 0.5, 0.6, 'z');
+      add(new THREE.CylinderGeometry(0.13, 0.09, 0.2, 12), M.dark(), 0, 0.5, 1.3, 'z');
+      add(new THREE.TorusGeometry(0.12, 0.03, 6, 14), M.dark(), 0.18, 0.75, 0.25);
     } else {
-      for (const sx of [-0.3, 0.3]) {
-        const tube = mesh(new THREE.BoxGeometry(0.5, 0.5, 1.6), 0x3f6b3a);
-        tube.position.set(sx, 0.5, 0.4);
-        g.add(tube);
+      for (const sx of [-0.25, 0.25]) {
+        add(new THREE.BoxGeometry(0.42, 0.42, 1.4), M.matte(0x4a5a36), sx, 0.62, 0.3);
+        for (const yy of [-0.1, 0.1]) for (const xx of [-0.1, 0.1]) add(new THREE.CylinderGeometry(0.075, 0.075, 0.04, 10), M.liner(), sx + xx, 0.62 + yy, 1.0, 'z');
       }
+      add(new THREE.BoxGeometry(0.1, 0.2, 0.2), M.dark(), 0, 0.85, 0.5);
     }
     this.gun = g;
     this.turret.add(g);
@@ -340,10 +246,9 @@ export class Car {
     this.turret.rotation.y = this.aimAngle - this.heading;
     this.body.rotation.z = clamp(this.latSpeed * 0.012, -0.12, 0.12);
     this.body.rotation.x = this.grounded ? 0 : clamp(-this.vy * 0.02, -0.3, 0.3);
-    for (let i = 0; i < 4; i++) {
-      const w = this.wheels[i];
-      w.rotation.x = this.wheelSpin;
-      if (i < 2) w.rotation.y = -this.ctl.steer * 0.4;
+    for (const w of this.wheels) {
+      w.spin.rotation.x = this.wheelSpin;
+      if (w.front) w.steer.rotation.y = -this.ctl.steer * 0.4;
     }
     const blink = this.invuln > 0 && Math.floor(time * 12) % 2 === 0;
     this.group.visible = this.alive && !blink;

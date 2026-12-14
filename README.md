@@ -1,7 +1,7 @@
 ﻿# Blechbrand
 
 Browser-Autokampfspiel (eigenes Konzept, siehe [docs/konzept.md](docs/konzept.md)).
-Aktueller Stand: **Prototyp 0.3** – vier Start-Chassis in einer zerbombten 3D-Dünenwüste mit Wachtürmen und Kistenroute.
+Aktueller Stand: **Prototyp 0.4** – vier detaillierte Fahrzeuge in einer 800 x 800 m großen zerbombten Dünenwüste mit Wachtürmen, Ruinen als Deckung, Tanklagern und Kisten.
 
 ## Starten
 
@@ -28,27 +28,30 @@ Jede gespeicherte Änderung am Code lädt die Seite automatisch neu (Live-Reload
 | 1 – 4 | Gekaufte Waffe wechseln |
 | Leertaste | Turbo (Driften lädt ihn auf) |
 | Shift | Handbremse / Drift |
-| B | Shop (Werkstatt): Waffen kaufen, Fahrzeug wählen |
+| B | Shop-Seite (Werkstatt) mit den Reitern Autos und Waffen |
 | V | Kamera: hinter dem Auto (Standard) / von oben |
 | H · M · P · R | Hupe · Ton aus · Pause · Neustart |
 
 ## Spielablauf
 
 - Du startest ohne Waffe und mit 150 Silber.
-- **Silber** gibt es für Münzstapel auf der Karte (15) und für zerstörte Türme (40).
+- **Silber** gibt es aus Kisten (zufällig 3 bis 12) und für zerstörte Türme (40). Andere Drops gibt es nicht.
 - **Gold** ist selten: 1 Gold pro zerstörtem Turm.
-- **Shop (B):** Schrotschleuder (120 Silber), Funkenbogen (350 Silber), Ölwerfer (550 Silber), Kaktusrakete (5 Gold).
-  Gekaufte Waffen und das Geld bleiben im Browser gespeichert.
-- **Fahrzeuge (kostenlos, im Shop):** Sandfloh (Buggy, schnell und leicht), Rostbüffel (Pickup, Allrounder, mehr Rammschaden), Brummbär (Lastwagen, schwer und robust), Zischer (Sportcoupé, wendig, Turbo lädt schneller).
-- **Kistenroute:** 10 Holzkisten liegen auf einer Runde. Der gelbe Pfeil zeigt zur nächsten. Jede Kiste bringt 10 Silber, die ganze Runde 50 Silber extra, und die Bestzeit wird gespeichert.
+- **Shop-Seite (B), Reiter Waffen:** Schrotschleuder (120 Silber), Funkenbogen (350 Silber), Ölwerfer (550 Silber), Kaktusrakete (5 Gold).
+  Gekaufte Waffen, Autos und das Geld bleiben im Browser gespeichert.
+- **Reiter Autos:** Rostbüffel (Pickup, Allrounder, gratis), Sandfloh (Buggy, 250 Silber), Zischer (Sportcoupé, 450 Silber), Brummbär (Dreiachs-Lastwagen, 4 Gold).
+- **Kisten:** 20 Holzkisten liegen auf zwei Ringen um die Kesselmitte. Eine Lichtsäule zeigt die nächste. Eingesammelte Kisten tauchen nach 40 Sekunden wieder auf.
 - **Vier Wachtürme** greifen jeden Spieler an, der in ihrem roten Kreis ist. Zerstörte Türme werden nach 40 Sekunden wieder aufgebaut.
   Ohne Waffe kann man Türme auch mit Schwung rammen.
 
 ## Karte „Glutkessel“
 
-Eine verwüstete Wüste nach dem Krieg: Dünen mit Höhen und Tiefen, Bombenkrater, Brandflecken,
-Ruinen, Wracks und Rauchsäulen am Rand, Asche in der Luft. In der Spielfläche gibt es keine festen Hindernisse.
-Über Dünenkämme springt man bei hohem Tempo.
+Eine verwüstete Wüste nach dem Krieg, 800 x 800 m: weite, sanfte Dünen, Bombenkrater, Brandflecken,
+ein zerstörtes Windrad, dunkelgraue Häuserruinen und Mauerreste als Deckung (Schüsse bleiben daran hängen),
+vier Tanklager und draußen Ruinen, Wracks und Rauchsäulen. Der Rand steigt sanft an und bleibt befahrbar.
+
+**Explosionen** gibt es in vier Größen: klein (Granateneinschlag), mittel (Rakete), groß (Turm oder Auto)
+und riesig (Tanklager, mit Pilzwolke und Druckwelle, die Autos wegschleudert). Je größer, desto stärker geht der Feuerball auf.
 
 Alle Grafiken und Geräusche werden im Code erzeugt, es gibt keine fremden Assets.
 Die Geräusche (Motor mit Gangwechsel, Reifenquietschen, Waffen, Explosionen mit Hall) werden live synthetisiert.
@@ -58,14 +61,17 @@ Die Geräusche (Motor mit Gangwechsel, Reifenquietschen, Waffen, Explosionen mit
 | Datei | Inhalt |
 |---|---|
 | `src/main.ts` | Start, Eingabe, Kamera, Shop-Bedienung, Motorgeräusch |
-| `src/game.ts` | Spiellogik: Waffen, Türme, Schaden, Einsammeln |
+| `src/game.ts` | Spiellogik: Waffen, Türme, Tanklager, Deckung, Schaden, Kisten |
 | `src/arena.ts` | Gelände und Kulisse der Karte |
-| `src/car.ts` | Fahrzeugmodell und Fahrphysik im Gelände |
+| `src/car.ts` | Fahrphysik im Gelände und Waffenmodelle |
+| `src/carmodels.ts` | Detaillierte Fahrzeugmodelle (Karosserie, Räder, Lack, Glas, Licht) |
+| `src/explosions.ts` | Explosionen in vier Größen |
+| `src/preview.ts` | Vorschaubilder für die Shop-Seite |
 | `src/tower.ts` | Wachturm |
 | `src/vehicles.ts` | Die vier Start-Chassis und ihre Werte |
 | `src/weapons.ts` | Waffenliste und Preise |
-| `src/save.ts` | Spielstand (Silber, Gold, gekaufte Waffen) |
-| `src/hud.ts`, `src/style.css` | Anzeige und Shop im Werkstatt-Klemmbrett-Stil |
+| `src/save.ts` | Spielstand (Silber, Gold, gekaufte Autos und Waffen) |
+| `src/hud.ts`, `src/style.css` | Anzeige und Shop-Seite |
 | `src/sfx.ts` | Synthetische Soundeffekte |
 
 Technik: TypeScript, Three.js, Vite.

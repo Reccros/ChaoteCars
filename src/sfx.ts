@@ -185,14 +185,22 @@ export function rocket(vol = 1) {
 }
 
 /** Explosion: Knall, Bassdruck, Grollen und Nachknistern, mit viel Hall */
-export function explosion(vol = 1) {
+export function explosion(vol = 1, size: 'klein' | 'mittel' | 'gross' | 'riesig' = 'mittel') {
   if (!ctx || vol < 0.02) return;
-  noiseSrc(0.08).connect(filter('highpass', 1200)).connect(env(1.0 * vol, 0.001, 0.08, 0, 0.5));
-  noiseSrc(2.2).connect(filter('lowpass', 1400, 120, 1.6)).connect(env(1.3 * vol, 0.004, 1.9, 0, 1.0));
-  tone('sine', 70, 28, 0.9, env(1.4 * vol, 0.003, 1.0));
-  for (let i = 0; i < 9; i++) {
-    const dl = 0.15 + Math.random() * 0.8;
-    noiseSrc(0.03, dl).connect(filter('highpass', 3000, 3000, 0.03, 0.7, dl)).connect(env(0.25 * vol * Math.random(), 0.001, 0.03, dl));
+  // je größer, desto länger, tiefer und lauter grollt es nach
+  const k = { klein: 0.45, mittel: 1, gross: 1.7, riesig: 3 }[size];
+  const v = vol * Math.min(1.4, 0.55 + k * 0.3);
+  noiseSrc(0.08).connect(filter('highpass', 1200)).connect(env(1.0 * v, 0.001, 0.08, 0, 0.5));
+  noiseSrc(1.2 + k * 1.4).connect(filter('lowpass', 1600 / Math.sqrt(k), 90, 1 + k * 0.8)).connect(env(1.3 * v, 0.004, 0.9 + k * 1.2, 0, 1.0));
+  tone('sine', 80 / Math.sqrt(k), 22, 0.5 + k * 0.6, env(1.4 * v, 0.003, 0.5 + k * 0.6));
+  if (k > 1.5) {
+    // Nachgrollen und zweite Detonation bei großen Explosionen
+    noiseSrc(3 * k, 0.25).connect(filter('lowpass', 260, 60, 3 * k, 0.6, 0.25)).connect(env(0.9 * v, 0.3, 2.2 * k, 0.25, 1.0));
+    tone('sine', 45, 18, 1.5 * k, env(1.0 * v, 0.05, 1.4 * k, 0.12));
+  }
+  for (let i = 0; i < 6 + k * 6; i++) {
+    const dl = 0.15 + Math.random() * 0.8 * k;
+    noiseSrc(0.03, dl).connect(filter('highpass', 3000, 3000, 0.03, 0.7, dl)).connect(env(0.25 * v * Math.random(), 0.001, 0.03, dl));
   }
 }
 

@@ -1,5 +1,6 @@
 import './style.css';
 import * as THREE from 'three';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Game, type PlayerInput } from './game';
 import { Hud } from './hud';
 import { heightAt, rayTerrain } from './arena';
@@ -8,6 +9,7 @@ import { WEAPONS, weaponDef, type WeaponId } from './weapons';
 import { vehicleDef, type VehicleId } from './vehicles';
 import { wrapAngle } from './render';
 import * as sfx from './sfx';
+import { shopThumbs } from './preview';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -19,7 +21,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene();
 const haze = 0x8c8173;
 scene.background = new THREE.Color(haze);
-scene.fog = new THREE.Fog(haze, 70, 230);
+scene.fog = new THREE.Fog(haze, 80, 300);
 scene.add(new THREE.HemisphereLight(0xd8c8b0, 0x4a3c30, 1.1));
 const sun = new THREE.DirectionalLight(0xffd9a8, 2.0);
 sun.position.set(-50, 70, 35);
@@ -29,8 +31,12 @@ Object.assign(sun.shadow.camera, { left: -100, right: 100, top: 100, bottom: -10
 sun.shadow.bias = -0.0006;
 scene.add(sun);
 scene.add(sun.target);
+// Umgebungsspiegelung für Lack, Chrom und Glas der Fahrzeuge
+const pmrem = new THREE.PMREMGenerator(renderer);
+scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+scene.environmentIntensity = 0.55;
 
-const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 700);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 1200);
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
@@ -100,8 +106,11 @@ function equip(id: WeaponId, fromKey = false) {
   game.player.setWeapon(id);
 }
 
+let shopTab: 'autos' | 'waffen' = 'autos';
+const showShop = () => hud.showShop(save, shopTab, shopThumbs());
+
 function toggleShop() {
-  if (state === 'play') { state = 'shop'; lmb = false; hud.showShop(save); }
+  if (state === 'play') { state = 'shop'; lmb = false; showShop(); }
   else if (state === 'shop') { state = 'play'; hud.hideOverlay(); }
 }
 
@@ -111,11 +120,29 @@ hud.overlay.addEventListener('click', (e) => {
   if (state === 'shop') {
     if (!el) return;
     if (el.dataset.close !== undefined) { toggleShop(); return; }
+    if (el.dataset.tab) { shopTab = el.dataset.tab as 'autos' | 'waffen'; showShop(); return; }
+    const buyCar = el.dataset.buycar as VehicleId | undefined;
+    if (buyCar) {
+      const v = vehicleDef(buyCar);
+      const have = v.currency === 'gold' ? save.gold : save.silber;
+      if (have < v.price || save.ownedCars.includes(buyCar)) return;
+      if (v.currency === 'gold') save.gold -= v.price; else save.silber -= v.price;
+      save.ownedCars.push(buyCar);
+      save.vehicle = buyCar;
+      storeSave(save);
+      game.player.setVehicle(buyCar);
+      game.player.hp = game.player.maxHp;
+      sfx.buy();
+      hud.fritz(`${v.name} gekauft! Steht schon vollgetankt bereit.`, 3);
+      showShop();
+      return;
+    }
     if (el.dataset.reset !== undefined) {
-      if (confirm('Spielstand wirklich zurücksetzen? Silber, Gold und gekaufte Waffen gehen verloren.')) {
+      if (confirm('Spielstand wirklich zurücksetzen? Silber, Gold, gekaufte Autos und Waffen gehen verloren.')) {
         resetSave(save);
+        game.player.setVehicle(save.vehicle);
         game.player.setWeapon(null);
-        hud.showShop(save);
+        showShop();
       }
       return;
     }
@@ -130,21 +157,21 @@ hud.overlay.addEventListener('click', (e) => {
       equip(buy);
       sfx.buy();
       hud.fritz(`${w.name} gekauft und montiert! Zeig den Türmen, wer hier der Chef ist!`, 3);
-      hud.showShop(save);
+      showShop();
       return;
     }
     const car = el.dataset.car as VehicleId | undefined;
-    if (car) {
+    if (car && save.ownedCars.includes(car)) {
       save.vehicle = car;
       storeSave(save);
       game.player.setVehicle(car);
       game.player.hp = game.player.maxHp;
       hud.fritz(`${vehicleDef(car).name} steht bereit!`, 2.5);
-      hud.showShop(save);
+      showShop();
       return;
     }
     const eq = el.dataset.equip as WeaponId | undefined;
-    if (eq) { equip(eq); hud.showShop(save); }
+    if (eq) { equip(eq); showShop(); }
     return;
   }
   if (state === 'start') startGame();
@@ -196,6 +223,7 @@ const camLook = new THREE.Vector3();
 const tmpV = new THREE.Vector3();
 let last = performance.now();
 let mapT = 0;
+let devCam: number[] | null = null;
 
 function frame(now: number) {
   requestAnimationFrame(frame);
@@ -227,17 +255,29 @@ function frame(now: number) {
   }
   camera.position.copy(camPos);
   camera.lookAt(camLook);
+  const sh = game.booms.shake;
+  if (sh > 0) {
+    // Kamerawackeln durch die Druckwelle
+    camera.position.x += (Math.random() - 0.5) * sh * 0.9;
+    camera.position.y += (Math.random() - 0.5) * sh * 0.6;
+    camera.position.z += (Math.random() - 0.5) * sh * 0.9;
+  }
+  if (devCam) { camera.position.set(devCam[0], devCam[1], devCam[2]); camera.lookAt(devCam[3], devCam[4], devCam[5]); }
   sun.position.set(camLook.x - 50, camLook.y + 70, camLook.z + 35);
   sun.target.position.copy(camLook);
 
   hud.bars(p);
-  hud.wallet(save, game.sessionTowers, game.nextCrate);
+  hud.wallet(save, game.sessionTowers, game.cratesLeft, game.crates.length);
   hud.update(dt);
   mapT -= dt;
-  if (mapT <= 0) { mapT = 0.1; hud.minimap(game.cars, game.towers, game.pickups, game.crates, game.nextCrate); }
+  if (mapT <= 0) { mapT = 0.1; hud.minimap(game.cars, game.towers, game.crates); }
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);
 
 // Nur im Entwicklungsmodus: Zugriff für Tests in der Browser-Konsole
-if (import.meta.env.DEV) (window as unknown as { blechbrand: Game }).blechbrand = game;
+if (import.meta.env.DEV) {
+  const w = window as unknown as Record<string, unknown>;
+  w.blechbrand = game;
+  w.blechbrandCam = (c: number[] | null) => { devCam = c; };
+}
