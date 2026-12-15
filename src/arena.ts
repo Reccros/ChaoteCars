@@ -319,6 +319,8 @@ export const canalFade = (wx: number) => 1 - smooth(RIM_START - 75, RIM_START - 
  */
 /** Abgestürzter Transportflieger: Mitte und Drehung (der Rumpf ist zum Durchfahren offen) */
 export const PLANE = { x: -300, z: -20, rot: 0.4 };
+/** Ruine eines Kernkraftwerks mit zwei Kühltürmen: Mitte und Drehung */
+export const NUKE = { x: 320, z: 80, rot: 0.25 };
 export const RAMPS: [number, -1 | 1][] = [[0, -1], [-230, 1], [260, 1]];
 export const RAMP_LEN = 24, RAMP_H = 4.2, RAMP_HALF = 6;
 for (const r of RAMPS) r[0] = r[0] === 0 ? oldRoadX(canalZ(oldRoadX(175))) : r[0];
@@ -552,6 +554,7 @@ export class Arena {
     this.buildSmoke();
     this.buildZones();
     this.buildPlaneWreck();
+    this.buildNuclear();
     this.buildRamps();
     this.buildCanalLining();
     buildUnderMeshes(this.group, heightAt, surfaceAt, this.solids);
@@ -804,6 +807,7 @@ export class Arena {
       if (ringQuery(x, z).d < RING_HALF + 12 + pad) return false; // Auffahrten zur Bergstraße
       if (inPortal(x, z, 14 + pad)) return false; // Einfahrten in die Unterwelt
       if (Math.hypot(x - PLANE.x, z - PLANE.z) < 42 + pad) return false; // Flugzeugwrack
+      if (Math.hypot(x - NUKE.x, z - NUKE.z) < 85 + pad) return false; // Kraftwerksruine
       for (const [px, pz] of placed) if (Math.hypot(x - px, z - pz) < 18 + pad) return false;
       return true;
     };
@@ -1233,6 +1237,187 @@ export class Arena {
   }
 
   /** Eine einzelne Rauchsäule über einem Punkt */
+  /**
+   * Kraftwerksruine: zwei Kühltürme (einer mit abgebrochener Krone, einer halb eingestürzt, beide mit Einfahrt
+   * zum Hineinfahren), ein Reaktorgebäude mit aufgerissener Kuppel, eine Turbinenhalle ohne Dach, Schornstein und Rohre.
+   */
+  private buildNuclear() {
+    const { x: NX, z: NZ, rot } = NUKE;
+    const c = Math.cos(rot), sn = Math.sin(rot);
+    const W = (lx: number, lz: number): [number, number] => [NX + lx * c + lz * sn, NZ - lx * sn + lz * c];
+    const rnd = seeded(1986);
+    const tex = (() => {
+      const cv = document.createElement('canvas'); cv.width = cv.height = 256;
+      const g = cv.getContext('2d')!;
+      g.fillStyle = '#8a8780'; g.fillRect(0, 0, 256, 256);
+      for (let i = 0; i < 2000; i++) { const v = 100 + rnd() * 60; g.fillStyle = `rgba(${v},${v - 3},${v - 8},0.15)`; g.fillRect(rnd() * 256, rnd() * 256, 2, 2); }
+      for (let i = 0; i < 40; i++) { const x = rnd() * 256; g.fillStyle = `rgba(40,34,28,${0.1 + rnd() * 0.2})`; g.fillRect(x, 0, 1 + rnd() * 4, 60 + rnd() * 196); }
+      for (let y = 0; y < 256; y += 32) { g.fillStyle = 'rgba(0,0,0,0.12)'; g.fillRect(0, y, 256, 2); }
+      const t = new THREE.CanvasTexture(cv); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.colorSpace = THREE.SRGBColorSpace; return t;
+    })();
+    const conc = new THREE.MeshStandardMaterial({ map: tex, color: 0xc8c4bc, roughness: 0.95, side: THREE.DoubleSide });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x3a3632, roughness: 0.9 });
+    const rust = new THREE.MeshStandardMaterial({ color: 0x6a3e24, roughness: 0.9, metalness: 0.3 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x5a5c5e, roughness: 0.6, metalness: 0.6 });
+    const add = (geo: THREE.BufferGeometry, m: THREE.Material, lx: number, y: number, lz: number, ry = 0) => {
+      const o = new THREE.Mesh(geo, m);
+      const [x, z] = W(lx, lz);
+      o.position.set(x, y, z); o.rotation.y = rot + ry;
+      o.castShadow = true; o.receiveShadow = true;
+      this.group.add(o);
+      return o;
+    };
+    const boxSolid = (lx: number, lz: number, hw: number, hd: number, y: number, h: number, ry = 0) => {
+      const [x, z] = W(lx, lz);
+      this.solids.push({ kind: 'box', x, z, r: 0, hw, hd, rot: rot + ry, y, h });
+    };
+    // ---- Kühltürme ----
+    const tower = (lx: number, lz: number, H: number, broken: number, gapAng: number) => {
+      const [wx, wz] = W(lx, lz);
+      const base = groundUnder(wx, wz, 30, 30) - 1;
+      const Rb = 22, Rw = 14, Rt = 16, waistH = H * 0.72;
+      const prof = (y: number) => { const t = y / H; return y < waistH ? Rb + (Rw - Rb) * Math.sin((y / waistH) * Math.PI / 2) : Rw + (Rt - Rw) * ((y - waistH) / (H - waistH)) ** 2; };
+      // Schale aus Segmenten; unten eine Lücke als Einfahrt, oben gezackt abgebrochen
+      const SEG = 48, ROWS = 24;
+      const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+      const topAt: number[] = [];
+      for (let i = 0; i <= SEG; i++) topAt.push(H - broken * (0.3 + 0.7 * Math.abs(Math.sin(i * 1.7) * Math.cos(i * 0.6))) - rnd() * 2);
+      for (let i = 0; i <= SEG; i++) {
+        const a = (i / SEG) * Math.PI * 2;
+        for (let j = 0; j <= ROWS; j++) {
+          const y = (j / ROWS) * topAt[i];
+          const rr = prof(y);
+          pos.push(Math.cos(a) * rr, y, Math.sin(a) * rr);
+          uv.push((i / SEG) * 12, y / 8);
+        }
+      }
+      const inGap = (a: number) => { const d = Math.atan2(Math.sin(a - gapAng), Math.cos(a - gapAng)); return Math.abs(d) < 0.32; };
+      for (let i = 0; i < SEG; i++) {
+        const a = ((i + 0.5) / SEG) * Math.PI * 2;
+        for (let j = 0; j < ROWS; j++) {
+          if (inGap(a) && j < Math.round(ROWS * 10 / H)) continue; // Einfahrt, 10 m hoch
+          const A = i * (ROWS + 1) + j, B = A + ROWS + 1;
+          idx.push(A, A + 1, B, B, A + 1, B + 1);
+        }
+      }
+      const geo = new THREE.BufferGeometry();
+      geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+      geo.setIndex(idx); geo.computeVertexNormals();
+      const shell = new THREE.Mesh(geo, conc);
+      shell.position.set(wx, base, wz); shell.castShadow = true; shell.receiveShadow = true;
+      this.group.add(shell);
+      // Stützen am Fuß (die schräg stehenden Beine) und ein Ring
+      for (let k = 0; k < 36; k++) {
+        const a = (k / 36) * Math.PI * 2;
+        if (inGap(a)) continue;
+        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.8, 4, 0.8), dark);
+        leg.position.set(wx + Math.cos(a) * (Rb + 0.3), base + 2, wz + Math.sin(a) * (Rb + 0.3));
+        leg.rotation.set(0.3 * Math.sin(k), 0, 0.3 * Math.cos(k));
+        this.group.add(leg);
+      }
+      // Wand als Hindernis (Kreis aus Blöcken, die Einfahrt bleibt frei)
+      for (let k = 0; k < 40; k++) {
+        const a = ((k + 0.5) / 40) * Math.PI * 2;
+        if (inGap(a)) continue;
+        this.solids.push({ kind: 'box', x: wx + Math.cos(a) * Rb, z: wz + Math.sin(a) * Rb, r: 0, hw: 1.2, hd: 2, rot: -a, y: base, h: H });
+      }
+      // Trümmer im Inneren
+      for (let k = 0; k < 9; k++) {
+        const a = rnd() * Math.PI * 2, d = rnd() * Rb * 0.6;
+        const x = wx + Math.cos(a) * d, z = wz + Math.sin(a) * d, s = 1.5 + rnd() * 3;
+        const b = new THREE.Mesh(new THREE.BoxGeometry(s * 1.6, s * 0.6, s), conc);
+        b.position.set(x, heightAt(x, z) + s * 0.2, z); b.rotation.set(rnd(), rnd() * 3, rnd() * 0.5);
+        b.castShadow = true; this.group.add(b);
+        if (s > 3) this.solids.push({ kind: 'circle', x, z, r: s * 0.6, hw: 0, hd: 0, rot: 0, y: heightAt(x, z) - 0.5, h: s * 0.6 + 0.5 });
+      }
+      // Dampf aus dem intakteren Turm: dünne Rauchsäule
+      if (broken < 15) this.addSmokeColumn(wx, wz, base + H - 4, seeded(Math.round(wx)));
+    };
+    tower(-42, -30, 58, 9, rot + Math.PI * 0.5);
+    tower(18, -48, 48, 22, rot + Math.PI * 0.6);
+    // ---- Reaktorgebäude: Zylinder mit aufgerissener Kuppel ----
+    {
+      const [rx, rz] = W(30, 22);
+      const y0 = groundUnder(rx, rz, 30, 30) - 0.5;
+      const R = 13;
+      const cyl = new THREE.Mesh(new THREE.CylinderGeometry(R, R, 22, 32, 1, true), conc);
+      cyl.position.set(rx, y0 + 11, rz); cyl.castShadow = true; this.group.add(cyl);
+      const dome = new THREE.Mesh(new THREE.SphereGeometry(R, 32, 12, 0.9, Math.PI * 2 - 1.6, 0, Math.PI / 2), conc);
+      dome.position.set(rx, y0 + 22, rz); dome.castShadow = true; this.group.add(dome);
+      // verbogene Stahlträger, die aus dem Loch ragen
+      for (let k = 0; k < 6; k++) {
+        const g = new THREE.Mesh(new THREE.BoxGeometry(0.4, 9 + rnd() * 6, 0.4), rust);
+        g.position.set(rx + Math.cos(0.9 + k * 0.25) * R * 0.7, y0 + 24, rz + Math.sin(0.9 + k * 0.25) * R * 0.7);
+        g.rotation.set(rnd() - 0.5, 0, rnd() - 0.5); this.group.add(g);
+      }
+      this.solids.push({ kind: 'circle', x: rx, z: rz, r: R, hw: 0, hd: 0, rot: 0, y: y0, h: 34 });
+      // Warnschild
+      const cv = document.createElement('canvas'); cv.width = 256; cv.height = 256;
+      const g = cv.getContext('2d')!;
+      g.fillStyle = '#e2b51e'; g.fillRect(0, 0, 256, 256); g.fillStyle = '#151210';
+      g.beginPath(); g.arc(128, 128, 22, 0, 7); g.fill();
+      for (let k = 0; k < 3; k++) { const a = -Math.PI / 2 + k * (Math.PI * 2 / 3); g.beginPath(); g.moveTo(128, 128); g.arc(128, 128, 100, a - 0.52, a + 0.52); g.closePath(); g.fill(); }
+      g.fillStyle = '#e2b51e'; g.beginPath(); g.arc(128, 128, 32, 0, 7); g.fill(); g.fillStyle = '#151210'; g.beginPath(); g.arc(128, 128, 20, 0, 7); g.fill();
+      const st = new THREE.CanvasTexture(cv); st.colorSpace = THREE.SRGBColorSpace;
+      const signM = new THREE.Mesh(new THREE.PlaneGeometry(4, 4), new THREE.MeshStandardMaterial({ map: st, roughness: 0.8 }));
+      const a = rot + Math.PI; signM.position.set(rx + Math.sin(a) * (R + 0.05), y0 + 9, rz + Math.cos(a) * (R + 0.05)); signM.rotation.y = a;
+      this.group.add(signM);
+    }
+    // ---- Turbinenhalle: Wände ohne Dach, eingestürzte Ecke, Dachträger ----
+    {
+      const L = 48, B = 18, Hh = 13;
+      const [hx, hz] = W(-22, 32);
+      const y0 = groundUnder(hx, hz, B, L, rot) - 0.5;
+      for (const sd of [-1, 1]) {
+        add(new THREE.BoxGeometry(0.8, Hh, L * 0.7), conc, -22 + sd * B / 2, y0 + Hh / 2, 32 - L * 0.15);
+        boxSolid(-22 + sd * B / 2, 32 - L * 0.15, 0.4, L * 0.35, y0, Hh);
+        add(new THREE.BoxGeometry(0.8, Hh * 0.45, L * 0.3), conc, -22 + sd * B / 2, y0 + Hh * 0.22, 32 + L * 0.35);
+        boxSolid(-22 + sd * B / 2, 32 + L * 0.35, 0.4, L * 0.15, y0, Hh * 0.45);
+      }
+      add(new THREE.BoxGeometry(B, Hh, 0.8), conc, -22, y0 + Hh / 2, 32 - L / 2);
+      boxSolid(-22, 32 - L / 2, B / 2, 0.4, y0, Hh);
+      for (let k = 0; k < 6; k++) {
+        const g = add(new THREE.BoxGeometry(B + 1, 0.6, 0.5), rust, -22, y0 + Hh + 0.2 - (k > 3 ? 4 + k : 0), 32 - L / 2 + 4 + k * 7);
+        if (k > 3) g.rotation.z = 0.35 * (k - 3);
+      }
+      // Turbinen im Inneren
+      for (let k = 0; k < 2; k++) {
+        const t = add(new THREE.CylinderGeometry(2.4, 2.4, 12, 18), steel, -22, y0 + 3, 32 - 14 + k * 16);
+        t.rotation.x = Math.PI / 2; t.rotation.order = 'YXZ';
+        boxSolid(-22, 32 - 14 + k * 16, 2.6, 6, y0, 5.5);
+      }
+    }
+    // ---- Schornstein und Rohrbrücke ----
+    {
+      const [sx, sz] = W(55, -10);
+      const y0 = heightAt(sx, sz) - 1;
+      const ch = new THREE.Mesh(new THREE.CylinderGeometry(1.8, 2.8, 40, 16), conc);
+      ch.position.set(sx, y0 + 20, sz); ch.castShadow = true; this.group.add(ch);
+      for (const yy of [14, 26, 36]) { const b = new THREE.Mesh(new THREE.CylinderGeometry(2.6 - yy * 0.02, 2.6 - yy * 0.02, 1, 16), new THREE.MeshStandardMaterial({ color: 0x8a2a1e, roughness: 0.9 })); b.position.set(sx, y0 + yy, sz); this.group.add(b); }
+      this.solids.push({ kind: 'circle', x: sx, z: sz, r: 2.8, hw: 0, hd: 0, rot: 0, y: y0, h: 41 });
+      for (let k = 0; k < 7; k++) {
+        const lz = -20 + k * 7;
+        const [px, pz] = W(5, lz);
+        const py = heightAt(px, pz);
+        add(new THREE.BoxGeometry(0.5, 7, 0.5), rust, 5, py + 3.5, lz);
+      }
+      const pipe = add(new THREE.CylinderGeometry(0.9, 0.9, 44, 14), rust, 5, heightAt(...W(5, 0)) + 7.4, 1);
+      pipe.rotation.x = Math.PI / 2; pipe.rotation.order = 'YXZ';
+    }
+    // ---- Zaun mit Lücken und Wachhäuschen ----
+    for (let k = 0; k < 28; k++) {
+      if (rnd() < 0.3) continue;
+      const a = (k / 28) * Math.PI * 2;
+      const lx = Math.cos(a) * 80, lz = Math.sin(a) * 70;
+      const [x, z] = W(lx, lz);
+      const y = heightAt(x, z);
+      add(new THREE.BoxGeometry(0.15, 3, 0.15), steel, lx, y + 1.5, lz);
+      const f = add(new THREE.BoxGeometry(0.05, 2.4, 17), new THREE.MeshStandardMaterial({ color: 0x6a6a68, roughness: 0.7, metalness: 0.5, transparent: true, opacity: 0.45 }), lx, y + 1.5, lz, -a + Math.PI / 2);
+      f.castShadow = false;
+    }
+  }
+
   private addSmokeColumn(x: number, z: number, y: number, rnd: () => number) {
     this.smokeColumn(new THREE.Vector3(x, y, z), rnd, 0.8);
   }
