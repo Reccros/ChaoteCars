@@ -31,7 +31,27 @@ export interface SaveData {
 const KEY = 'blechbrand-save-v1';
 const fresh = (): SaveData => ({ silber: 150, gold: 0, owned: ['buechse'], equipped: 'buechse', towers: 0, vehicle: 'rostbueffel', ownedCars: ['rostbueffel'], bestLap: null, ammo: { ...emptyAmmo(), buechse: { standard: 60, elite: 0 } }, ammoSel: 'standard', wv: 2, grenades: emptyGrenades(), nitro: 3, plates: emptyPlates(), xp: 0, tuning: {}, plateStore: emptyPlates(), paints: [], decals: [] });
 
+/** Spielstand aus einem Link übernehmen (…/#spielstand=<base64url-JSON>), z. B. vom PC-Spiel auf die Website.
+ *  Fragt vorher nach, weil der Spielstand in diesem Browser ersetzt wird. */
+function importFromLink() {
+  const m = location.hash.match(/[#&]spielstand=([A-Za-z0-9_-]+)/);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  try {
+    const b64 = m[1].replace(/-/g, '+').replace(/_/g, '/');
+    const bytes = Uint8Array.from(atob(b64), (c) => c.charCodeAt(0));
+    const json = new TextDecoder().decode(bytes);
+    const data = JSON.parse(json) as Partial<SaveData>;
+    if (typeof data !== 'object' || data === null || typeof data.silber !== 'number') return;
+    const cars = Array.isArray(data.ownedCars) ? data.ownedCars.length : 1;
+    if (confirm(`Spielstand übernehmen? ${data.silber} Silber, ${data.gold ?? 0} Gold, ${cars} Autos.\nDer bisherige Spielstand in diesem Browser wird ersetzt.`)) {
+      localStorage.setItem(KEY, json);
+    }
+  } catch { /* kaputter Link: nichts ändern */ }
+}
+
 export function loadSave(): SaveData {
+  importFromLink();
   try {
     const raw = localStorage.getItem(KEY);
     if (raw) {
