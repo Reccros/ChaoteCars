@@ -8,10 +8,12 @@
  */
 
 export const RING_HALF = 6.5;      // halbe Fahrbahnbreite
-const CUT_SLOPE = 2.2;             // Felswand neben der Straße (Höhe je Meter)
+const CUT_SLOPE = 1.4;             // Böschung neben der Straße (Höhe je Meter): offener Einschnitt statt Schlucht
 const FILL_SLOPE = 0.75;           // Damm unter der Straße
 const STEP = 4;                    // Abstand der Stützpunkte (m)
 export const TUNNEL_DEPTH = 17;    // so tief unter dem Fels: Tunnel statt offenem Einschnitt
+/** Tunnel abgeschaltet: die Straße läuft überall im offenen Einschnitt (die Röhren wirkten wie Grafikfehler) */
+const TUNNELS = false;
 const MAX_GRADE = 0.18;            // größte Steigung der Straße
 
 export interface RoadPt { x: number; z: number; e: number; tunnel: boolean; }
@@ -76,7 +78,20 @@ function profile(pts: [number, number][], ground: (x: number, z: number) => numb
     if (e0 !== undefined) e[0] = e0;
     if (e1 !== undefined) e[n - 1] = e1;
   }
-  return pts.map(([x, z], i) => ({ x, z, e: e[i], tunnel: g[i] - e[i] > TUNNEL_DEPTH }));
+  // Knicke ausrunden: nach dem Begrenzen wechselt die Steigung sonst von einem Stützpunkt zum nächsten
+  // von bergauf auf bergab, und das Auto hebt an jeder solchen Kuppe ab. Mitteln hält die Steigungsgrenze ein.
+  const SR = 6;
+  for (let pass = 0; pass < 3; pass++) {
+    const src = e.slice();
+    for (let i = 0; i < n; i++) {
+      let sum = 0;
+      for (let k = -SR; k <= SR; k++) sum += src[closed ? (i + k + n) % n : Math.min(n - 1, Math.max(0, i + k))];
+      e[i] = sum / (2 * SR + 1);
+    }
+    if (e0 !== undefined) e[0] = e0;
+    if (e1 !== undefined) e[n - 1] = e1;
+  }
+  return pts.map(([x, z], i) => ({ x, z, e: e[i], tunnel: TUNNELS && g[i] - e[i] > TUNNEL_DEPTH }));
 }
 
 function addToGrid(li: number) {
@@ -170,8 +185,8 @@ export function applyRing(x: number, z: number, h: number): number {
   if (q.d === Infinity) return h;
   const t = q.d - RING_HALF;
   if (t <= 0) return q.e;
-  // an der Kante weich anfangen, dann steil
-  return Math.min(Math.max(h, q.e - t * FILL_SLOPE), q.e + t * t * 0.6 + t * CUT_SLOPE * Math.min(1, t / 2));
+  // an der Kante weich anfangen (Bankett), dann gleichmäßig ansteigen
+  return Math.min(Math.max(h, q.e - t * FILL_SLOPE), q.e + t * CUT_SLOPE * Math.min(1, t / 3));
 }
 
 /** 1 auf der Fahrbahn (für die Färbung) */

@@ -2,6 +2,10 @@
 // Für einen realistischeren Klang gibt es einen Hall (Faltung mit erzeugter Impulsantwort),
 // mehrschichtige Schüsse (Knall, Körper, Druckwelle, Nachhall) und einen Motor mit Gangwechseln.
 
+import * as motor from './motor';
+// Motor, Reifen, Bremsen und Wind je Auto stecken in motor.ts
+export { engine, engineVoice, engineSpec, shift, surface } from './motor';
+
 let ctx: AudioContext | null = null;
 let master!: GainNode;
 let verb!: ConvolverNode;
@@ -12,60 +16,6 @@ const VOL = 0.5;
 let fxBus!: GainNode;
 let engineBus!: GainNode;
 const vols = { master: 1, engine: 1, fx: 1 };
-
-// Motor
-let engineGain!: GainNode;
-let engineFilter!: BiquadFilterNode;
-let engineOscs: OscillatorNode[] = [];
-let engineRes!: BiquadFilterNode;
-let engineJitter!: GainNode;
-/** Heulen bei hoher Drehzahl: obere Ordnungen, die erst unter Vollgas weit oben aufdrehen */
-let screamGain!: GainNode;
-let screamFilter!: BiquadFilterNode;
-const screamOscs: OscillatorNode[] = [];
-let roughFilter!: BiquadFilterNode;
-let roughGain!: GainNode;
-let lastPop = 0;
-/** Getriebeheulen (geht mit dem Tempo, nicht mit der Drehzahl) */
-let whineOsc!: OscillatorNode;
-let whineGain!: GainNode;
-let whineBp!: BiquadFilterNode;
-/** Abrollgeräusch je Untergrund */
-let rollFilter!: BiquadFilterNode;
-let rollGain!: GainNode;
-let gravelGain!: GainNode;
-let surf = -1, surfSpeed = 0;
-/** Langsame Zufallsschwankungen, damit Dauer-Vollgas nicht wie eine Schleife klingt */
-const drift = { rpm: 0, rpmT: 0, vol: 0, volT: 0, tone: 0, toneT: 0, next: 0 };
-let nextBurble = 0;
-/** Klang je Auto: Zylinder (Zündungen pro Umdrehung), Auspuffrohr, Rauheit, Tonhöhe */
-interface Voice { fire: number; pipe: number; rough: number; pitch: number; whine: number; }
-const VOICES: Record<string, Voice> = {
-  sandfloh: { fire: 1.5, pipe: 210, rough: 1.4, pitch: 1.15, whine: 0.6 },     // Dreizylinder, knattrig
-  rostbueffel: { fire: 2, pipe: 140, rough: 1.0, pitch: 1.0, whine: 1.0 },     // Vierzylinder
-  brummbaer: { fire: 3, pipe: 90, rough: 1.3, pitch: 0.7, whine: 1.4 },        // großer Sechszylinder-Diesel
-  zischer: { fire: 2, pipe: 260, rough: 0.6, pitch: 1.25, whine: 0.8 },        // hochdrehender Vierer
-  wuestenwolf: { fire: 3, pipe: 150, rough: 0.8, pitch: 1.0, whine: 1.0 },     // Reihensechser
-  duenenhai: { fire: 4, pipe: 110, rough: 1.1, pitch: 0.85, whine: 1.1 },      // V8
-  kirschbock: { fire: 2.5, pipe: 180, rough: 1.2, pitch: 1.05, whine: 0.9 },   // Fünfzylinder
-  keilblitz: { fire: 6, pipe: 240, rough: 0.5, pitch: 1.1, whine: 0.7 },       // V12, kreischt
-  frostkiste: { fire: 2, pipe: 120, rough: 1.5, pitch: 0.9, whine: 1.3 },      // müder Lieferwagen
-  feuerfohlen: { fire: 4, pipe: 95, rough: 1.4, pitch: 0.8, whine: 1.0 },      // grober V8 mit offenem Auspuff
-  bergbulle: { fire: 4, pipe: 80, rough: 1.2, pitch: 0.72, whine: 1.5 },       // großer V8 im Gelände
-};
-let voice: Voice = VOICES.rostbueffel;
-let exhaustPipe!: BiquadFilterNode;
-export function engineVoice(id: string) { voice = VOICES[id] ?? VOICES.rostbueffel; }
-/** Untergrund für das Abrollgeräusch: -1 in der Luft, 0 Sand, 1 Asphalt, 2 Beton */
-export function surface(s: number, speed: number) { surf = s; surfSpeed = speed; }
-const engineRatios: number[] = [];
-let intakeFilter!: BiquadFilterNode;
-let intakeGain!: GainNode;
-let skidGain!: GainNode;
-let skidFilter!: BiquadFilterNode;
-let turboOsc!: OscillatorNode;
-let turboGain!: GainNode;
-let windGain!: GainNode;
 
 /** Ton ganz anhalten, solange das Spiel nicht im Vordergrund ist */
 export function setActive(active: boolean) {
@@ -106,7 +56,7 @@ export function init() {
   verbSend.gain.value = 0.35;
   verbSend.connect(verb).connect(fxBus);
 
-  buildEngine();
+  motor.build(ctx, engineBus, verbSend, noise);
 }
 
 export function toggleMute(): boolean {
@@ -513,204 +463,6 @@ export function horn() {
   d.connect(f).connect(g);
   tone('sawtooth', 330, 322, 0.5, d);
   tone('sawtooth', 415, 405, 0.5, d);
-}
-
-// ---------- Motor ----------
-function buildEngine() {
-  const c = ctx!;
-  engineGain = c.createGain();
-  engineGain.gain.value = 0;
-  engineFilter = c.createBiquadFilter();
-  engineFilter.type = 'lowpass';
-  engineFilter.frequency.value = 400;
-  engineFilter.Q.value = 1.2;
-  const shaper = distortion(3.2);
-  // Auspuff-Resonanzen: Rohr und Schalldämpfer formen den Klang
-  const res1 = c.createBiquadFilter(); res1.type = 'peaking'; res1.frequency.value = 140; res1.Q.value = 1.4; res1.gain.value = 7;
-  const res2 = c.createBiquadFilter(); res2.type = 'peaking'; res2.frequency.value = 420; res2.Q.value = 2; res2.gain.value = 4;
-  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 38;
-  exhaustPipe = res1;
-  shaper.connect(res1).connect(res2).connect(hp).connect(engineFilter).connect(engineGain).connect(engineBus);
-  engineRes = res2;
-  // Zündimpulse als obertonreiche Welle (kurze Druckstöße statt reinem Sägezahn)
-  const n = 40;
-  const re = new Float32Array(n), im = new Float32Array(n);
-  for (let h = 1; h < n; h++) {
-    const amp = 1 / Math.pow(h, 0.85) * (1 + 0.6 * Math.exp(-((h - 6) ** 2) / 6));
-    const ph = (h * 1.7) % (Math.PI * 2);
-    re[h] = amp * Math.cos(ph); im[h] = amp * Math.sin(ph);
-  }
-  const pulse = c.createPeriodicWave(re, im);
-  // Unregelmäßigkeit der Verbrennung: Rauschen moduliert die Tonhöhe ganz leicht
-  const jitter = c.createBufferSource();
-  jitter.buffer = noise; jitter.loop = true; jitter.playbackRate.value = 0.05;
-  const jf = c.createBiquadFilter(); jf.type = 'lowpass'; jf.frequency.value = 30;
-  engineJitter = c.createGain(); engineJitter.gain.value = 18;
-  jitter.connect(jf).connect(engineJitter);
-  jitter.start();
-  // Zündfrequenz, halbe Ordnung (Brummen, Kurbelwelle) und eine leicht verstimmte Bank
-  for (const [ratio, amp, wave] of [[1, 0.55, 'pulse'], [0.5, 0.42, 'pulse'], [1.006, 0.3, 'pulse'], [0.25, 0.35, 'triangle'], [2.0, 0.08, 'sawtooth']] as const) {
-    const o = c.createOscillator();
-    if (wave === 'pulse') o.setPeriodicWave(pulse); else o.type = wave;
-    o.frequency.value = 30 * ratio;
-    engineJitter.connect(o.detune);
-    engineRatios.push(ratio);
-    const g = c.createGain();
-    g.gain.value = amp;
-    o.connect(g).connect(shaper);
-    o.start();
-    engineOscs.push(o);
-  }
-  // Heulen: zweite und dritte Ordnung, scharf gefiltert, an der Verzerrung vorbei direkt in den Motorbus
-  screamFilter = c.createBiquadFilter(); screamFilter.type = 'bandpass'; screamFilter.Q.value = 2.2; screamFilter.frequency.value = 700;
-  screamGain = c.createGain(); screamGain.gain.value = 0;
-  const screamShaper = distortion(1.6);
-  screamShaper.connect(screamFilter).connect(screamGain).connect(engineBus);
-  for (const [ratio, amp] of [[2, 0.5], [3, 0.3], [4.02, 0.15]] as const) {
-    const o = c.createOscillator();
-    o.setPeriodicWave(pulse);
-    engineJitter.connect(o.detune);
-    const g = c.createGain(); g.gain.value = amp;
-    o.connect(g).connect(screamShaper);
-    o.start();
-    (o as OscillatorNode & { ratio?: number }).ratio = ratio;
-    screamOscs.push(o);
-  }
-  // Getriebeheulen: feiner, singender Ton, der mit dem Tempo steigt
-  whineOsc = c.createOscillator(); whineOsc.type = 'sawtooth'; whineOsc.frequency.value = 300;
-  const wbp = c.createBiquadFilter(); wbp.type = 'bandpass'; wbp.Q.value = 8; wbp.frequency.value = 900;
-  whineBp = wbp;
-  whineGain = c.createGain(); whineGain.gain.value = 0;
-  whineOsc.connect(wbp).connect(whineGain).connect(engineBus);
-  whineOsc.start();
-  // Abrollen: tiefes Rauschen der Reifen, auf Sand dazu prasselnde Körner
-  rollFilter = c.createBiquadFilter(); rollFilter.type = 'lowpass'; rollFilter.frequency.value = 200;
-  rollGain = c.createGain(); rollGain.gain.value = 0;
-  const rs = c.createBufferSource(); rs.buffer = noise; rs.loop = true; rs.playbackRate.value = 0.7;
-  rs.connect(rollFilter).connect(rollGain).connect(engineBus); rs.start();
-  const gs = c.createBufferSource(); gs.buffer = noise; gs.loop = true; gs.playbackRate.value = 1.3;
-  const gbp = c.createBiquadFilter(); gbp.type = 'bandpass'; gbp.frequency.value = 2600; gbp.Q.value = 0.8;
-  const gam = c.createGain(); gam.gain.value = 0.5;
-  const glfo = c.createBufferSource(); glfo.buffer = noise; glfo.loop = true; glfo.playbackRate.value = 0.02; // unregelmäßiges Prasseln
-  glfo.connect(gam.gain); glfo.start();
-  gravelGain = c.createGain(); gravelGain.gain.value = 0;
-  gs.connect(gbp).connect(gam).connect(gravelGain).connect(engineBus); gs.start();
-  // Zündungs-Rauheit: Rauschen, im Takt der Zündung moduliert
-  roughFilter = c.createBiquadFilter(); roughFilter.type = 'bandpass'; roughFilter.Q.value = 1.2; roughFilter.frequency.value = 300;
-  roughGain = c.createGain(); roughGain.gain.value = 0;
-  const rn = c.createBufferSource(); rn.buffer = noise; rn.loop = true;
-  const am = c.createGain(); am.gain.value = 0.5;
-  engineOscs[1].connect(am.gain);
-  rn.connect(roughFilter).connect(am).connect(roughGain).connect(engineFilter);
-  rn.start();
-  // Ansauggeräusch
-  intakeFilter = c.createBiquadFilter();
-  intakeFilter.type = 'bandpass';
-  intakeFilter.Q.value = 2;
-  intakeGain = c.createGain();
-  intakeGain.gain.value = 0;
-  const n1 = c.createBufferSource();
-  n1.buffer = noise; n1.loop = true;
-  n1.connect(intakeFilter).connect(intakeGain).connect(engineBus);
-  n1.start();
-  // Reifenquietschen beim Driften
-  skidFilter = c.createBiquadFilter();
-  skidFilter.type = 'bandpass';
-  skidFilter.frequency.value = 1100;
-  skidFilter.Q.value = 6;
-  skidGain = c.createGain();
-  skidGain.gain.value = 0;
-  const n2 = c.createBufferSource();
-  n2.buffer = noise; n2.loop = true;
-  n2.connect(skidFilter).connect(skidGain).connect(engineBus);
-  n2.start();
-  // Turbolader-Pfeifen
-  turboOsc = c.createOscillator();
-  turboOsc.type = 'sine';
-  turboOsc.frequency.value = 2500;
-  turboGain = c.createGain();
-  turboGain.gain.value = 0;
-  turboOsc.connect(turboGain).connect(engineBus);
-  turboOsc.start();
-  // Fahrtwind
-  windGain = c.createGain();
-  windGain.gain.value = 0;
-  const wf = c.createBiquadFilter();
-  wf.type = 'lowpass';
-  wf.frequency.value = 500;
-  const n3 = c.createBufferSource();
-  n3.buffer = noise; n3.loop = true;
-  n3.connect(wf).connect(windGain).connect(engineBus);
-  n3.start();
-}
-
-/**
- * Motor pro Bild aktualisieren.
- * rpm: Drehzahl (900..6500), throttle: 0..1, skid: 0..1, boost, speed in m/s
- */
-export function engine(rpm: number, throttle: number, skid: number, boost: boolean, speed: number, on: boolean, shifting = false) {
-  if (!ctx) return;
-  const t = now(), k = 0.03;
-  // langsame Zufallsschwankungen: Drehzahl, Lautstärke und Klangfarbe wandern ständig ein wenig
-  if (t > drift.next) {
-    drift.next = t + 0.4 + Math.random() * 1.6;
-    drift.rpmT = (Math.random() - 0.5) * 0.05;
-    drift.volT = (Math.random() - 0.5) * 0.35;
-    drift.toneT = (Math.random() - 0.5) * 0.4;
-  }
-  drift.rpm += (drift.rpmT - drift.rpm) * 0.05;
-  drift.vol += (drift.volT - drift.vol) * 0.04;
-  drift.tone += (drift.toneT - drift.tone) * 0.04;
-  rpm *= 1 + drift.rpm * (0.4 + throttle);
-  // Zündungen pro Umdrehung je nach Motor (Dreizylinder 1,5 … V12 6), Tonhöhe je Auto
-  const fire = (rpm / 60) * voice.fire * voice.pitch / (voice.fire > 3 ? 1.6 : 1);
-  exhaustPipe.frequency.setTargetAtTime(voice.pipe * (1 + drift.tone * 0.3), t, 0.2);
-  engineOscs.forEach((o, i) => o.frequency.setTargetAtTime(fire * engineRatios[i], t, k));
-  const th = shifting ? 0.1 : throttle;
-  const load = 0.3 + th * 0.7;
-  const r = Math.min(1, rpm / 8400);
-  for (const o of screamOscs) o.frequency.setTargetAtTime(fire * (o as OscillatorNode & { ratio?: number }).ratio!, t, k);
-  // ab mittlerer Drehzahl kommt das Heulen dazu und wird bis zum Begrenzer immer lauter und heller
-  const hi = Math.max(0, (r - 0.35) / 0.65);
-  screamFilter.frequency.setTargetAtTime(500 + fire * 3.2, t, k);
-  screamGain.gain.setTargetAtTime(on ? hi * hi * (0.03 + th * 0.11) * (shifting ? 0.2 : 1) : 0, t, shifting ? 0.02 : 0.06);
-  // unter Last öffnet der Klang, bei hoher Drehzahl wird er heller und kerniger
-  engineFilter.frequency.setTargetAtTime(260 + rpm * 0.22 * load + th * 700, t, k);
-  engineRes.frequency.setTargetAtTime(300 + r * 500, t, 0.05);
-  engineJitter.gain.setTargetAtTime(10 + (1 - r) * 25, t, 0.1);
-  roughFilter.frequency.setTargetAtTime(200 + rpm * 0.12, t, k);
-  roughGain.gain.setTargetAtTime(on ? (0.05 + th * 0.12) * voice.rough * (1 + drift.tone) : 0, t, 0.05);
-  engineGain.gain.setTargetAtTime(on ? (0.07 + th * 0.12 + r * r * 0.12 * (0.4 + th)) * (1 + drift.vol) : 0, t, shifting ? 0.03 : 0.08);
-  intakeFilter.frequency.setTargetAtTime(fire * 5 + 400 * th, t, k);
-  intakeGain.gain.setTargetAtTime(on ? th * 0.08 * (0.4 + r * 1.2) + 0.008 : 0, t, 0.06);
-  skidGain.gain.setTargetAtTime(on ? skid * 0.16 : 0, t, 0.05);
-  skidFilter.frequency.setTargetAtTime(900 + skid * 600 + Math.random() * 150, t, 0.02);
-  turboOsc.frequency.setTargetAtTime(1800 + rpm * 0.6, t, k);
-  turboGain.gain.setTargetAtTime(on && boost ? 0.025 : 0, t, 0.15);
-  windGain.gain.setTargetAtTime(on ? Math.min(0.14, speed / 60 * 0.14) : 0, t, 0.2);
-  // Getriebe und Abrollen hängen am Tempo
-  whineOsc.frequency.setTargetAtTime(120 + speed * 34 * voice.pitch, t, 0.1);
-  whineBp.frequency.setTargetAtTime(240 + speed * 68 * voice.pitch, t, 0.1);
-  whineGain.gain.setTargetAtTime(on ? Math.min(1, speed / 45) * (0.006 + th * 0.014) * voice.whine * (1 + drift.vol) : 0, t, 0.1);
-  const sp = Math.min(1, surfSpeed / 45);
-  const rollVol = surf < 0 ? 0 : surf === 0 ? 0.05 : surf === 1 ? 0.035 : 0.045;
-  rollGain.gain.setTargetAtTime(sp * rollVol * (1 + drift.tone * 0.5), t, 0.12);
-  rollFilter.frequency.setTargetAtTime(surf === 2 ? 420 : surf === 1 ? 260 : 160, t, 0.2);
-  gravelGain.gain.setTargetAtTime(surf === 0 ? sp * 0.05 : 0, t, 0.15);
-  // unter Volllast ab und zu ein Blubbern aus dem Auspuff, nie im festen Takt
-  if (on && throttle > 0.8 && rpm > 5000 && t > nextBurble) {
-    nextBurble = t + 1.5 + Math.random() * 4;
-    for (let i = 0, n = 1 + Math.floor(Math.random() * 3); i < n; i++) {
-      const d = i * (0.05 + Math.random() * 0.05);
-      const s = noiseSrc(0.03, d);
-      s.connect(filter('bandpass', voice.pipe * 3 + Math.random() * 300, 200, 0.03, 1.2, d)).connect(env(0.05 + Math.random() * 0.06, 0.001, 0.04, d, 0.25));
-    }
-  }
-  // Fehlzündungen im Schiebebetrieb bei hoher Drehzahl
-  if (on && throttle < 0.1 && rpm > 3800 && t - lastPop > 0.09 && Math.random() < 0.25) {
-    lastPop = t;
-    noiseSrc(0.04).connect(filter('bandpass', 500 + Math.random() * 400, 300, 0.04, 1.5)).connect(env(0.12 + Math.random() * 0.12, 0.001, 0.05, 0, 0.3));
-  }
 }
 
 // ---------- Umgebungsgeräusche ----------

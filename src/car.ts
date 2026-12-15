@@ -3,7 +3,7 @@ import { MAX_PLATES, emptyPlates, plateAccelMul, plateHp, plateLoad, plateSpeedM
 import { buildPlate } from './items3d';
 import { decalCanvas, emptyTune, tuneMul, type Tune } from './tuning';
 import { clamp, mesh, toon } from './render';
-import { HALF, MAX_SLOPE, ceilAt, gradGround, groundAt, nearUnder } from './arena';
+import { HALF, MAX_SLOPE, ceilAt, gradGround, groundAt, nearUnder, onMountainRoad } from './arena';
 import { weaponDef, type WeaponId } from './weapons';
 import { M, goldPaint, paintMats, buildBrummbaer, buildDuenenhai, buildKirschbock, buildKeilblitz, buildFrostkiste, buildFeuerfohlen, buildBergbulle, buildWuestenwolf, buildRostbueffel, buildSandfloh, buildZischer, type WheelRig } from './carmodels';
 import { gearTops, vehicleDef, type VehicleDef, type VehicleId } from './vehicles';
@@ -30,7 +30,9 @@ export const nitroTime = (d: VehicleDef) => 0.5 / d.nitro.burn;
 /** Drehpunkt der Waffe über dem Turm und Schwenkbereich nach unten/oben (Bogenmaß) */
 export const GUN_PIVOT = 0.55;
 /** Alle Autos werden um diesen Faktor größer dargestellt (Modelle sind in 1:1 gebaut) */
-export const CAR_SCALE = 1.61; // 1,4 × 1,15
+export const CAR_SCALE = 2.254; // 1,4 × 1,15 × 1,4
+/** Höhenfaktor gegenüber dem früheren Maßstab 1,61 (für Treffer-, Ziel- und Anzeigehöhen) */
+export const CAR_H = CAR_SCALE / 1.61;
 let goldCache: THREE.MeshStandardMaterial | null = null;
 /** Poliertes Gold mit feiner Gravur (Rankenmuster) als Rauheit und Bump */
 function goldMat(): THREE.MeshStandardMaterial {
@@ -637,11 +639,13 @@ export class Car {
       // Abheben, wenn der Boden schneller wegfällt, als die Reifen dem Gelände folgen können (Kuppe).
       // Je schneller man ist, desto weniger Kuppe reicht zum Schanzen.
       const spd = this.speed;
-      const hold = G * clamp(1.6 - spd / 40, 0.7, 1.2) * dt * dt;
+      // Auf den Bergstraßen klebt das Auto stärker am Boden: dort soll es nicht an jeder Kuppe abheben
+      const road = onMountainRoad(this.x, this.z);
+      const hold = G * clamp(1.6 - spd / 40, 0.7, 1.2) * dt * dt * (road ? 4 : 1);
       const nv = clamp(implied, -30, 25);
       // Schanzen: wer schnell eine Welle hochfährt, hebt oben an der Kuppe ab, statt am Boden zu kleben
       const crestA = G * clamp((40 - spd) / 40, 0.02, 1);
-      const crest = this.crestCd <= 0 && spd > 24 && this.vy > 1.3 && (nv - this.vy) / dt < -crestA;
+      const crest = !road && this.crestCd <= 0 && spd > 24 && this.vy > 1.3 && (nv - this.vy) / dt < -crestA;
       if ((gh < ballistic - hold && spd > 12) || crest) {
         this.grounded = false;
         // Die eingefederte Federung entspannt sich an der Kuppe und schiebt das Auto zusätzlich hoch

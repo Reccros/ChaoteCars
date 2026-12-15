@@ -33,10 +33,12 @@ export const underLamps: { x: number; y: number; z: number; color: number }[] = 
 export const underCrates: [number, number, number][] = [];
 
 const TRENCH_SLOPE = 6;
+/** zusätzliche Raumhöhe: Decke bleibt, der Boden liegt so viel tiefer */
+const DEEP = 3;
 
 function mkSeg(ax: number, az: number, bx: number, bz: number, hw: number, H: number, kind: Seg['kind'], portal = false): Seg {
   const len = Math.hypot(bx - ax, bz - az);
-  return { ax, az, bx, bz, ux: (bx - ax) / len, uz: (bz - az) / len, len, hw, H, fa: F, fb: F, portal, open: 0, kind };
+  return { ax, az, bx, bz, ux: (bx - ax) / len, uz: (bz - az) / len, len, hw, H: H + DEEP, fa: F, fb: F, portal, open: 0, kind };
 }
 
 /** Lage eines Punkts im Segment: s entlang, d quer (links positiv) */
@@ -58,15 +60,16 @@ export function buildUnder(ground: (x: number, z: number) => number, canalZ: (x:
   const cmd: Room = { x: 80, z: 285, hw: 14, hd: 12, H: 5.5, kind: 'kommando' };
   const store: Room = { x: 162, z: 280, hw: 12, hd: 16, H: 5.5, kind: 'lager' };
   rooms.push(garage, knot, hall, cmd, store);
+  for (const r of rooms) r.H += DEEP;
   // Tunnel (Boden wird unten gesetzt)
   const nx = -60, sx = 120;
-  const pN = mkSeg(nx, canalZ(nx) - bedHalf, nx, garage.z + garage.hd, 6, 6, 'parkhaus', true);
-  const pS = mkSeg(sx, canalZ(sx) + bedHalf, sx, hall.z - hall.hd, 6, 7, 'bunker', true);
+  const pN = mkSeg(nx, canalZ(nx) - bedHalf, nx, garage.z + garage.hd, 7.5, 6, 'parkhaus', true);
+  const pS = mkSeg(sx, canalZ(sx) + bedHalf, sx, hall.z - hall.hd, 7.5, 7, 'bunker', true);
   segs.push(pN, pS,
-    mkSeg(garage.x + garage.hw, 70, knot.x - knot.hw, 70, 5, 6, 'tunnel'),
-    mkSeg(80, knot.z + knot.hd, 80, cmd.z - cmd.hd, 5, 6, 'tunnel'),
-    mkSeg(cmd.x + cmd.hw, 285, hall.x - hall.hw, 285, 4, 5, 'bunker'),
-    mkSeg(hall.x + hall.hw, 280, store.x - store.hw, 280, 4, 5, 'bunker'),
+    mkSeg(garage.x + garage.hw, 70, knot.x - knot.hw, 70, 6.5, 6, 'tunnel'),
+    mkSeg(80, knot.z + knot.hd, 80, cmd.z - cmd.hd, 6.5, 6, 'tunnel'),
+    mkSeg(cmd.x + cmd.hw, 285, hall.x - hall.hw, 285, 5.5, 5, 'bunker'),
+    mkSeg(hall.x + hall.hw, 280, store.x - store.hw, 280, 5.5, 5, 'bunker'),
   );
   // Tiefe: überall mindestens 2,5 m Erde über der Decke
   let f = Infinity;
@@ -363,14 +366,9 @@ export function buildUnderMeshes(group: THREE.Group, heightAt: (x: number, z: nu
   const oilFire = (x: number, z: number, size = 1) => {
     const u = underAt(x, z, 0);
     const fl = u ? u.floor : F;
-    const pg = new THREE.CircleGeometry(1.6 * size, 18);
-    const pp = pg.attributes.position as THREE.BufferAttribute;
-    for (let i = 1; i < pp.count; i++) { const k = 0.7 + fr() * 0.5; pp.setXY(i, pp.getX(i) * k, pp.getY(i) * k); }
-    const pm = new THREE.Mesh(pg, puddleM);
-    pm.rotation.x = -Math.PI / 2; pm.position.set(x, fl + 0.07, z);
-    group.add(pm);
-    addFire(x, fl + 0.1, z, 1.3 * size, 'oil');
-    underLamps.push({ x, y: fl + 1.6, z, color: 0xff7a2a });
+    // keine Feuerstellen mehr am Boden (Nutzerwunsch: Gänge frei), nur das warme Licht bleibt
+    void puddleM; void size;
+    underLamps.push({ x, y: fl + 3.5, z, color: 0xff7a2a });
   };
   const cableFire = (x: number, y: number, z: number) => {
     addFire(x, y, z, 0.6, 'cable');
@@ -520,15 +518,7 @@ export function buildUnderMeshes(group: THREE.Group, heightAt: (x: number, z: nu
     sm.position.set(fx - sg.ux * 0.02, fl + sg.H + Math.min(lintelH * 0.6, 1.6), fz - sg.uz * 0.02);
     sm.rotation.y = ry + Math.PI;
     group.add(sm);
-    // Bunker: schwere Stahltore, halb zur Seite geschoben
-    if (bunker) {
-      for (const side of [-1, 1]) {
-        const gx = px + sg.ux * 2 + sg.uz * side * (sg.hw - 0.9), gz = pz + sg.uz * 2 - sg.ux * side * (sg.hw - 0.9);
-        box(1.8, sg.H - 0.2, 0.5, rust, gx, fl + (sg.H - 0.2) / 2, gz, ry + Math.PI / 2);
-        solidBox(gx, gz, 0.9, 0.25, fl, sg.H, ry + Math.PI / 2);
-        for (let k = 0; k < 4; k++) box(1.82, 0.12, 0.54, steel, gx, fl + 0.8 + k * 1.4, gz, ry + Math.PI / 2, false);
-      }
-    }
+    // (Stahltore entfernt: Einfahrt frei)
   }
 
   // ---------- Parkhaus: Stützen, Parkbuchten, alte Autowracks ----------
@@ -540,37 +530,14 @@ export function buildUnderMeshes(group: THREE.Group, heightAt: (x: number, z: nu
     const rowZ = garage.z + zz * 7.5;
     // Einfahrt von Süden: dort bleibt eine Gasse frei
     const lane = (x: number, w: number) => zz > 0 && Math.abs(x - garage.x) < w;
-    for (let x = garage.x - garage.hw + 6; x <= garage.x + garage.hw - 6; x += 12) {
-      if (lane(x, 7.5)) continue;
-      box(0.9, garage.H, 0.9, wallM, x, F + garage.H / 2, rowZ);
-      box(0.92, 0.6, 0.92, hazM, x, F + 0.6, rowZ, 0, false);
-      solidBox(x, rowZ, 0.45, 0.45, F, garage.H);
-    }
+    // (Säulen entfernt: freie Fahrt)
     // Parkbuchten: Linien quer zur Fahrgasse
     for (let x = garage.x - garage.hw + 3; x <= garage.x + garage.hw - 3; x += 3) {
       if (lane(x, 7)) continue;
       plane(0.12, 5, paint, x, F + 0.06, rowZ + zz * 3.5);
     }
     plane(garage.hw * 2 - 6, 0.12, paint, garage.x, F + 0.06, rowZ + zz * 0.6);
-    // Wracks in einigen Buchten
-    for (let x = garage.x - garage.hw + 4.5; x <= garage.x + garage.hw - 4.5; x += 3) {
-      if (pr() > 0.3 || lane(x, 8)) continue;
-      const wz = rowZ + zz * 3.5, col = wreckCols[Math.floor(pr() * wreckCols.length)];
-      const m = std(col, undefined, { roughness: 0.95, metalness: 0.25 });
-      const rot = (pr() - 0.5) * 0.25;
-      const sag = pr() < 0.5 ? 0.15 : 0;
-      box(1.8, 0.7, 4.2, m, x, F + 0.55 - sag, wz, rot);
-      box(1.6, 0.55, 2.0, m, x, F + 1.15 - sag, wz - zz * 0.3, rot);
-      box(1.5, 0.45, 1.9, std(0x1c2024, undefined, { roughness: 0.3, metalness: 0.4 }), x, F + 1.15 - sag, wz - zz * 0.3, rot, false);
-      for (const [ox, oz] of [[-0.85, 1.3], [0.85, 1.3], [-0.85, -1.3], [0.85, -1.3]]) {
-        if (pr() < 0.25) continue; // fehlendes Rad
-        const w = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.25, 12), std(0x161616));
-        w.rotation.z = Math.PI / 2;
-        w.position.set(x + ox * Math.cos(rot) + oz * Math.sin(rot), F + 0.36 - sag, wz - ox * Math.sin(rot) + oz * Math.cos(rot));
-        group.add(w);
-      }
-      solidBox(x, wz, 0.9, 2.1, F, 1.6, rot);
-    }
+    void pr; void wreckCols; // (Wracks entfernt)
   }
   // Lampen über der Fahrgasse und den Buchten, ein paar kaputt
   for (let x = garage.x - garage.hw + 6; x <= garage.x + garage.hw - 6; x += 12) {
@@ -596,9 +563,6 @@ export function buildUnderMeshes(group: THREE.Group, heightAt: (x: number, z: nu
   const hall = rooms.find((r) => r.kind === 'bunker')!;
   for (const xx of [-1, 1]) for (let z = hall.z - hall.hd + 8; z <= hall.z + hall.hd - 8; z += 11) {
     const x = hall.x + xx * 9;
-    box(1.4, hall.H, 1.4, bunkerM, x, F + hall.H / 2, z);
-    box(1.42, 0.8, 1.42, hazM, x, F + 0.4, z, 0, false);
-    solidBox(x, z, 0.7, 0.7, F, hall.H);
     lamp(x - xx * 2, F + hall.H - 0.05, z, 'z', 0xff3a24);
   }
   for (let z = hall.z - hall.hd + 6; z <= hall.z + hall.hd - 6; z += 12) lamp(hall.x, F + hall.H - 0.05, z, 'z');
@@ -609,20 +573,7 @@ export function buildUnderMeshes(group: THREE.Group, heightAt: (x: number, z: nu
     pipe.position.set(hall.x + xx * (hall.hw - 1.2), F + hall.H - 0.8, hall.z);
     group.add(pipe);
   }
-  // Sandsack-Stellungen und Panzersperren in der Halle
-  const sand = std(0x8a7a5a, undefined, { roughness: 1 });
-  for (const [x, z, rot] of [[hall.x - 14, hall.z + 18, 0.2], [hall.x + 14, hall.z - 12, -0.3]] as [number, number, number][]) {
-    for (let k = 0; k < 3; k++) box(4.2 - k * 0.5, 0.42, 1.1, sand, x, F + 0.21 + k * 0.42, z, rot);
-    solidBox(x, z, 2.1, 0.55, F, 1.3, rot);
-  }
-  const hedge = (x: number, z: number) => {
-    for (const a of [0, Math.PI / 3, -Math.PI / 3]) {
-      const b = box(0.25, 0.25, 2.4, steel, x, F + 0.9, z, a, true);
-      b.rotation.x = 0.6; b.rotation.order = 'YXZ';
-    }
-    solidBox(x, z, 0.9, 0.9, F, 1.6);
-  };
-  hedge(hall.x - 3, hall.z + 6); hedge(hall.x + 4, hall.z - 22);
+  // (Sandsäcke und Panzersperren entfernt)
   const bunkS = sign('BUNKER 7', '#2d3a2a', '#e8d9a0', 512, 128, 'LUFTSCHUTZ · 400 PERSONEN');
   const bs = new THREE.Mesh(new THREE.PlaneGeometry(6, 1.5), new THREE.MeshStandardMaterial({ map: bunkS }));
   bs.position.set(hall.x, F + 5.4, hall.z + hall.hd - 0.02); bs.rotation.y = Math.PI;
@@ -636,31 +587,11 @@ export function buildUnderMeshes(group: THREE.Group, heightAt: (x: number, z: nu
     g.strokeStyle = '#6a8ab0'; g.lineWidth = 6; g.beginPath(); g.moveTo(0, 150); g.bezierCurveTo(80, 120, 170, 190, 256, 160); g.stroke();
     g.fillStyle = '#b8402a'; for (const [x, y] of [[60, 70], [190, 90], [120, 210]]) { g.beginPath(); g.arc(x, y, 7, 0, 7); g.fill(); }
   }, false);
-  box(5, 0.9, 3, std(0x4a3a2a), cmd.x, F + 0.45, cmd.z);
-  plane(4.8, 2.8, new THREE.MeshStandardMaterial({ map: mapTex, roughness: 0.9 }), cmd.x, F + 0.92, cmd.z);
-  solidBox(cmd.x, cmd.z, 2.5, 1.5, F, 1);
-  const screen = new THREE.MeshStandardMaterial({ color: 0x101612, roughness: 0.2 }); // tote Bildschirme
-  for (let k = -2; k <= 2; k++) {
-    box(2, 1.2, 1, steel, cmd.x + k * 2.4, F + 0.6, cmd.z - cmd.hd + 1);
-    box(1.4, 0.6, 0.05, screen, cmd.x + k * 2.4, F + 1.55, cmd.z - cmd.hd + 0.9, 0, false);
-    solidBox(cmd.x + k * 2.4, cmd.z - cmd.hd + 1, 1, 0.5, F, 1.4);
-  }
+  void mapTex; // (Kartentisch und Pulte entfernt)
   lamp(cmd.x - 6, F + cmd.H - 0.05, cmd.z, 'x'); lamp(cmd.x + 6, F + cmd.H - 0.05, cmd.z, 'x', 0xff3a24);
   // Lager: Kistenstapel und Fässer
   const store = rooms.find((r) => r.kind === 'lager')!;
-  const crateM = std(0x5a6a3a);
-  const barrel = std(0x3a4a5a, undefined, { metalness: 0.5, roughness: 0.6 });
-  for (const [x, z, n] of [[store.x - 7, store.z - 10, 3], [store.x - 7, store.z + 4, 2], [store.x + 7, store.z - 6, 2]] as [number, number, number][]) {
-    for (let k = 0; k < n; k++) box(2.4, 1.2, 2.4, crateM, x, F + 0.6 + k * 1.2, z, k * 0.2);
-    solidBox(x, z, 1.3, 1.3, F, n * 1.2);
-  }
-  for (let k = 0; k < 6; k++) {
-    const x = store.x + 7 + (k % 3) * 1.1 - 1.1, z = store.z + 8 + Math.floor(k / 3) * 1.1;
-    const b = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.5, 1.3, 14), barrel);
-    b.position.set(x, F + 0.65, z); b.castShadow = true;
-    group.add(b);
-  }
-  solidBox(store.x + 7, store.z + 8.5, 1.8, 1.2, F, 1.3);
+  // (Kistenstapel und Fässer entfernt)
   lamp(store.x, F + store.H - 0.05, store.z - 6, 'x'); lamp(store.x, F + store.H - 0.05, store.z + 8, 'x', 0xff3a24);
   // Knotenraum
   const knot = rooms.find((r) => r.kind === 'knoten')!;

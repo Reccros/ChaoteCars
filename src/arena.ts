@@ -343,6 +343,11 @@ export function roadAt(wx: number, wz: number): number {
   return i < 0 ? 0 : sampleField(FIELDS[i], FIELDS[i].road, wx, wz);
 }
 
+/** 1 auf einer ausgebauten Bergstraße (Ringstraße oder Serpentinen), dort hebt das Auto nicht von selbst ab */
+export function onMountainRoad(wx: number, wz: number): boolean {
+  return ringRoadAt(wx, wz) > 0.3 || roadAt(wx, wz) > 0.3;
+}
+
 /** Geländehöhe an einer Stelle (Meter), mit der Bergstraße rund um die Karte */
 export function heightAt(wx: number, wz: number): number {
   return applyUnder(wx, wz, applyRing(wx, wz, baseHeightAt(wx, wz)));
@@ -535,18 +540,14 @@ export class Arena {
   spawnPoints: [number, number][] = [
     [-156, -12], [156, -12], [-50, 156], [30, -160], [-150, -156], [138, 150], [0, 25],
   ].map(([x, z]) => [x * S, z * S] as [number, number]);
-  /** Kisten liegen entlang einer Rundstrecke um die Kesselmitte */
-  cratePoints: [number, number][] = Array.from({ length: 30 }, (_, i) => {
-    const a = (i / 30) * Math.PI * 2 + Math.PI / 2;
-    const r = (i % 2 === 0 ? 118 : 74) * S;
-    return [Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r)] as [number, number];
-  }).filter(([x, z]) => MOUNTAINS.every((m) => Math.hypot(x - m.x, z - m.z) > m.R + 12))
-    .concat(MOUNTAINS.map((m) => [m.x + m.top * 0.6, m.z] as [number, number]))
-    .concat([[PLANE.x, PLANE.z]]); // eine normale Kiste mitten im Flugzeugwrack
+  /** Kisten: vom Nutzer auf der Karte angepinnt (15.12.2026), x/z in Metern */
+  cratePoints: [number, number][] = [
+    [342, -338], [382, -371], [83, -474], [-236, -553], [-542, -37], [-539, 455], [387, 533], [556, 20], [361, -539], [-347, -278], [-455, -83], [-302, -9], [-382, 379], [-266, 464], [168, 382], [295, 136], [-241, -204],
+  ];
   constructor(scene: THREE.Scene) {
     buildRing(baseHeightAt);
     buildUnder(surfaceAt, canalZ, CANAL_BED);
-    this.underCrates = underCrates.map(([x, z, y]) => [x, z, y] as [number, number, number]);
+    void underCrates; // alte Kisten in der Unterwelt auf Nutzerwunsch entfernt (15.12.2026)
     this.buildTerrain();
     this.buildRingTunnels();
     this.buildWindTurbine(68 * S, -44 * S);

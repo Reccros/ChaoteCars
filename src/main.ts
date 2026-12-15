@@ -50,6 +50,20 @@ sun.shadow.radius = 2.5;
 sun.shadow.blurSamples = 12;
 scene.add(sun);
 scene.add(sun.target);
+// Schattenausschnitt nur in ganzen Schattenpixeln verschieben: sonst wandern die Pixelkanten beim Fahren
+// über Wände und Hänge und die Schatten flimmern (nur in Bewegung sichtbar)
+const SH_R = new THREE.Vector3().crossVectors(new THREE.Vector3(0, 1, 0), SUN_DIR).normalize();
+const SH_U = new THREE.Vector3().crossVectors(SUN_DIR, SH_R).normalize();
+const shadowCenter = new THREE.Vector3();
+function snapShadow(look: THREE.Vector3) {
+  const cam = sun.shadow.camera;
+  const tx = (cam.right - cam.left) / sun.shadow.mapSize.x, ty = (cam.top - cam.bottom) / sun.shadow.mapSize.y;
+  shadowCenter.copy(SH_R).multiplyScalar(Math.round(look.dot(SH_R) / tx) * tx)
+    .addScaledVector(SH_U, Math.round(look.dot(SH_U) / ty) * ty)
+    .addScaledVector(SUN_DIR, look.dot(SUN_DIR));
+  sun.target.position.copy(shadowCenter);
+  sun.position.copy(shadowCenter).addScaledVector(SUN_DIR, 400);
+}
 // schwaches Gegenlicht aus Osten, damit die Schattenseiten nicht schwarz werden
 const rim = new THREE.DirectionalLight(0x7a84c0, 0.35);
 rim.position.set(1, 0.6, -0.7);
@@ -485,6 +499,59 @@ function toggleShop() {
   else if (state === 'shop') { state = 'play'; hud.hideOverlay(); }
 }
 
+// ---------- Kauflogik für Munition, Granaten und Nitro (Shop und Schnellkauf) ----------
+function buyAmmo(wid: WeaponId, aid: AmmoId): boolean {
+  const w = weaponDef(wid), a = ammoDef(aid), price = ammoPrice(w, aid);
+  const have = a.currency === 'gold' ? save.gold : save.silber;
+  if (have < price || !WEAPONS.some((x) => x.kind === w.kind && save.owned.includes(x.id))) return false;
+  if (a.currency === 'gold') save.gold -= price; else save.silber -= price;
+  ammoOf(save.ammo, wid)[aid] += w.pack;
+  storeSave(save);
+  sfx.buy();
+  hud.fritz(`${w.pack} ${w.unit} ${a.short} für die ${w.name} eingeladen!`, 2.5);
+  return true;
+}
+function buyNade(id: GrenadeId): boolean {
+  const g = grenadeDef(id);
+  const have = g.currency === 'gold' ? save.gold : save.silber;
+  if (have < g.price) return false;
+  if (g.currency === 'gold') save.gold -= g.price; else save.silber -= g.price;
+  save.grenades[g.id] += g.pack;
+  storeSave(save);
+  sfx.buy();
+  hud.fritz(`${g.pack} ${g.name}n eingepackt! Werfen mit ${g.key}.`, 2.5);
+  return true;
+}
+function buyNitro(i: number): boolean {
+  const pack = NITRO_PACKS[i];
+  if (!pack || save.gold < pack.gold) return false;
+  save.gold -= pack.gold;
+  save.nitro += pack.n;
+  storeSave(save);
+  sfx.buy();
+  hud.fritz(`${pack.n} Nitro-Schübe getankt! Zünden mit F.`, 2.5);
+  return true;
+}
+
+// Schnellkauf unten links: per Mausklick, ohne den Shop zu öffnen
+{
+  const qbtn = document.getElementById('qbuybtn')!, qbox = document.getElementById('quickbuy')!;
+  // Kein Tastaturfokus auf den Knöpfen, sonst löst die Leertaste den letzten Kauf noch mal aus
+  for (const el of [qbtn, qbox]) el.addEventListener('mousedown', (e) => { e.preventDefault(); e.stopPropagation(); });
+  qbtn.addEventListener('click', () => { sfx.init(); hud.toggleQuickBuy(save); });
+  qbox.addEventListener('click', (e) => {
+    sfx.init();
+    const el = (e.target as HTMLElement).closest('button');
+    if (!el || el.disabled) return;
+    if (el.dataset.qclose !== undefined) { hud.toggleQuickBuy(save, false); return; }
+    let ok = false;
+    if (el.dataset.qammo) { const [w, a] = el.dataset.qammo.split(':') as [WeaponId, AmmoId]; ok = buyAmmo(w, a); }
+    else if (el.dataset.qnade) ok = buyNade(el.dataset.qnade as GrenadeId);
+    else if (el.dataset.qnitro) ok = buyNitro(+el.dataset.qnitro);
+    if (ok) hud.quickBuy(save);
+  });
+}
+
 hud.overlay.addEventListener('click', (e) => {
   sfx.init();
   const el = (e.target as HTMLElement).closest('button');
@@ -542,15 +609,7 @@ hud.overlay.addEventListener('click', (e) => {
       return;
     }
     if (el.dataset.buynade) {
-      const g = grenadeDef(el.dataset.buynade as GrenadeId);
-      const have = g.currency === 'gold' ? save.gold : save.silber;
-      if (have < g.price) return;
-      if (g.currency === 'gold') save.gold -= g.price; else save.silber -= g.price;
-      save.grenades[g.id] += g.pack;
-      storeSave(save);
-      sfx.buy();
-      hud.fritz(`${g.pack} ${g.name}n eingepackt! Werfen mit ${g.key}.`, 2.5);
-      showShop();
+      if (buyNade(el.dataset.buynade as GrenadeId)) showShop();
       return;
     }
     if (el.dataset.tunepart || el.dataset.paint !== undefined || el.dataset.decal !== undefined) {
@@ -643,27 +702,12 @@ hud.overlay.addEventListener('click', (e) => {
       return;
     }
     if (el.dataset.buynitro) {
-      const pack = NITRO_PACKS[+el.dataset.buynitro];
-      if (!pack || save.gold < pack.gold) return;
-      save.gold -= pack.gold;
-      save.nitro += pack.n;
-      storeSave(save);
-      sfx.buy();
-      hud.fritz(`${pack.n} Nitro-Schübe getankt! Zünden mit F.`, 2.5);
-      showShop();
+      if (buyNitro(+el.dataset.buynitro)) showShop();
       return;
     }
     if (el.dataset.buyammo) {
       const [wid, aid] = el.dataset.buyammo.split(':') as [WeaponId, AmmoId];
-      const w = weaponDef(wid), a = ammoDef(aid), price = ammoPrice(w, aid);
-      const have = a.currency === 'gold' ? save.gold : save.silber;
-      if (have < price || !WEAPONS.some((x) => x.kind === w.kind && save.owned.includes(x.id))) return;
-      if (a.currency === 'gold') save.gold -= price; else save.silber -= price;
-      ammoOf(save.ammo, wid)[aid] += w.pack;
-      storeSave(save);
-      sfx.buy();
-      hud.fritz(`${w.pack} ${w.unit} ${a.short} für die ${w.name} eingeladen!`, 2.5);
-      showShop();
+      if (buyAmmo(wid, aid)) showShop();
       return;
     }
     const car = el.dataset.car as VehicleId | undefined;
@@ -730,6 +774,8 @@ function playerName() {
   const inp = document.getElementById('pname') as HTMLInputElement | null;
   const n = (inp?.value ?? localStorage.getItem('blechbrand-name') ?? '').trim().slice(0, 16);
   if (n) localStorage.setItem('blechbrand-name', n);
+  // Spielername des Sonnenhain-Launchers (gleiche Adresse): Änderungen hier gelten auch dort und in den anderen Spielen
+  if (n && localStorage.getItem('sonnenhain.spielername') !== null && /^[0-9A-Za-zÄÖÜäöüß _-]{2,16}$/.test(n)) localStorage.setItem('sonnenhain.spielername', n);
   const srv = (document.getElementById('psrv') as HTMLInputElement | null)?.value.trim();
   if (srv) localStorage.setItem('blechbrand-server', srv.replace(/^wss?:\/\//, ''));
   return n || 'Fahrer';
@@ -775,7 +821,8 @@ function togglePause() {
 // Getriebe: Höchstgeschwindigkeit je Gang (m/s). Beim Hochschalten fällt die Drehzahl, dann zieht sie wieder hoch.
 // Wenige, lange Gänge: die Drehzahl zieht in jedem Gang hörbar weit nach oben
 // Gänge und Gangwahl stecken jetzt im Auto (car.gear, car.gearTop, car.shiftT), je Auto verschieden viele
-const IDLE = 800, REDLINE = 8400;
+// Leerlauf und Begrenzer je Auto (aus dem Motorprofil in motor.ts)
+let IDLE = 800, REDLINE = 8400;
 /** Drehzahlbegrenzer: bei Vollgas am Anschlag springt die Drehzahl hörbar hin und her */
 let limiterT = 0;
 let sGear = 0, sShiftT = 0;
@@ -801,46 +848,59 @@ function drawLock() {
 
 function engineSound(dt: number) {
   const p = game.player;
-  const sp = Math.abs(p.fwdSpeed);
-  const throttle = state === 'play' && p.alive ? Math.abs(p.ctl.throttle) : 0;
-  // hoch bei 93 % des Gangs, runter mit Abstand, damit nicht dauernd geschaltet wird
+  sfx.engineVoice(p.def.id);
+  const spec = sfx.engineSpec();
+  IDLE = spec.idle; REDLINE = spec.redline;
+  const span = REDLINE - IDLE;
+  const fwd = p.fwdSpeed;
+  const sp = Math.abs(fwd);
+  const live = state === 'play' && p.alive;
+  const raw = live ? p.ctl.throttle : 0;
+  // Rückwärts ziehen, während das Auto noch vorwärts rollt, ist Bremsen und kein Gas
+  const braking = raw < 0 && fwd > 1.5;
+  const brake = braking ? Math.min(1, -raw) : 0;
+  const reverse = raw < 0 && fwd < 1.5;
+  const throttle = live && p.boosting ? 1 : braking ? 0 : Math.abs(raw);
   // Eigenes Sound-Getriebe, unabhängig vom Fahrverhalten: halb so viele, dafür lange Gänge,
-  // damit man jeden Gang lange bis oben ausdrehen hört
-  const nG = Math.max(2, Math.ceil(p.gearTop.length / 2));
-  const topV = p.gearTop[p.gearTop.length - 1];
+  // damit man jeden Gang lange bis oben ausdrehen hört. Das Elektroauto hat nur eine Übersetzung.
+  const nG = spec.electric ? 1 : Math.max(2, Math.ceil(p.gearTop.length / 2));
+  const topV = p.gearTop[p.gearTop.length - 1] * (spec.electric ? 1.7 : 1);
   const GEAR_TOP = Array.from({ length: nG }, (_, i) => topV * ((i + 1) / nG) ** 0.75);
   if (sGear > nG - 1) sGear = nG - 1;
-  if (sGear < nG - 1 && sp > GEAR_TOP[sGear] * 0.99 && throttle > 0) { sGear++; sShiftT = 0.22; }
-  else if (sGear > 0 && sp < GEAR_TOP[sGear - 1] * 0.5) { sGear--; sShiftT = 0.12; }
+  if (reverse) sGear = 0;
+  // hoch kurz vorm Begrenzer, runter mit Abstand, damit nicht dauernd geschaltet wird
+  if (sGear < nG - 1 && sp > GEAR_TOP[sGear] * 0.99 && throttle > 0) { sGear++; sShiftT = spec.shiftTime; sfx.shift(true, throttle); }
+  else if (sGear > 0 && sp < GEAR_TOP[sGear - 1] * 0.5) { sGear--; sShiftT = 0.12; sfx.shift(false, throttle); }
   sShiftT = Math.max(0, sShiftT - dt);
   const gear = sGear, shiftT = sShiftT;
-  let target = IDLE + (sp / GEAR_TOP[gear]) * (REDLINE - IDLE);
+  let target = reverse ? IDLE + Math.min(1, sp / 13) * span * 0.55 : IDLE + (sp / GEAR_TOP[gear]) * span;
   // Last aus dem Gelände: bergauf zieht der Motor schwerer und brummt tiefer, bergab dreht er leichter
   const [gx, gz] = gradAt(p.x, p.z);
   const climb = p.grounded ? gx * p.fx + gz * p.fz : 0;
-  target += clamp(climb, -0.5, 0.5) * 900 * throttle;
-  if (throttle > 0 && target < 1500) target = 1500 + throttle * 600 * (1 - sp / GEAR_TOP[0]); // Anfahren mit schleifender Kupplung
-  if (!p.grounded || (p.drifting && throttle > 0)) target = Math.max(target, 3800 + throttle * 2600); // Räder drehen frei
-  target = Math.min(REDLINE + 200, target);
+  target += clamp(climb, -0.5, 0.5) * span * 0.11 * throttle;
+  // Anfahren mit schleifender Kupplung
+  if (!spec.electric && throttle > 0 && target < IDLE + span * 0.09) target = IDLE + span * (0.09 + 0.08 * throttle * (1 - sp / GEAR_TOP[0]));
+  // Räder drehen frei (in der Luft oder quer im Drift)
+  if ((!p.grounded || p.drifting) && throttle > 0) target = Math.max(target, IDLE + span * (0.4 + 0.33 * throttle));
+  target = Math.min(REDLINE + span * 0.03, target);
   if (sp < 1 && throttle === 0) target = IDLE;
-  // langsamer hochdrehen, damit man das Ausdrehen in jedem Gang lange hört
-  const rate = shiftT > 0 ? 14 : target > rpm ? 1.8 : 3.0;
+  // langsamer hochdrehen, damit man das Ausdrehen in jedem Gang lange hört; schwere Diesel drehen träger
+  const rate = shiftT > 0 ? 14 : (target > rpm ? 1.8 : 3.0) * spec.revRate;
   rpm += (target - rpm) * (1 - Math.exp(-rate * dt));
   // im letzten Gang bei Höchstgeschwindigkeit mit Vollgas: Begrenzer schnarrt
   // unregelmäßig, nicht im festen Takt, und nur wenn der Motor wirklich drüber will (Nitro, bergab)
-  if (throttle > 0.8 && target > REDLINE + 50 && rpm > REDLINE - 200 && shiftT <= 0) {
+  if (!spec.electric && throttle > 0.8 && target > REDLINE + span * 0.007 && rpm > REDLINE - span * 0.026 && shiftT <= 0) {
     limiterT -= dt;
-    if (limiterT <= 0) { limiterT = 0.06 + Math.random() * 0.25; rpm -= 250 + Math.random() * 300; }
+    if (limiterT <= 0) { limiterT = 0.06 + Math.random() * 0.25; rpm -= span * (0.03 + Math.random() * 0.04); }
   } else limiterT = 0;
   // Untergrund: 0 Sand, 1 Asphalt/Piste, 2 Beton (Kanal, Raffinerie)
   const surf = canalAt(p.x, p.z) > 0.5 || zoneAt(REFINERY, p.x, p.z) > 0.5 ? 2
     : roadAt(p.x, p.z) > 0.5 || Math.abs(p.x - oldRoadX(p.z)) < OLD_ROAD_HALF || (zoneAt(CITY, p.x, p.z) > 0.5 && streetAt(p.x, p.z) > 0.5) ? 1 : 0;
   sfx.surface(p.grounded ? surf : -1, sp);
-  sfx.engineVoice(p.def.id);
   const skid = p.grounded ? Math.min(1, Math.max(0, Math.abs(p.latSpeed) - 3) / 10) : 0;
   idleT = sp < 1 && throttle === 0 && !p.boosting ? idleT + dt : 0;
   if (idleT > ENGINE_OFF_AFTER) rpm = IDLE;
-  sfx.engine(rpm, throttle, skid, p.boosting, p.speed, state === 'play' && p.alive && idleT <= ENGINE_OFF_AFTER, shiftT > 0);
+  sfx.engine(rpm, throttle, skid, p.boosting, p.speed, live && idleT <= ENGINE_OFF_AFTER, shiftT > 0, { brake, reverse: reverse && sp > 0.3 });
 }
 
 let camMode: 'chase' | 'top' = 'chase';
@@ -870,14 +930,18 @@ function underLight(dt: number) {
   const near = underLamps
     .map((l) => ({ l, d: (l.x - camPos.x) ** 2 + (l.y - camPos.y) ** 2 + (l.z - camPos.z) ** 2 }))
     .filter((e) => e.d < 70 * 70).sort((a, b) => a.d - b.d);
+  // weiche Grenze: Lampen am Rand der Auswahl blenden aus, statt beim Wechsel zu springen (sonst flackern die Wände)
+  const cut = near[UNDER_LIGHTS] ? Math.sqrt(near[UNDER_LIGHTS].d) : 70;
   for (let i = 0; i < UNDER_LIGHTS; i++) {
     const L = underPool[i], e = near[i];
     if (!e) { L.intensity = 0; continue; }
     L.position.set(e.l.x, e.l.y, e.l.z);
     L.color.setHex(e.l.color);
-    // Feuer flackert: zwei Wellen und etwas Zufall
-    const fl = 0.75 + 0.18 * Math.sin(now * 0.017 + i * 1.7) + 0.07 * Math.sin(now * 0.041 + i) + Math.random() * 0.06;
-    L.intensity = 45 * fl * (0.35 + 0.65 * k);
+    // ruhiges Flackern, an die Lampe gebunden (nicht an den Platz in der Liste), ohne Zufall pro Bild
+    const ph = e.l.x * 0.37 + e.l.z * 0.21;
+    const fl = 0.9 + 0.06 * Math.sin(now * 0.006 + ph) + 0.04 * Math.sin(now * 0.013 + ph * 2);
+    const fade = Math.min(1, Math.max(0, (cut - Math.sqrt(e.d)) / 10));
+    L.intensity = 45 * fl * fade * (0.35 + 0.65 * k);
   }
   updateUnderFire(now * 0.001, dt, camPos.x, camPos.z);
 }
@@ -959,8 +1023,7 @@ function frame(now: number) {
   }
   if (devCam) { camera.position.set(devCam[0], devCam[1], devCam[2]); camera.lookAt(devCam[3], devCam[4], devCam[5]); }
   underLight(dt);
-  sun.position.copy(camLook).addScaledVector(SUN_DIR, 400);
-  sun.target.position.copy(camLook);
+  snapShadow(camLook);
   sky.position.copy(camera.position);
 
   hud.bars(p, save);

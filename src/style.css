@@ -251,9 +251,35 @@ body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user
 .weapon small { margin-top: 1px; line-height: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #nades { color: #b8c2cc; font-size: 11px; }
 /* 3D-Bild der gerade benutzten Munition, rechts im Waffenfeld */
-#ammoimg { position: absolute; right: 18px; top: 8px; width: 78px; height: 66px; object-fit: cover; border-radius: 4px; border: 1px solid #0b0f14; background: radial-gradient(ellipse at 50% 70%, #8c7a62 0%, #4a3c2e 80%); display: none; }
+#ammoimg { position: absolute; right: 18px; top: 6px; width: 78px; height: 48px; object-fit: cover; border-radius: 4px; border: 1px solid #0b0f14; background: radial-gradient(ellipse at 50% 70%, #8c7a62 0%, #4a3c2e 80%); display: none; }
 #ammoimg.on { display: block; }
 #ammoimg.elite { box-shadow: 0 0 0 2px #ffd23a, 0 0 8px #ffd23a88; }
+/* Schnellkauf: Knopf im Waffenfeld, Liste klappt darüber auf */
+#qbuybtn { position: absolute; right: 18px; bottom: 6px; width: 78px; height: 20px; padding: 0; pointer-events: auto; cursor: pointer;
+  font: bold 11px 'Trebuchet MS', sans-serif; letter-spacing: 0.5px; color: #1d1408; background: linear-gradient(#ffe08a, #d9a21a);
+  border: 1px solid #0b0f14; border-radius: 3px; box-shadow: inset 0 1px 0 #fff3c4; }
+#qbuybtn:hover { filter: brightness(1.12); }
+#qbuybtn.on { background: linear-gradient(#b9c6d3, #6e7b89); box-shadow: inset 0 1px 0 #e4ebf2; }
+#quickbuy { left: 8px; bottom: 92px; width: 340px; max-height: calc(100vh - 210px); overflow-y: auto; padding: 8px 10px 10px; display: none;
+  pointer-events: auto; border-radius: 4px; cursor: default; }
+#quickbuy.on { display: block; }
+#quickbuy .qhead { display: flex; align-items: center; gap: 8px; }
+#quickbuy .qhead > i { flex: 1; font-size: 15px; }
+#quickbuy .qmoney { font: bold 12px 'Trebuchet MS', sans-serif; letter-spacing: 0; display: flex; gap: 8px; }
+#quickbuy h5 { margin: 7px 0 2px; font: italic 11px Impact, 'Arial Black', sans-serif; letter-spacing: 1px; color: #9fb0c2; text-transform: uppercase; }
+#quickbuy h5.gold { color: #ffd23a; }
+#quickbuy .qrow { display: flex; align-items: center; gap: 5px; padding: 3px 4px; border-radius: 3px; }
+#quickbuy .qrow.cur { background: rgba(255, 207, 106, 0.12); box-shadow: inset 2px 0 0 #ffcf6a; }
+#quickbuy .qname { flex: 1; min-width: 0; font: bold 13px 'Trebuchet MS', sans-serif; letter-spacing: 0; color: #f0f4f8; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#quickbuy .qname small { text-transform: none; font-size: 11px; color: #b8c2cc; }
+#quickbuy button { pointer-events: auto; cursor: pointer; font: bold 12px 'Trebuchet MS', sans-serif; color: #f4ead6; padding: 3px 7px;
+  border: 1px solid #0b0f14; border-radius: 3px; background: linear-gradient(#56626f, #2b333d); white-space: nowrap; }
+#quickbuy button:hover:not(:disabled) { background: linear-gradient(#6e7b89, #3a4450); }
+#quickbuy button.g { border-color: #a57a12; box-shadow: inset 0 0 0 1px #d9a21a66; }
+#quickbuy button:disabled { opacity: 0.4; cursor: default; }
+#quickbuy button .coin::before { width: 10px; height: 10px; margin-right: 3px; border-width: 1px; }
+#quickbuy .qx { padding: 0 8px; font-size: 15px; line-height: 20px; }
+#quickbuy .qnone { font: 12px 'Trebuchet MS', sans-serif; letter-spacing: 0; color: #b8c2cc; }
 .heatseg { width: 150px; }
 #heat { background: linear-gradient(#ffb15c, #d9661c); }
 #heat.hot { background: #e2321f; animation: blink 0.25s steps(2) infinite; }
@@ -505,5 +531,6 @@ input, textarea { -webkit-user-select: text; user-select: text; touch-action: ma
 body.touch #overlay input { font-size: 16px; padding: 6px 8px; }
 /* Handy: Radar und Spielanzeigen nur während der Fahrt, Chat oben in der Mitte */
 body.touch:not(.playing) #radar, body.touch:not(.playing) #console { display: none; }
+body.touch #quickbuy { left: 50%; bottom: auto; top: 150px; transform: translateX(-50%); zoom: var(--hz, 1); }
 body.touch #chat { left: 50%; transform: translateX(-50%); bottom: auto; top: 30vmin; width: min(460px, 60vw); }
 body.touch #chat input { font-size: 16px; }

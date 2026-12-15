@@ -31,6 +31,11 @@ export class Hud {
   /** 3D-Vorschaubilder (aus dem Shop), für das Munitionsbild im Waffenfeld */
   thumbs: { items: Partial<Record<string, string>> } | null = null;
   private ammoTxt = '';
+  /** Schnellkauf unten links (Munition, Granaten, Nitro per Klick) */
+  private qbuy = $('quickbuy');
+  private qbuyBtn = $('qbuybtn');
+  private qbuyKey = '';
+  qbuyOpen = false;
   private silber = $('silber');
   private gold = $('gold');
   private towers = $('towers');
@@ -165,6 +170,41 @@ export class Hud {
       if (src && this.ammoImg.getAttribute('src') !== src) this.ammoImg.src = src;
       this.ammoImg.className = src ? `on ${cls}` : '';
     }
+    if (this.qbuyOpen) this.quickBuy(save);
+  }
+
+  /** Schnellkauf auf- oder zuklappen */
+  toggleQuickBuy(save: SaveData, on = !this.qbuyOpen) {
+    this.qbuyOpen = on;
+    this.qbuy.classList.toggle('on', on);
+    this.qbuyBtn.classList.toggle('on', on);
+    this.qbuyKey = '';
+    if (on) this.quickBuy(save);
+  }
+
+  /** Inhalt des Schnellkaufs; wird nur neu gebaut, wenn sich Geld oder Vorrat geändert hat */
+  quickBuy(save: SaveData) {
+    const key = JSON.stringify([save.silber, save.gold, save.ammo, save.grenades, save.nitro, save.owned, save.equipped]);
+    if (key === this.qbuyKey) return;
+    this.qbuyKey = key;
+    const coin = (cur: 'silber' | 'gold', n: number) => `<span class="coin ${cur}">${n}</span>`;
+    const btn = (data: string, label: string, cur: 'silber' | 'gold', price: number) =>
+      `<button ${data} class="${cur === 'gold' ? 'g' : ''}" ${(cur === 'gold' ? save.gold : save.silber) >= price ? '' : 'disabled'}>${label} · ${coin(cur, price)}</button>`;
+    const curKind = save.equipped ? weaponDef(save.equipped).kind : null;
+    const kinds = WEAPON_KINDS.filter((w) => WEAPONS.some((x) => x.kind === w.kind && save.owned.includes(x.id)));
+    const ammo = kinds.map((w) => {
+      const s = save.ammo[w.kind];
+      return `<div class="qrow ${w.kind === curKind ? 'cur' : ''}"><span class="qname">${w.name}<small>${s.standard} Silber · ${s.elite} Gold</small></span>
+        ${btn(`data-qammo="${w.id}:standard"`, `+${w.pack}`, 'silber', w.ammoPrice)}${btn(`data-qammo="${w.id}:elite"`, `+${w.pack}`, 'gold', w.elitePrice)}</div>`;
+    }).join('') || '<div class="qnone">Noch keine Waffe gekauft (B = Shop).</div>';
+    const nades = GRENADES.map((g) => `<div class="qrow"><span class="qname">${g.name} (${g.key})<small>${save.grenades[g.id]} auf Lager</small></span>
+        ${btn(`data-qnade="${g.id}"`, `+${g.pack}`, g.currency, g.price)}</div>`).join('');
+    const nitro = `<div class="qrow"><span class="qname">Nitro (F)<small>${save.nitro} auf Lager</small></span>
+        ${NITRO_PACKS.map((pk, i) => btn(`data-qnitro="${i}"`, `+${pk.n}`, 'gold', pk.gold)).join('')}</div>`;
+    this.qbuy.innerHTML = `<div class="qhead"><i>Schnellkauf</i><span class="qmoney">${coin('silber', save.silber)}${coin('gold', save.gold)}</span>
+        <button class="qx" data-qclose title="Schließen">×</button></div>
+      <h5>Munition · <span style="color:#ffd23a">Gold = 3-facher Schaden</span></h5>${ammo}
+      <h5>Granaten</h5>${nades}<h5 class="gold">Nitro</h5>${nitro}`;
   }
 
   /** Oben rechts: nächster Turm, der dich erreichen kann, oder nächster Mitspieler in der Nähe */
@@ -420,7 +460,7 @@ export class Hud {
           <tr><td>Start · Back</td><td>Menü · Shop</td></tr>
         </table></details>`}
         <div class="tip">Du startest mit der <b>Sandbüchse</b>. Rostige Tanklager gehen mit einer riesigen Explosion hoch!</div>
-        <div class="namerow">Dein Name: <input id="pname" maxlength="16" placeholder="Fahrer" value="${(localStorage.getItem('blechbrand-name') ?? '').replace(/"/g, '')}"> <span class="hint">Mitspieler sehen ihn über deinem Auto, wenn sie dich sehen können.</span></div>
+        <div class="namerow">Dein Name: <input id="pname" maxlength="16" placeholder="Fahrer" value="${(localStorage.getItem('sonnenhain.spielername') || localStorage.getItem('blechbrand-name') || '').replace(/["<>&]/g, '')}"> <span class="hint">Mitspieler sehen ihn über deinem Auto, wenn sie dich sehen können.</span></div>
         ${isApp() ? `<div class="namerow">Server (PC): <input id="psrv" maxlength="40" value="${appServer().replace(/"/g, '')}"> <span class="hint">Adresse deines PCs im WLAN, z. B. 192.168.178.24:8787</span></div>` : ''}
         <div class="go">${isTouchDevice() ? "Antippen zum Losfahren!" : "Klicken zum Losfahren! (Controller: A)"}</div>
       </div>`;

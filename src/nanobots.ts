@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Car } from './car';
+import { CAR_H, type Car } from './car';
 
 // Nanobot-Schwarm: winzige leuchtende Reparatur-Roboter, die um ein Auto kreisen,
 // immer wieder auf die Karosserie herabstoßen und dort kleine Schweißfunken setzen.
@@ -34,8 +34,8 @@ export class Nanobots {
       this.bots.push({
         phase: Math.random() * Math.PI * 2,
         speed: (1.6 + Math.random() * 2.2) * (Math.random() < 0.5 ? -1 : 1),
-        radius: 2.2 + Math.random() * 1.6,
-        height: 0.3 + Math.random() * 2.6,
+        radius: (2.2 + Math.random() * 1.6) * CAR_H,
+        height: (0.3 + Math.random() * 2.6) * CAR_H,
         dive: Math.random() * Math.PI * 2,
         diveSpeed: 1.5 + Math.random() * 2.5,
         tilt: (Math.random() - 0.5) * 0.9,
@@ -50,7 +50,7 @@ export class Nanobots {
       new THREE.SphereGeometry(1, 20, 14),
       new THREE.MeshBasicMaterial({ color: 0x5fe8ff, transparent: true, opacity: 0, depthWrite: false, blending: THREE.AdditiveBlending }),
     );
-    this.glow.scale.set(3.2, 1.8, 3.6);
+    this.glow.scale.set(3.2 * CAR_H, 1.8 * CAR_H, 3.6 * CAR_H);
     this.glow.visible = false;
     scene.add(this.mesh, this.glow);
   }
@@ -65,7 +65,7 @@ export class Nanobots {
     if (!on) return [];
     const touches: THREE.Vector3[] = [];
     const L = this.level;
-    const cy = car.y + 1.1;
+    const cy = car.y + 1.1 * CAR_H;
     for (let i = 0; i < COUNT; i++) {
       const b = this.bots[i];
       const a = b.phase + this.t * b.speed;
@@ -76,7 +76,7 @@ export class Nanobots {
       const r = (b.radius + (1 - L) * 4) * (1 - dive * 0.55);
       const x = car.x + Math.cos(a) * r;
       const z = car.z + Math.sin(a) * r * 1.15;
-      const y = cy + (b.height - 1.1) * (1 - dive * 0.6) + Math.sin(a * 2 + b.tilt * 5) * 0.35 + b.tilt * Math.cos(a);
+      const y = cy + (b.height - 1.1 * CAR_H) * (1 - dive * 0.6) + Math.sin(a * 2 + b.tilt * 5) * 0.35 + b.tilt * Math.cos(a);
       this.dummy.position.set(x, y, z);
       this.dummy.rotation.set(this.t * b.spin, this.t * b.spin * 0.7, 0);
       this.dummy.scale.setScalar(L * (0.8 + 0.5 * Math.sin(this.t * 9 + i)));

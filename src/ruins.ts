@@ -338,7 +338,7 @@ function pancake(b: Batch, f: THREE.Matrix4, rnd: () => number, w: number, d: nu
   return y + 0.5;
 }
 
-/** Straßen: ausgebrannte Autos, ein Bus, umgeknickte Laternen, Betonsperren, Schutt */
+/** Straßen: ausgebrannte Autos, umgeknickte Laternen, Betonsperren, Schutt */
 function streetStuff(ctx: RuinCtx, b: Batch, rnd: () => number) {
   const P = CITY_PITCH;
   const streets: { x: number; z: number; along: 'x' | 'z' }[] = [];
@@ -354,19 +354,7 @@ function streetStuff(ctx: RuinCtx, b: Batch, rnd: () => number) {
 
   // (Laternen und Autowracks in den Straßen auf Nutzerwunsch entfernt: störten beim Fahren)
 
-  // Ein ausgebrannter Linienbus quer über der Kreuzung
-  {
-    const x = CITY.x + 4, z = CITY.z - 3, rot = 0.6;
-    if (freeOf(ctx, x, z, 8)) {
-      const y = groundUnder(x, z, 2.6, 11, rot);
-      const f = frameAt(x, y, z, rot, 0, 0.04);
-      b.box(0x4a3a2c, f, 2.6, 2.6, 11, 0, 1.6, 0);
-      for (let k = -4; k <= 4; k += 1.6) for (const s of [-1, 1]) b.box(DARK, f, 0.1, 1.1, 1.2, s * 1.32, 2.2, k, 0, 0, 0, false);
-      b.box(SOOT, f, 2.62, 0.4, 9, 0, 2.95, 0.5, 0, 0, 0, false);
-      b.box(SLAB, f, 2.0, 0.1, 3, 0.4, 3.1, -3, 0.12, 0, 0.1); // Dachklappe abgerissen
-      ctx.solids.push({ kind: 'box', x, z, r: 0, hw: 1.4, hd: 5.6, rot, y: y - 0.5, h: 3.4 });
-    }
-  }
+  // (Ausgebrannter Bus auf der Kreuzung auf Nutzerwunsch entfernt)
 
   // Lose Brocken auf den Straßen (flach, man fährt drüber)
   for (let i = 0; i < 90; i++) {
@@ -811,7 +799,7 @@ function asphaltTexture(): THREE.CanvasTexture {
 
 /**
  * Alte Fernstraße von Nord nach Süd: ein dünnes Asphaltband, das auf dem Gelände liegt.
- * Wo Bomben eingeschlagen sind, fehlt sie. Am Rand liegen Asphaltbrocken, Leitplankenreste,
+ * Wo Bomben eingeschlagen sind, fehlt sie. Am Rand liegen Asphaltbrocken,
  * verbogene Schilder und Wracks, in der Mitte die Reste einer eingestürzten Brücke.
  */
 export function buildOldRoad(ctx: RuinCtx) {
@@ -883,27 +871,7 @@ export function buildOldRoad(ctx: RuinCtx) {
     }
   }
 
-  // --- Leitplankenreste auf der Ostseite, in Abschnitten, teils verbogen oder umgerissen
-  for (let z0 = -zEnd + 30; z0 < zEnd - 30; z0 += 70 + rnd() * 60) {
-    const run = 24 + rnd() * 40;
-    for (let z = z0; z < z0 + run; z += 4) {
-      const x = oldRoadX(z + 2) + OLD_ROAD_HALF + 1.2;
-      if (!onRoad(z + 2) || !freeOf(ctx, x, z + 2, 4)) continue;
-      const roll = rnd();
-      if (roll < 0.15) continue;
-      const y = heightAt(x, z + 2);
-      const f = frameAt(x, y, z + 2);
-      if (roll < 0.3) {
-        // umgerissen, liegt im Sand
-        b.box(0x8a8c8f, f, 0.1, 0.35, 4, 0.8, 0.15, 0, 0, 0.4, Math.PI / 2 - 0.2);
-        continue;
-      }
-      const lean = roll < 0.5 ? 0.4 + rnd() * 0.4 : 0;
-      b.box(0x5a5856, f, 0.15, 1, 0.15, 0, 0.4, -2, 0, 0, lean);
-      b.box(0x8a8c8f, f, 0.1, 0.35, 4.05, lean * 0.4, 0.75 - lean * 0.3, 0, 0, 0, lean);
-      if (!lean) ctx.solids.push({ kind: 'box', x, z: z + 2, r: 0, hw: 0.15, hd: 2, rot: 0, y: y - 0.5, h: 1.4 });
-    }
-  }
+  // (Leitplanken auf Nutzerwunsch entfernt)
 
   // --- Verbogene Schilder ohne Schrift (verblasst, Farbe abgeplatzt)
   for (let i = 0; i < 9; i++) {

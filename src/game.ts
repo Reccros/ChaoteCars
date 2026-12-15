@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { Arena, circleSolid, groundAt, groundUnder, heightAt, solidAt, toLocal, type Solid } from './arena';
 import { Explosions, boomRadius, type BoomSize } from './explosions';
 import { M } from './carmodels';
-import { CAR_SCALE, Car, PITCH_MIN, PITCH_MAX, type Controls } from './car';
+import { CAR_SCALE, CAR_H, Car, PITCH_MIN, PITCH_MAX, type Controls } from './car';
 import { Tower, TOWER_RANGE } from './tower';
 import { ArmyTruckAI } from './npc';
 import { buildMine } from './items3d';
@@ -27,6 +27,8 @@ const LOCK_TIME = 0.7, LOCK_RANGE = 260;
 interface Rocket { x: number; y: number; z: number; heading: number; pitch: number; life: number; owner: Car; target: Tower | null; lock?: LockTarget; ty: number; fuse: number; mesh: THREE.Object3D; mul: number; turn: number; big: boolean; }
 interface FirePatch { x: number; z: number; r: number; life: number; owner: Car; group: THREE.Group; mul: number; }
 interface Crate { x: number; z: number; y: number; mesh: THREE.Group; taken: boolean; respawn: number; }
+/** Beutekiste, die ein zerstörter Turm fallen lässt (gold = bessere Kiste vom Goldturm) */
+interface LootCrate { x: number; z: number; y: number; mesh: THREE.Group; gold: boolean; life: number; t: number; }
 interface FuelTank { x: number; z: number; y: number; hp: number; alive: boolean; respawn: number; group: THREE.Group; solid: Solid; bar?: HpBar; }
 interface Particle { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; grow: number; gravity: number; fade: boolean; }
 
@@ -37,10 +39,29 @@ const TANK_RADIUS = 3.4;
 /** Minen: scharf nach MINE_ARM Sekunden, lösen im Umkreis MINE_TRIGGER (plus Autogröße) aus */
 const MINE_ARM = 1.5, MINE_TRIGGER = 1.6, MINE_RADIUS = 8, MINE_DMG = 70, MINE_MAX = 6;
 interface Mine { id: string; x: number; y: number; z: number; t: number; mine: boolean; obj: THREE.Group; lamp: THREE.Mesh; }
-const CRATE_MIN = 3;
-const CRATE_MAX = 12;
+/**
+ * Silber in normalen Kisten: meistens wenig, mit etwas Glück deutlich mehr.
+ * Chancen: 65 % normal, 22 % guter Fund, 10 % großer Fund, 3 % Jackpot.
+ */
+const CRATE_LOOT: { chance: number; min: number; max: number; name: string }[] = [
+  { chance: 0.65, min: 3, max: 12, name: 'Kiste' },
+  { chance: 0.22, min: 15, max: 30, name: 'Guter Fund' },
+  { chance: 0.10, min: 40, max: 70, name: 'Großer Fund' },
+  { chance: 0.03, min: 100, max: 150, name: 'JACKPOT' },
+];
+function rollCrate() {
+  let r = Math.random();
+  for (const l of CRATE_LOOT) {
+    if (r < l.chance) return { silber: l.min + Math.floor(Math.random() * (l.max - l.min + 1)), name: l.name };
+    r -= l.chance;
+  }
+  const l = CRATE_LOOT[0];
+  return { silber: l.min + Math.floor(Math.random() * (l.max - l.min + 1)), name: l.name };
+}
 const CRATE_RESPAWN = 40;
 const CRATE_SIZE = 2.4; // Kantenlänge der Kisten
+/** Beutekisten von Türmen: liegen LOOT_LIFE Sekunden, dann verschwinden sie */
+const LOOT_LIFE = 90;
 
 const FRITZ_TOWER = [
   'Turm umgelegt! Das gibt Silber in die Kasse!',
@@ -87,6 +108,7 @@ export class Game {
   time = 0;
   sessionTowers = 0;
   crates: Crate[] = [];
+  loot: LootCrate[] = [];
   tanks: FuelTank[] = [];
   booms: Explosions;
   private swarm: Nanobots;
@@ -245,6 +267,8 @@ export class Game {
     this.sessionTowers = 0;
     this.sessionStats = { kills: 0, crates: 0, deaths: 0 };
     this.resetCrates();
+    for (const l of this.loot) this.scene.remove(l.mesh);
+    this.loot = [];
     const [x, z] = this.safeSpawn();
     this.player.respawn(x, z, Math.atan2(-x, -z));
     this.player.invuln = 0;
@@ -303,6 +327,7 @@ export class Game {
     this.updateFireballs(dt);
     this.updateFires(dt);
     this.updateCrates(dt);
+    this.updateLoot(dt);
     this.updateRespawns(dt);
     this.updateParticles(dt);
     this.updateTanks(dt);
@@ -444,6 +469,7 @@ export class Game {
     t.setAlive(false);
     t.respawnT = TOWER_RESPAWN;
     this.boom(t.x, t.baseY + t.midY, t.z, t.kind === 'schwach' ? 'gross' : 'riesig');
+    this.dropLoot(t, by);
     if (by?.isPlayer) {
       this.save.silber += t.def.silber;
       this.save.gold += t.def.gold;
@@ -512,6 +538,7 @@ export class Game {
   private collideSolids(c: Car) {
     for (const s of this.arena.solids) {
       if (c.y > s.y + s.h + 0.3) continue;
+      if (c.y + 2.2 < s.y) continue; // Auto fährt unter dem Hindernis durch (Unterwelt)
       let nx = 0, nz = 0, pen = 0;
       if (s.kind === 'circle') {
         const dx = c.x - s.x, dz = c.z - s.z, d = Math.hypot(dx, dz), min = s.r + c.radius;
@@ -560,8 +587,8 @@ export class Game {
       if (score < bestScore) { bestScore = score; best = { x, y, z }; }
     };
     for (const t of this.towers) if (t.alive) consider(t.x, t.midY, t.z, t.def.range + 10);
-    for (const n of this.npcs) if (n.car.alive) consider(n.car.x, n.car.y + 1.2, n.car.z, 80);
-    for (const r of this.remotes.list.values()) if (r.s.alive) consider(r.car.x, r.car.y + 1.2, r.car.z, 90);
+    for (const n of this.npcs) if (n.car.alive) consider(n.car.x, n.car.y + 1.2 * CAR_H, n.car.z, 80);
+    for (const r of this.remotes.list.values()) if (r.s.alive) consider(r.car.x, r.car.y + 1.2 * CAR_H, r.car.z, 90);
     return best;
   }
 
@@ -582,8 +609,8 @@ export class Game {
       if (y >= y0 && y <= y1) best = s;
     };
     for (const t of this.towers) if (t.alive) cyl(t.x, t.z, t.radius, t.baseY, t.baseY + t.def.height);
-    for (const r of this.remotes.list.values()) if (r.s.alive) cyl(r.car.x, r.car.z, r.car.radius, r.car.y - 0.5, r.car.y + 4);
-    for (const n of this.npcs) if (n.car.alive) cyl(n.car.x, n.car.z, n.car.radius, n.car.y - 0.5, n.car.y + 4.5);
+    for (const r of this.remotes.list.values()) if (r.s.alive) cyl(r.car.x, r.car.z, r.car.radius, r.car.y - 0.5, r.car.y + 4 * CAR_H);
+    for (const n of this.npcs) if (n.car.alive) cyl(n.car.x, n.car.z, n.car.radius, n.car.y - 0.5, n.car.y + 4.5 * CAR_H);
     return best;
   }
 
@@ -624,7 +651,7 @@ export class Game {
     const d = Math.hypot(dx, dz);
     if (d < 6) { dx = p.fx * 12; dz = p.fz * 12; }            // zu nah: einfach nach vorn werfen
     else if (d > THROW_RANGE) { dx *= THROW_RANGE / d; dz *= THROW_RANGE / d; }
-    const x0 = p.x, y0 = p.y + 2.2, z0 = p.z, tx = p.x + dx, tz = p.z + dz;
+    const x0 = p.x, y0 = p.y + 2.2 * CAR_H, z0 = p.z, tx = p.x + dx, tz = p.z + dz;
     this.nades.throw(kind, x0, y0, z0, tx, tz, true);
     sfx.grenadeThrow(this.vol(p));
     this.fx({ k: 'nade', g: kind, x: +x0.toFixed(1), y: +y0.toFixed(1), z: +z0.toFixed(1), tx: +tx.toFixed(1), tz: +tz.toFixed(1) });
@@ -787,7 +814,7 @@ export class Game {
       g.position.set(mx, my, mz);
       this.scene.add(g);
       g.rotation.order = 'YXZ';
-      this.rockets.push({ x: mx, y: my, z: mz, heading: rh, pitch: rp, life: lock ? 5 : 3.2, owner: c, target: lock ? null : target, lock, ty, fuse, mesh: g, mul, turn: def.tier === 'gold' ? 5.5 : 4, big: def.tier === 'gold' });
+      this.rockets.push({ x: mx, y: my, z: mz, heading: rh, pitch: rp, life: (lock ? 5 : 3.2) * (def.tier === 'gold' ? 2 : 1.5), owner: c, target: lock ? null : target, lock, ty, fuse, mesh: g, mul, turn: def.tier === 'gold' ? 5.5 : 4, big: def.tier === 'gold' });
       sfx.rocket(v);
     }
   }
@@ -819,7 +846,7 @@ export class Game {
         // Spieler gegen KI-Laster und umgekehrt
         for (const c of this.cars) {
           if (!c.alive || c === s.owner || !(c.npc || s.owner.npc)) continue;
-          if ((c.x - s.x) ** 2 + (c.y + 1.7 - s.y) ** 2 + (c.z - s.z) ** 2 < (c.radius + 0.4) ** 2) {
+          if ((c.x - s.x) ** 2 + (c.y + 1.7 * CAR_H - s.y) ** 2 + (c.z - s.z) ** 2 < (c.radius + 0.4) ** 2) {
             this.damage(c, s.dmg, s.owner);
             this.sparks(s.x, s.y, s.z, 4, 0xffb04a);
             sfx.hitMetal(this.vol(c) * 0.6);
@@ -844,7 +871,7 @@ export class Game {
         // Turmgeschoss: trifft Spieler
         for (const c of this.cars) {
           if (!c.alive) continue;
-          if ((c.x - s.x) ** 2 + (c.y + 1.7 - s.y) ** 2 + (c.z - s.z) ** 2 < (c.radius + 0.5) ** 2) {
+          if ((c.x - s.x) ** 2 + (c.y + 1.7 * CAR_H - s.y) ** 2 + (c.z - s.z) ** 2 < (c.radius + 0.5) ** 2) {
             this.damage(c, s.dmg);
             if (s.laser) {
               this.sparks(s.x, s.y, s.z, 12, 0xff3a22);
@@ -895,9 +922,9 @@ export class Game {
   /** Position eines Ziels (Mitte), oder null, wenn es nicht mehr lebt */
   lockPos(l: LockTarget): { x: number; y: number; z: number } | null {
     if (l.kind === 'tower') return l.t.alive ? { x: l.t.x, y: l.t.baseY + l.t.midY, z: l.t.z } : null;
-    if (l.kind === 'npc') return l.c.alive ? { x: l.c.x, y: l.c.y + 1.7, z: l.c.z } : null;
+    if (l.kind === 'npc') return l.c.alive ? { x: l.c.x, y: l.c.y + 1.7 * CAR_H, z: l.c.z } : null;
     const r = this.remotes.list.get(l.id);
-    return r && r.s.alive ? { x: r.car.x, y: r.car.y + 1.2, z: r.car.z } : null;
+    return r && r.s.alive ? { x: r.car.x, y: r.car.y + 1.2 * CAR_H, z: r.car.z } : null;
   }
   private sameLock(a: LockTarget | null, b: LockTarget | null) {
     if (!a || !b || a.kind !== b.kind) return false;
@@ -905,7 +932,7 @@ export class Game {
   }
   /** Freie Sicht vom Spieler zum Ziel: kein Hügel, keine Deckung, kein anderer Turm dazwischen */
   private canSee(to: { x: number; y: number; z: number }, l: LockTarget) {
-    const p = this.player, fy = p.y + 1.6;
+    const p = this.player, fy = p.y + 1.6 * CAR_H;
     const dx = to.x - p.x, dy = to.y - fy, dz = to.z - p.z, d = Math.hypot(dx, dz);
     const n = Math.max(4, Math.ceil(d / 2));
     for (let i = 1; i < n - 1; i++) {
@@ -942,12 +969,12 @@ export class Game {
     for (const n of this.npcs) {
       const c = n.car; if (!c.alive) continue;
       const dd = Math.hypot(c.x - ax, c.z - az) - c.radius;
-      if (dd < 4 && Math.abs(ay - (c.y + 1)) < 5 && dd < best) { best = dd; cand = { kind: 'npc', c }; }
+      if (dd < 4 && Math.abs(ay - (c.y + CAR_H)) < 5 * CAR_H && dd < best) { best = dd; cand = { kind: 'npc', c }; }
     }
     for (const r of this.remotes.list.values()) {
       if (!r.s.alive) continue;
       const c = r.car, dd = Math.hypot(c.x - ax, c.z - az) - c.radius;
-      if (dd < 4 && Math.abs(ay - (c.y + 1)) < 5 && dd < best) { best = dd; cand = { kind: 'remote', id: r.id }; }
+      if (dd < 4 && Math.abs(ay - (c.y + CAR_H)) < 5 * CAR_H && dd < best) { best = dd; cand = { kind: 'remote', id: r.id }; }
     }
     if (cand) { const q = this.lockPos(cand); if (!q || Math.hypot(q.x - p.x, q.z - p.z) > LOCK_RANGE || !this.canSee(q, cand)) cand = null; }
     if (!cand || this.sameLock(cand, this.lock)) { this.lockCand = null; this.lockProg = Math.max(0, this.lockProg - dt * 3); return; }
@@ -1001,7 +1028,7 @@ export class Game {
         }
         if (this.tankAt(r.x, r.y, r.z)) hit = true;
         if (r.owner.isPlayer && this.remotes.at(r.x, r.y, r.z, 0.8)) hit = true;
-        for (const n of this.npcs) if (n.car !== r.owner && n.car.alive && r.y > n.car.y - 0.5 && r.y < n.car.y + 4 && (n.car.x - r.x) ** 2 + (n.car.z - r.z) ** 2 < (n.car.radius + 0.6) ** 2) hit = true;
+        for (const n of this.npcs) if (n.car !== r.owner && n.car.alive && r.y > n.car.y - 0.5 && r.y < n.car.y + 4 * CAR_H && (n.car.x - r.x) ** 2 + (n.car.z - r.z) ** 2 < (n.car.radius + 0.6) ** 2) hit = true;
       }
       if (hit) {
         this.scene.remove(r.mesh);
@@ -1295,13 +1322,98 @@ export class Game {
     for (let i = 0; i < 14; i++) {
       this.particle(near.x, near.y + 1, near.z, (Math.random() - 0.5) * 12, 4 + Math.random() * 6, (Math.random() - 0.5) * 12, 0.9, 0.3, 0xc9a06a, 0, 22, false);
     }
-    const silber = CRATE_MIN + Math.floor(Math.random() * (CRATE_MAX - CRATE_MIN + 1));
+    const { silber, name } = rollCrate();
     this.save.silber += silber;
     storeSave(this.save);
     sfx.crate();
     setTimeout(() => sfx.coins(), 120);
-    this.popAt(near.x, near.y + 3, near.z, `+${silber} Silber`, true);
-    this.hud.reward(silber, 0, 'Kiste');
+    this.popAt(near.x, near.y + 3, near.z, name === 'Kiste' ? `+${silber} Silber` : `${name}! +${silber} Silber`, name === 'Kiste');
+    this.hud.reward(silber, 0, name);
+    if (name !== 'Kiste') this.hud.fritz(name === 'JACKPOT' ? `JACKPOT! Die Kiste war randvoll: +${silber} Silber` : `${name}: +${silber} Silber`, 3);
+  }
+
+  // ---------- Beutekisten von zerstörten Türmen ----------
+  // Silbertürme lassen eine Holzkiste mit Silber fallen, Goldtürme eine beschlagene Goldkiste:
+  // mehr Silber (öfter große Beträge) und manchmal zusätzlich Gold.
+  private dropLoot(t: Tower, by: Car | null) {
+    const gold = t.kind === 'stark' || t.kind === 'feuer';
+    // neben den Turm legen, auf die Seite des Angreifers (sonst zufällig)
+    let a = Math.random() * Math.PI * 2;
+    if (by) a = Math.atan2(by.x - t.x, by.z - t.z) + (Math.random() - 0.5) * 0.8;
+    const r = t.radius + 3.5;
+    const x = t.x + Math.sin(a) * r, z = t.z + Math.cos(a) * r;
+    const S = CRATE_SIZE * (gold ? 1.15 : 1), h = S / 2;
+    let y = groundUnder(x, z, S, S);
+    if (!isFinite(y) || Math.abs(y - t.baseY) > 6) y = t.baseY;
+    const g = new THREE.Group();
+    const inner = new THREE.Group();
+    g.add(inner);
+    const box = mesh(new THREE.BoxGeometry(S, S, S), gold ? 0x6a4526 : 0xc9a06a);
+    box.position.y = h;
+    inner.add(box);
+    const bandCol = gold ? 0xf2c230 : 0xb8bcc2;
+    for (const ry of [0, Math.PI / 2]) {
+      for (const side of [-0.3, 0.3]) {
+        const band = mesh(new THREE.BoxGeometry(S + 0.08, S + 0.08, 0.22), bandCol, { cast: false });
+        band.rotation.y = ry;
+        band.position.set(ry ? side * S : 0, h, ry ? 0 : side * S);
+        inner.add(band);
+      }
+    }
+    // leuchtender Schein, damit man die Kiste im Getümmel findet
+    const glow = new THREE.Mesh(new THREE.SphereGeometry(S * 0.95, 14, 10), new THREE.MeshBasicMaterial({ color: gold ? 0xffd24a : 0xdfe6ee, transparent: true, opacity: 0.22, depthWrite: false }));
+    glow.position.y = h;
+    inner.add(glow);
+    g.position.set(x, y, z);
+    this.scene.add(g);
+    this.loot.push({ x, z, y, mesh: g, gold, life: LOOT_LIFE, t: 0 });
+  }
+
+  private updateLoot(dt: number) {
+    const p = this.player;
+    for (let i = this.loot.length - 1; i >= 0; i--) {
+      const l = this.loot[i];
+      l.life -= dt; l.t += dt;
+      const inner = l.mesh.children[0];
+      // fällt kurz vom Himmel, dann sanftes Schweben und Drehen
+      const fall = Math.max(0, 1 - l.t / 0.6);
+      inner.position.y = fall * fall * 8 + 0.35 + Math.sin(l.t * 2.4) * 0.25;
+      inner.rotation.y = l.t * 1.2;
+      // in den letzten 10 Sekunden blinken
+      l.mesh.visible = l.life > 10 || Math.sin(l.t * 14) > -0.3;
+      if (l.life <= 0) { this.scene.remove(l.mesh); this.loot.splice(i, 1); continue; }
+      if (!p.alive || l.t < 0.6) continue;
+      if (Math.hypot(l.x - p.x, l.z - p.z) > 4 || Math.abs(p.y - l.y) > 4) continue;
+      this.scene.remove(l.mesh);
+      this.loot.splice(i, 1);
+      this.openLoot(l);
+    }
+  }
+
+  private openLoot(l: LootCrate) {
+    let silber: number, gold = 0;
+    if (l.gold) {
+      // Goldkiste: 40..160 Silber, das bessere von zwei Würfen; 35 % Chance auf 1–2 Gold
+      const roll = () => 40 + Math.floor(Math.random() * 121);
+      silber = Math.max(roll(), roll());
+      if (Math.random() < 0.35) gold = Math.random() < 0.25 ? 2 : 1;
+    } else {
+      // Silberkiste: 15..50 Silber
+      silber = 15 + Math.floor(Math.random() * 36);
+    }
+    this.save.silber += silber;
+    this.save.gold += gold;
+    this.sessionStats.crates++;
+    this.addXp(XP.kiste);
+    storeSave(this.save);
+    for (let i = 0; i < 18; i++) {
+      this.particle(l.x, l.y + 1.2, l.z, (Math.random() - 0.5) * 13, 4 + Math.random() * 7, (Math.random() - 0.5) * 13, 1, 0.32, l.gold ? (i % 2 ? 0xf2c230 : 0x6a4526) : (i % 2 ? 0xdfe6ee : 0xc9a06a), 0, 22, false);
+    }
+    sfx.crate();
+    setTimeout(() => sfx.coins(), 120);
+    if (gold) setTimeout(() => sfx.coins(), 320);
+    this.popAt(l.x, l.y + 3.5, l.z, [`+${silber} Silber`, gold ? `+${gold} Gold` : ''].filter(Boolean).join('  '), true);
+    this.hud.reward(silber, gold, l.gold ? 'Goldkiste' : 'Turmkiste');
   }
 
   // ---------- Partikel ----------
@@ -1400,14 +1512,14 @@ export class Game {
   private updateBars() {
     for (const n of this.npcs) {
       const c = n.car;
-      this.npcBar?.set(c.hp / c.maxHp, c.x, c.y + 4.6, c.z, c.alive);
+      this.npcBar?.set(c.hp / c.maxHp, c.x, c.y + 4.6 * CAR_H, c.z, c.alive);
       if (this.npcLabel) {
-        this.v3.set(c.x, c.y + 5.6, c.z).project(this.camera);
+        this.v3.set(c.x, c.y + 5.6 * CAR_H, c.z).project(this.camera);
         const d = Math.hypot(c.x - this.player.x, c.z - this.player.z);
         const on = c.alive && d < 140 && this.v3.z < 1 && Math.abs(this.v3.x) < 1.1 && Math.abs(this.v3.y) < 1.1;
         this.npcLabel.style.display = on ? 'block' : 'none';
         if (on) {
-          this.npcLabel.textContent = n.mode === 'wehren' ? 'Army Truck (wütend!)' : 'Army Truck';
+          this.npcLabel.textContent = n.mode === 'wehren' ? 'Army Truck (wütend!)' : n.mode === 'kampf' ? 'Army Truck (will deine Kiste!)' : 'Army Truck';
           this.npcLabel.style.transform = `translate(-50%, -100%) translate(${((this.v3.x + 1) / 2) * innerWidth}px, ${((1 - this.v3.y) / 2) * innerHeight}px)`;
         }
       }

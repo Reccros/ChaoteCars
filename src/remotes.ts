@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { Car } from './car';
+import { CAR_H, Car } from './car';
 import { heightAt, solidAt, type Solid } from './arena';
 import { HpBar } from './hpbar';
 import { Nanobots } from './nanobots';
@@ -74,14 +74,14 @@ export class Remotes {
       c.aimX = c.x + Math.sin(s.aim) * 10; c.aimZ = c.z + Math.cos(s.aim) * 10;
       c.aimY = c.pivotY + Math.tan(s.ap ?? 0) * 10; // vertikaler Zielwinkel (ältere Clients senden keinen)
       c.syncVisual(time, dt);
-      r.bar.set(s.hp / s.maxHp, c.x, c.y + 4.2, c.z, s.alive);
+      r.bar.set(s.hp / s.maxHp, c.x, c.y + 4.2 * CAR_H, c.z, s.alive);
       // Nanobot-Schwarm des Mitspielers (nur Anzeige, ältere Clients senden kein rep)
       if (s.rep && !r.bots) r.bots = new Nanobots(this.scene);
       if (r.bots) r.bots.update(dt, c, !!s.rep && s.alive);
       // Sichtlinie nur alle 0,1 s prüfen
       r.losT -= dt;
-      if (r.losT <= 0) { r.losT = 0.1; r.seen = s.alive && this.visible(camera.position, c.x, c.y + 2.2, c.z); }
-      this.v.set(c.x, c.y + 5.2, c.z).project(camera);
+      if (r.losT <= 0) { r.losT = 0.1; r.seen = s.alive && this.visible(camera.position, c.x, c.y + 2.2 * CAR_H, c.z); }
+      this.v.set(c.x, c.y + 5.2 * CAR_H, c.z).project(camera);
       const on = r.seen && this.v.z < 1 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
       r.label.style.display = on ? 'block' : 'none';
       if (on) {
@@ -112,7 +112,7 @@ export class Remotes {
   at(x: number, y: number, z: number, pad = 0.3): RemoteCar | null {
     for (const r of this.list.values()) {
       const c = r.car;
-      if (!r.s.alive || y < c.y - 0.5 || y > c.y + 3) continue;
+      if (!r.s.alive || y < c.y - 0.5 || y > c.y + 3 * CAR_H) continue;
       if ((c.x - x) ** 2 + (c.z - z) ** 2 < (c.radius + pad) ** 2) return r;
     }
     return null;
