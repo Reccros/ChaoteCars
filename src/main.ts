@@ -18,20 +18,60 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
-// Nachkriegs-Stimmung: Dunst, fahles Licht durch Rauch und Staub
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 0.95;
+
+// Abenddämmerung nach dem Krieg: tiefe, rote Sonne, lange Schatten, Staubdunst in Orange und Violett
 const scene = new THREE.Scene();
-const haze = 0x8c8173;
-scene.background = new THREE.Color(haze);
+/** Richtung zur Sonne: knapp über dem Horizont im Westen */
+const SUN_DIR = new THREE.Vector3(-0.78, 0.17, 0.6).normalize();
+const haze = 0x8a6458;
 scene.fog = new THREE.Fog(haze, 90, 430);
-scene.add(new THREE.HemisphereLight(0xd8c8b0, 0x4a3c30, 1.1));
-const sun = new THREE.DirectionalLight(0xffd9a8, 2.0);
-sun.position.set(-50, 70, 35);
+scene.add(new THREE.HemisphereLight(0x9a96c0, 0x4a3a30, 1.0));
+const sun = new THREE.DirectionalLight(0xffb27a, 2.1);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -100, right: 100, top: 100, bottom: -100, near: 1, far: 260 });
-sun.shadow.bias = -0.0006;
+sun.shadow.mapSize.set(4096, 4096);
+Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 1, far: 700 });
+sun.shadow.bias = -0.0004;
+sun.shadow.normalBias = 0.6;
 scene.add(sun);
 scene.add(sun.target);
+// schwaches Gegenlicht aus Osten, damit die Schattenseiten nicht schwarz werden
+const rim = new THREE.DirectionalLight(0x6a78b8, 0.35);
+rim.position.set(1, 0.6, -0.7);
+scene.add(rim);
+
+// Himmel als Kuppel: Farbverlauf vom violetten Zenit zum glühenden Horizont, Sonnenscheibe und Hof
+const sky = new THREE.Mesh(
+  new THREE.SphereGeometry(1400, 48, 24),
+  new THREE.ShaderMaterial({
+    side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { sunDir: { value: SUN_DIR } },
+    vertexShader: `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+    fragmentShader: `
+      uniform vec3 sunDir; varying vec3 vDir;
+      void main() {
+        float h = vDir.y;
+        vec3 zenith = vec3(0.16, 0.14, 0.30);
+        vec3 mid = vec3(0.55, 0.34, 0.38);
+        vec3 horizon = vec3(0.98, 0.52, 0.26);
+        vec3 ground = vec3(0.42, 0.28, 0.22);
+        vec3 col = h > 0.0 ? mix(horizon, mid, smoothstep(0.0, 0.18, h)) : mix(horizon, ground, smoothstep(0.0, -0.08, h));
+        col = mix(col, zenith, smoothstep(0.15, 0.75, h));
+        float d = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
+        // Horizont leuchtet zur Sonne hin stärker
+        col += vec3(0.9, 0.38, 0.12) * pow(d, 6.0) * (1.0 - smoothstep(0.0, 0.5, h)) * 0.8;
+        col += vec3(1.0, 0.62, 0.3) * pow(d, 60.0) * 0.9;
+        col += vec3(1.0, 0.85, 0.6) * smoothstep(0.9985, 0.9995, d) * 2.5;
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  }),
+);
+sky.renderOrder = -1;
+scene.add(sky);
+
 // Umgebungsspiegelung für Lack, Chrom und Glas der Fahrzeuge
 const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
@@ -325,8 +365,9 @@ function frame(now: number) {
     camera.position.z += (Math.random() - 0.5) * sh * 0.9;
   }
   if (devCam) { camera.position.set(devCam[0], devCam[1], devCam[2]); camera.lookAt(devCam[3], devCam[4], devCam[5]); }
-  sun.position.set(camLook.x - 50, camLook.y + 70, camLook.z + 35);
+  sun.position.copy(camLook).addScaledVector(SUN_DIR, 400);
   sun.target.position.copy(camLook);
+  sky.position.copy(camera.position);
 
   hud.bars(p);
   hud.wallet(save, game.sessionTowers, game.cratesLeft, game.crates.length);
