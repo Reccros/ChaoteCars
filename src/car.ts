@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { clamp, mesh, toon } from './render';
-import { HALF, gradAt, heightAt } from './arena';
+import { HALF, MAX_SLOPE, gradAt, heightAt } from './arena';
 import type { WeaponId } from './weapons';
 import { M, buildBrummbaer, buildRostbueffel, buildSandfloh, buildZischer, type WheelRig } from './carmodels';
 import { vehicleDef, type VehicleDef, type VehicleId } from './vehicles';
@@ -172,7 +172,9 @@ export class Car {
 
     if (this.grounded) {
       if (c.throttle > 0) {
-        if (fwd < maxSpeed) fwd = Math.min(maxSpeed, fwd + accel * c.throttle * dt);
+        // Drehmoment lässt zur Höchstgeschwindigkeit hin nach: man zieht länger durch die Gänge
+        const torque = 1 - 0.7 * clamp(fwd / maxSpeed, 0, 1) ** 1.5;
+        if (fwd < maxSpeed) fwd = Math.min(maxSpeed, fwd + accel * torque * c.throttle * dt);
       } else if (c.throttle < 0) {
         fwd += c.throttle * accel * (fwd > 0 ? 1.5 : 0.6) * dt;
         fwd = Math.max(fwd, -13);
@@ -198,6 +200,18 @@ export class Car {
 
     this.x += this.vx * dt;
     this.z += this.vz * dt;
+    // Randberge: zu steil zum Hochfahren, das Auto rutscht zurück
+    {
+      const [sx, sz] = gradAt(this.x, this.z);
+      const slope = Math.hypot(sx, sz);
+      if (slope > MAX_SLOPE) {
+        const nx = sx / slope, nz = sz / slope;
+        const up = this.vx * nx + this.vz * nz;
+        if (up > 0) { this.vx -= up * nx * 1.3; this.vz -= up * nz * 1.3; }
+        const push = (slope - MAX_SLOPE) * 6 * dt;
+        this.x -= nx * push; this.z -= nz * push;
+      }
+    }
     const lim = HALF - 1;
     if (Math.abs(this.x) > lim) { this.x = Math.sign(this.x) * lim; this.vx *= -0.3; }
     if (Math.abs(this.z) > lim) { this.z = Math.sign(this.z) * lim; this.vz *= -0.3; }
@@ -248,7 +262,7 @@ export class Car {
     this.body.rotation.x = this.grounded ? 0 : clamp(-this.vy * 0.02, -0.3, 0.3);
     for (const w of this.wheels) {
       w.spin.rotation.x = this.wheelSpin;
-      if (w.front) w.steer.rotation.y = -this.ctl.steer * 0.4;
+      if (w.front) w.steer.rotation.y += (-this.ctl.steer * 0.38 - w.steer.rotation.y) * (1 - Math.exp(-12 * dt));
     }
     const blink = this.invuln > 0 && Math.floor(time * 12) % 2 === 0;
     this.group.visible = this.alive && !blink;

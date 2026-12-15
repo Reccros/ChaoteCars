@@ -26,22 +26,22 @@ export const VEHICLES: VehicleDef[] = [
   {
     id: 'sandfloh', name: 'Sandfloh', klasse: 'Buggy', desc: 'Sehr schnell und leicht, hält aber wenig aus. Springt am weitesten.',
     stars: { tempo: 5, panzerung: 2, masse: 1 },
-    maxHp: 70, maxSpeed: 36, accel: 38, grip: 6.2, steer: 2.9, mass: 0.9, radius: 1.6, turboCharge: 1, ramBonus: 0.8, color: 0xd9902a, price: 250, currency: 'silber',
+    maxHp: 70, maxSpeed: 47, accel: 30, grip: 6.2, steer: 2.9, mass: 0.9, radius: 1.6, turboCharge: 1, ramBonus: 0.8, color: 0xd9902a, price: 250, currency: 'silber',
   },
   {
     id: 'rostbueffel', name: 'Rostbüffel', klasse: 'Pickup', desc: 'Der Allrounder. Rammschaden +25 %.',
     stars: { tempo: 3, panzerung: 4, masse: 4 },
-    maxHp: 100, maxSpeed: 30, accel: 30, grip: 7, steer: 2.7, mass: 1.4, radius: 1.8, turboCharge: 1, ramBonus: 1.25, color: 0x3a9a92, price: 0, currency: 'silber',
+    maxHp: 100, maxSpeed: 39, accel: 24, grip: 7, steer: 2.7, mass: 1.4, radius: 1.8, turboCharge: 1, ramBonus: 1.25, color: 0x3a9a92, price: 0, currency: 'silber',
   },
   {
     id: 'brummbaer', name: 'Brummbär', klasse: 'Lastwagen', desc: 'Langsam und träge, aber ein Panzer auf Rädern.',
     stars: { tempo: 2, panzerung: 5, masse: 5 },
-    maxHp: 160, maxSpeed: 24, accel: 22, grip: 8, steer: 2.2, mass: 2.2, radius: 2.1, turboCharge: 0.9, ramBonus: 1.5, color: 0x5d6e3a, price: 4, currency: 'gold',
+    maxHp: 160, maxSpeed: 31, accel: 18, grip: 8, steer: 2.2, mass: 2.2, radius: 2.1, turboCharge: 0.9, ramBonus: 1.5, color: 0x5d6e3a, price: 4, currency: 'gold',
   },
   {
     id: 'zischer', name: 'Zischer', klasse: 'Sportcoupé', desc: 'Schnell und wendig. Der Turbo lädt doppelt so schnell.',
     stars: { tempo: 4, panzerung: 3, masse: 2 },
-    maxHp: 85, maxSpeed: 33, accel: 34, grip: 7.6, steer: 3.1, mass: 1.1, radius: 1.7, turboCharge: 2, ramBonus: 1, color: 0xb8222e, price: 450, currency: 'silber',
+    maxHp: 85, maxSpeed: 43, accel: 27, grip: 7.6, steer: 3.1, mass: 1.1, radius: 1.7, turboCharge: 2, ramBonus: 1, color: 0xb8222e, price: 450, currency: 'silber',
   },
 ];
 

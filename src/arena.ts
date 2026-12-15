@@ -4,15 +4,16 @@ import { chalkTexture, clamp, mesh, seeded, toon } from './render';
 // Karte "Glutkessel": eine verwüstete Wüste nach dem Krieg.
 // Weite, sanft rollende Dünen, ein paar Bombenkrater, ein zerstörtes Windrad in der Ebene.
 // Ruinen, Wracks und Rauchsäulen stehen draußen auf dem Plateau rund um den Kessel.
-// Norden = -z (oben auf dem Bildschirm), Osten = +x. Spielfläche 800 x 800 m.
+// Norden = -z (oben auf dem Bildschirm), Osten = +x. Spielfläche rund 1000 x 1000 m, ringsum steile Berge, die man nicht hochkommt.
 
 /** Maßstab der Karte: alle Formen sind auf 400 m entworfen und werden hochskaliert */
-const S = 2;
+const S = 3;
 export const HALF = 200 * S;
-/** Ab hier steigt der Rand sanft an, bis zur Grenze bleibt er befahrbar */
-const RIM_START = 166 * S;
-const PLATEAU = 222 * S;
-const RIM_HEIGHT = 9;
+/** Fuß der Randberge: dahinter steigt das Gelände steil an und ist nicht befahrbar */
+export const RIM_START = 166 * S;
+const MOUNTAIN_HEIGHT = 85;
+/** Ab dieser Steigung kommt kein Auto mehr hoch */
+export const MAX_SLOPE = 0.55;
 
 const smooth = (a: number, b: number, x: number) => {
   const t = clamp((x - a) / (b - a), 0, 1);
@@ -44,11 +45,20 @@ export function heightAt(wx: number, wz: number): number {
     2.0 * Math.sin((x + z) * 0.024 + 1.3) +
     0.7 * Math.sin(x * 0.043 - z * 0.031);
   h += craterAt(x, z);
-  // sanft ansteigender Rand, draußen ein ebenes Plateau
-  const r = Math.max(Math.abs(wx), Math.abs(wz));
-  const rim = smooth(RIM_START, PLATEAU, r);
-  h = h * (1 - rim) + RIM_HEIGHT * rim;
-  return h;
+  // Randberge: unregelmäßiger Fuß, steile Flanken, zerklüftete Grate
+  return h * (1 - mountainAt(wx, wz)) + mountainAt(wx, wz) * ridgeAt(wx, wz);
+}
+
+/** 0 in der Spielfläche, 1 auf den Randbergen */
+export function mountainAt(wx: number, wz: number): number {
+  const r = Math.max(Math.abs(wx), Math.abs(wz)) + 22 * Math.sin(wx * 0.011 + 1.3) * Math.cos(wz * 0.013 + 0.4);
+  return smooth(RIM_START, RIM_START + 75, r);
+}
+
+function ridgeAt(wx: number, wz: number): number {
+  return MOUNTAIN_HEIGHT +
+    22 * Math.sin(wx * 0.019 + Math.sin(wz * 0.011) * 2) * Math.cos(wz * 0.017 + 0.8) +
+    9 * Math.sin((wx - wz) * 0.047) + 4 * Math.sin(wx * 0.11 + wz * 0.07);
 }
 
 /** Steigung (dh/dx, dh/dz) */
@@ -125,34 +135,32 @@ export class Arena {
     [-156, -12], [156, -12], [-62, 156], [150, -156], [-150, -156], [138, 150], [0, 25],
   ].map(([x, z]) => [x * S, z * S] as [number, number]);
   /** Kisten liegen entlang einer Rundstrecke um die Kesselmitte */
-  cratePoints: [number, number][] = Array.from({ length: 20 }, (_, i) => {
-    const a = (i / 20) * Math.PI * 2 + Math.PI / 2;
+  cratePoints: [number, number][] = Array.from({ length: 30 }, (_, i) => {
+    const a = (i / 30) * Math.PI * 2 + Math.PI / 2;
     const r = (i % 2 === 0 ? 118 : 74) * S;
     return [Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r)] as [number, number];
   });
   constructor(scene: THREE.Scene) {
     this.buildTerrain();
-    this.buildFence();
     this.buildWindTurbine(68 * S, -44 * S);
     this.buildCover();
-    this.buildRuins();
-    this.buildWrecks();
     this.buildSmoke();
     this.buildAsh();
     scene.add(this.group);
   }
 
   private buildTerrain() {
-    const size = 700 * S, seg = 520;
+    const size = HALF * 2 + 260, seg = 600;
     const geo = new THREE.PlaneGeometry(size, size, seg, seg);
     geo.rotateX(-Math.PI / 2);
     const pos = geo.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
     const valley = new THREE.Color(0x76654f), crest = new THREE.Color(0xb6a385);
     const scorch = new THREE.Color(0x2b2622), ash = new THREE.Color(0x8a857e), tmp = new THREE.Color();
+    const rock = new THREE.Color(0x6a5c4f), rockDark = new THREE.Color(0x4a4038), rockTmp = new THREE.Color();
     const rnd = seeded(4);
     const burns: [number, number, number][] = [];
-    for (let i = 0; i < 160; i++) burns.push([(rnd() - 0.5) * 400 * S, (rnd() - 0.5) * 400 * S, 4 + rnd() * 9]);
+    for (let i = 0; i < 260; i++) burns.push([(rnd() - 0.5) * 2 * RIM_START, (rnd() - 0.5) * 2 * RIM_START, 4 + rnd() * 9]);
     for (let i = 0; i < pos.count; i++) {
       const x = pos.getX(i), z = pos.getZ(i);
       const h = heightAt(x, z);
@@ -161,19 +169,22 @@ export class Arena {
       const t = clamp((h + 6) / 14, 0, 1) * 0.7 + clamp(0.5 - (gx * 1.5 + gz * 1.0), 0, 1) * 0.3;
       tmp.copy(valley).lerp(crest, t);
       for (const [cx, cz, r] of CRATERS) {
-        const q = Math.hypot(x - cx, z - cz) / r;
+        const q = Math.hypot(x / S - cx, z / S - cz) / r;
         if (q < 1.3) tmp.lerp(scorch, 0.8 * (1 - smooth(0.3, 1.3, q)));
       }
       for (const [bx, bz, br] of burns) {
         const q = Math.hypot(x - bx, z - bz) / br;
         if (q < 1) tmp.lerp(q < 0.6 ? scorch : ash, 0.5 * (1 - q));
       }
+      // Fels an den Randbergen, in Bändern geschichtet
+      const m = mountainAt(x, z);
+      if (m > 0.02) tmp.lerp(rockTmp.copy(rock).lerp(rockDark, 0.5 + 0.5 * Math.sin(h * 0.3)), smooth(0.05, 0.45, m));
       colors.set([tmp.r, tmp.g, tmp.b], i * 3);
     }
     geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
     geo.computeVertexNormals();
     const tex = chalkTexture('#ffffff');
-    tex.repeat.set(176, 176);
+    tex.repeat.set(240, 240);
     const mat = toon(0xffffff, tex);
     mat.vertexColors = true;
     const terrain = new THREE.Mesh(geo, mat);
@@ -181,38 +192,6 @@ export class Arena {
     this.group.add(terrain);
   }
 
-  /** Stacheldrahtzaun an der Grenze der Spielfläche */
-  private buildFence() {
-    const post = new THREE.CylinderGeometry(0.12, 0.15, 2.2, 5);
-    const postMat = toon(0x3b2e24);
-    const wireMat = new THREE.LineBasicMaterial({ color: 0x2a2420 });
-    const L = HALF;
-    const rnd = seeded(8);
-    for (const side of [0, 1, 2, 3]) {
-      const pts1: THREE.Vector3[] = [], pts2: THREE.Vector3[] = [];
-      for (let t = -L; t <= L; t += 7) {
-        const x = side === 0 ? t : side === 1 ? L : side === 2 ? -t : -L;
-        const z = side === 0 ? -L : side === 1 ? t : side === 2 ? L : -t;
-        if (rnd() < 0.12) { pts1.push(new THREE.Vector3(NaN, 0, 0)); continue; } // Lücken im Zaun
-        const y = heightAt(x, z);
-        const p = new THREE.Mesh(post, postMat);
-        p.position.set(x, y + 1.0, z);
-        p.rotation.set((rnd() - 0.5) * 0.3, 0, (rnd() - 0.5) * 0.3);
-        p.castShadow = true;
-        this.group.add(p);
-        pts1.push(new THREE.Vector3(x, y + 1.7, z));
-        pts2.push(new THREE.Vector3(x, y + 1.0, z));
-      }
-      for (const pts of [pts1, pts2]) {
-        let run: THREE.Vector3[] = [];
-        const flush = () => { if (run.length > 1) this.group.add(new THREE.Line(new THREE.BufferGeometry().setFromPoints(run), wireMat)); run = []; };
-        for (const p of pts) { if (Number.isNaN(p.x)) flush(); else run.push(p); }
-        flush();
-      }
-    }
-  }
-
-  /** Zerstörtes Windrad: ein Flügel abgerissen und im Sand, die anderen verbogen */
   private buildWindTurbine(x: number, z: number) {
     const base = groundUnder(x, z, 8, 8);
     const g = new THREE.Group();
@@ -323,14 +302,16 @@ export class Arena {
         anchors.push([tx + Math.cos(a) * d, tz + Math.sin(a) * d, Math.atan2(tx - (tx + Math.cos(a) * d), tz - (tz + Math.sin(a) * d)) + Math.PI / 2]);
       }
     }
-    for (let i = 0; i < 130; i++) anchors.push([(rnd() - 0.5) * 2 * (RIM_START - 16), (rnd() - 0.5) * 2 * (RIM_START - 16), rnd() * Math.PI]);
+    for (let i = 0; i < 200; i++) anchors.push([(rnd() - 0.5) * 2 * (RIM_START - 16), (rnd() - 0.5) * 2 * (RIM_START - 16), rnd() * Math.PI]);
     const concrete = [0x6e6a64, 0x5c5853, 0x7d776e, 0x4f4b47];
     let k = 0;
     for (const [x, z, rot] of anchors) {
       if (!free(x, z, 0)) continue;
       placed.push([x, z]);
       const color = concrete[Math.floor(rnd() * concrete.length)];
-      if (k++ % 3 === 2) this.ruinWall(x, z, rot, rnd, color);
+      const kind = k++ % 5;
+      if (kind === 4) this.wreck(x, z, rot, rnd);
+      else if (kind === 2) this.ruinWall(x, z, rot, rnd, color);
       else {
         // kleine Häuserruine wie draußen hinter dem Zaun, aber begehbar umfahrbar
         const w = 7 + rnd() * 7, depth = 6 + rnd() * 4, floors = 1 + Math.floor(rnd() * 3);
@@ -376,7 +357,6 @@ export class Arena {
     this.placeBox(g, x, z, len, thick, hMax - 0.4, rot);
   }
 
-  /** Zerbombte Häuserblöcke draußen auf dem ebenen Plateau */
   /** Zerbombter Betonblock, Fundament im Boden. Gibt die Bodenhöhe zurück. */
   private ruinBlock(rnd: () => number, x: number, z: number, w: number, depth: number, floors: number, rot: number, color: number, bigRubble: boolean) {
       const base = groundUnder(x, z, w, depth, rot);
@@ -423,67 +403,27 @@ export class Arena {
       return base;
   }
 
-  private buildRuins() {
-    const rnd = seeded(99);
-    const concrete = [0x6e6a64, 0x5c5853, 0x7d776e, 0x4f4b47];
-    for (let i = 0; i < 110; i++) {
-      const a = (i / 110) * Math.PI * 2 + rnd() * 0.1;
-      const d = (252 + rnd() * 60) * S;
-      const x = Math.cos(a) * d, z = Math.sin(a) * d;
-      const w = 10 + rnd() * 14, depth = 9 + rnd() * 10, floors = 2 + Math.floor(rnd() * 5);
-      const rot = -a + Math.PI / 2 + (rnd() - 0.5) * 0.3;
-      const color = concrete[Math.floor(rnd() * concrete.length)];
-      this.ruinBlock(rnd, x, z, w, depth, floors, rot, color, true);
+  /** Ausgebranntes Panzer- oder Lasterwrack als Deckung */
+  private wreck(x: number, z: number, rot: number, rnd: () => number) {
+    const g = new THREE.Group();
+    const rust = rnd() < 0.5 ? 0x4a3226 : 0x3d3a35;
+    const hull = mesh(new THREE.BoxGeometry(3.2, 1.6, 6), rust);
+    hull.position.y = 0.6;
+    g.add(hull);
+    if (rnd() < 0.5) {
+      const turret = mesh(new THREE.CylinderGeometry(1.2, 1.4, 0.9, 8), rust);
+      turret.position.set(0, 1.85, -0.3);
+      g.add(turret);
+      const barrel = mesh(new THREE.CylinderGeometry(0.18, 0.18, 4.5, 6), 0x2a2420);
+      barrel.rotation.x = Math.PI / 2 - 0.3;
+      barrel.position.set(0, 2.3, 2);
+      g.add(barrel);
+    } else {
+      const cab = mesh(new THREE.BoxGeometry(2.8, 1.0, 2.4), rust);
+      cab.position.set(0, 1.9, 0.6);
+      g.add(cab);
     }
-    // umgeknickte Strommasten mit Fuß im Boden
-    for (let i = 0; i < 36; i++) {
-      const a = (i / 36) * Math.PI * 2 + 0.2;
-      const d = (215 + rnd() * 16) * S;
-      const x = Math.cos(a) * d, z = Math.sin(a) * d;
-      const tilt = (rnd() - 0.5) * 0.6;
-      const pivot = new THREE.Group();
-      pivot.position.set(x, heightAt(x, z) - 0.8, z);
-      pivot.rotation.set(tilt, rnd() * 3, (rnd() - 0.5) * 0.5);
-      const pole = mesh(new THREE.CylinderGeometry(0.25, 0.35, 12, 6), 0x3b2e24);
-      pole.position.y = 6;
-      pivot.add(pole);
-      const arm = mesh(new THREE.BoxGeometry(3.4, 0.25, 0.25), 0x3b2e24, { edges: false });
-      arm.position.y = 10.5;
-      pivot.add(arm);
-      this.group.add(pivot);
-    }
-  }
-
-  /** Ausgebrannte Fahrzeugwracks draußen vor dem Zaun */
-  private buildWrecks() {
-    const rnd = seeded(17);
-    for (let i = 0; i < 30; i++) {
-      const a = rnd() * Math.PI * 2;
-      const d = (212 + rnd() * 22) * S;
-      const x = Math.cos(a) * d, z = Math.sin(a) * d;
-      const rot = rnd() * 6;
-      const g = new THREE.Group();
-      const rust = rnd() < 0.5 ? 0x4a3226 : 0x3d3a35;
-      const hull = mesh(new THREE.BoxGeometry(3.2, 1.6, 6), rust);
-      hull.position.y = 0.6;
-      g.add(hull);
-      if (rnd() < 0.5) {
-        const turret = mesh(new THREE.CylinderGeometry(1.2, 1.4, 0.9, 8), rust);
-        turret.position.set(0, 1.85, -0.3);
-        g.add(turret);
-        const barrel = mesh(new THREE.CylinderGeometry(0.18, 0.18, 4.5, 6), 0x2a2420);
-        barrel.rotation.x = Math.PI / 2 - 0.3;
-        barrel.position.set(0, 2.3, 2);
-        g.add(barrel);
-      } else {
-        const cab = mesh(new THREE.BoxGeometry(2.8, 1.0, 2.4), rust);
-        cab.position.set(0, 1.9, 0.6);
-        g.add(cab);
-      }
-      g.position.set(x, groundUnder(x, z, 3.2, 6, rot) - 0.2, z);
-      g.rotation.set(0, rot, (rnd() - 0.5) * 0.15);
-      this.group.add(g);
-    }
+    this.placeBox(g, x, z, 3.2, 6, 2.3, rot);
   }
 
   /** Rauchsäulen von brennenden Ruinen */

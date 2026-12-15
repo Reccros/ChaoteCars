@@ -9,11 +9,19 @@ let verbSend!: GainNode;
 let noise!: AudioBuffer;
 let muted = false;
 const VOL = 0.5;
+let fxBus!: GainNode;
+let engineBus!: GainNode;
+const vols = { master: 1, engine: 1, fx: 1 };
 
 // Motor
 let engineGain!: GainNode;
 let engineFilter!: BiquadFilterNode;
 let engineOscs: OscillatorNode[] = [];
+let engineRes!: BiquadFilterNode;
+let engineJitter!: GainNode;
+let roughFilter!: BiquadFilterNode;
+let roughGain!: GainNode;
+let lastPop = 0;
 const engineRatios: number[] = [];
 let intakeFilter!: BiquadFilterNode;
 let intakeGain!: GainNode;
@@ -27,7 +35,9 @@ export function init() {
   if (ctx) { void ctx.resume(); return; }
   ctx = new AudioContext();
   master = ctx.createGain();
-  master.gain.value = muted ? 0 : VOL;
+  master.gain.value = muted ? 0 : VOL * vols.master;
+  fxBus = ctx.createGain(); fxBus.gain.value = vols.fx; fxBus.connect(master);
+  engineBus = ctx.createGain(); engineBus.gain.value = vols.engine; engineBus.connect(master);
   const comp = ctx.createDynamicsCompressor();
   comp.threshold.value = -14;
   comp.ratio.value = 4;
@@ -52,15 +62,29 @@ export function init() {
   verb.buffer = ir;
   verbSend = ctx.createGain();
   verbSend.gain.value = 0.35;
-  verbSend.connect(verb).connect(master);
+  verbSend.connect(verb).connect(fxBus);
 
   buildEngine();
 }
 
 export function toggleMute(): boolean {
   muted = !muted;
-  if (ctx) master.gain.setTargetAtTime(muted ? 0 : VOL, ctx.currentTime, 0.02);
+  applyVolumes();
   return muted;
+}
+
+/** Lautstärken aus dem Optionsmenü (0 bis 1) */
+export function setVolumes(masterVol: number, engineVol: number, fxVol: number) {
+  vols.master = masterVol; vols.engine = engineVol; vols.fx = fxVol;
+  applyVolumes();
+}
+
+function applyVolumes() {
+  if (!ctx) return;
+  const t = ctx.currentTime;
+  master.gain.setTargetAtTime(muted ? 0 : VOL * vols.master, t, 0.02);
+  engineBus.gain.setTargetAtTime(vols.engine, t, 0.02);
+  fxBus.gain.setTargetAtTime(vols.fx, t, 0.02);
 }
 
 // ---------- Bausteine ----------
@@ -72,7 +96,7 @@ function env(v: number, attack: number, decay: number, delay = 0, reverb = 0): G
   g.gain.setValueAtTime(0.0001, t);
   g.gain.linearRampToValueAtTime(v, t + attack);
   g.gain.exponentialRampToValueAtTime(0.0001, t + attack + decay);
-  g.connect(master);
+  g.connect(fxBus);
   if (reverb > 0) {
     const s = ctx!.createGain();
     s.gain.value = reverb;
@@ -152,7 +176,7 @@ export function zap(vol = 1) {
   g.gain.setValueAtTime(0, t);
   for (let i = 1; i <= steps; i++) g.gain.setValueAtTime(Math.random() * Math.random() * 0.8 * vol, t + (i / steps) * 0.13);
   g.gain.setValueAtTime(0, t + 0.14);
-  g.connect(master);
+  g.connect(fxBus);
   noiseSrc(0.15).connect(filter('bandpass', 2600 + Math.random() * 1500, 2600, 0.1, 1.2)).connect(g);
   const buzz = env(0.13 * vol, 0.005, 0.13, 0, 0.2);
   const hp = filter('highpass', 300);
@@ -293,13 +317,35 @@ function buildEngine() {
   engineFilter.type = 'lowpass';
   engineFilter.frequency.value = 400;
   engineFilter.Q.value = 1.2;
-  const shaper = distortion(2.5);
-  shaper.connect(engineFilter).connect(engineGain).connect(master);
-  // Zündfrequenz, eine Oktave darunter (Brummen) und Obertöne, leicht verstimmt
-  for (const [type, ratio, amp] of [['sawtooth', 1, 0.5], ['square', 0.5, 0.35], ['sawtooth', 2.01, 0.18], ['triangle', 0.25, 0.4]] as const) {
+  const shaper = distortion(3.2);
+  // Auspuff-Resonanzen: Rohr und Schalldämpfer formen den Klang
+  const res1 = c.createBiquadFilter(); res1.type = 'peaking'; res1.frequency.value = 140; res1.Q.value = 1.4; res1.gain.value = 7;
+  const res2 = c.createBiquadFilter(); res2.type = 'peaking'; res2.frequency.value = 420; res2.Q.value = 2; res2.gain.value = 4;
+  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 38;
+  shaper.connect(res1).connect(res2).connect(hp).connect(engineFilter).connect(engineGain).connect(engineBus);
+  engineRes = res2;
+  // Zündimpulse als obertonreiche Welle (kurze Druckstöße statt reinem Sägezahn)
+  const n = 40;
+  const re = new Float32Array(n), im = new Float32Array(n);
+  for (let h = 1; h < n; h++) {
+    const amp = 1 / Math.pow(h, 0.85) * (1 + 0.6 * Math.exp(-((h - 6) ** 2) / 6));
+    const ph = (h * 1.7) % (Math.PI * 2);
+    re[h] = amp * Math.cos(ph); im[h] = amp * Math.sin(ph);
+  }
+  const pulse = c.createPeriodicWave(re, im);
+  // Unregelmäßigkeit der Verbrennung: Rauschen moduliert die Tonhöhe ganz leicht
+  const jitter = c.createBufferSource();
+  jitter.buffer = noise; jitter.loop = true; jitter.playbackRate.value = 0.05;
+  const jf = c.createBiquadFilter(); jf.type = 'lowpass'; jf.frequency.value = 30;
+  engineJitter = c.createGain(); engineJitter.gain.value = 18;
+  jitter.connect(jf).connect(engineJitter);
+  jitter.start();
+  // Zündfrequenz, halbe Ordnung (Brummen, Kurbelwelle) und eine leicht verstimmte Bank
+  for (const [ratio, amp, wave] of [[1, 0.55, 'pulse'], [0.5, 0.42, 'pulse'], [1.006, 0.3, 'pulse'], [0.25, 0.35, 'triangle'], [2.0, 0.08, 'sawtooth']] as const) {
     const o = c.createOscillator();
-    o.type = type;
+    if (wave === 'pulse') o.setPeriodicWave(pulse); else o.type = wave;
     o.frequency.value = 30 * ratio;
+    engineJitter.connect(o.detune);
     engineRatios.push(ratio);
     const g = c.createGain();
     g.gain.value = amp;
@@ -307,6 +353,14 @@ function buildEngine() {
     o.start();
     engineOscs.push(o);
   }
+  // Zündungs-Rauheit: Rauschen, im Takt der Zündung moduliert
+  roughFilter = c.createBiquadFilter(); roughFilter.type = 'bandpass'; roughFilter.Q.value = 1.2; roughFilter.frequency.value = 300;
+  roughGain = c.createGain(); roughGain.gain.value = 0;
+  const rn = c.createBufferSource(); rn.buffer = noise; rn.loop = true;
+  const am = c.createGain(); am.gain.value = 0.5;
+  engineOscs[1].connect(am.gain);
+  rn.connect(roughFilter).connect(am).connect(roughGain).connect(engineFilter);
+  rn.start();
   // Ansauggeräusch
   intakeFilter = c.createBiquadFilter();
   intakeFilter.type = 'bandpass';
@@ -315,7 +369,7 @@ function buildEngine() {
   intakeGain.gain.value = 0;
   const n1 = c.createBufferSource();
   n1.buffer = noise; n1.loop = true;
-  n1.connect(intakeFilter).connect(intakeGain).connect(master);
+  n1.connect(intakeFilter).connect(intakeGain).connect(engineBus);
   n1.start();
   // Reifenquietschen beim Driften
   skidFilter = c.createBiquadFilter();
@@ -326,7 +380,7 @@ function buildEngine() {
   skidGain.gain.value = 0;
   const n2 = c.createBufferSource();
   n2.buffer = noise; n2.loop = true;
-  n2.connect(skidFilter).connect(skidGain).connect(master);
+  n2.connect(skidFilter).connect(skidGain).connect(engineBus);
   n2.start();
   // Turbolader-Pfeifen
   turboOsc = c.createOscillator();
@@ -334,7 +388,7 @@ function buildEngine() {
   turboOsc.frequency.value = 2500;
   turboGain = c.createGain();
   turboGain.gain.value = 0;
-  turboOsc.connect(turboGain).connect(master);
+  turboOsc.connect(turboGain).connect(engineBus);
   turboOsc.start();
   // Fahrtwind
   windGain = c.createGain();
@@ -344,7 +398,7 @@ function buildEngine() {
   wf.frequency.value = 500;
   const n3 = c.createBufferSource();
   n3.buffer = noise; n3.loop = true;
-  n3.connect(wf).connect(windGain).connect(master);
+  n3.connect(wf).connect(windGain).connect(engineBus);
   n3.start();
 }
 
@@ -352,19 +406,31 @@ function buildEngine() {
  * Motor pro Bild aktualisieren.
  * rpm: Drehzahl (900..6500), throttle: 0..1, skid: 0..1, boost, speed in m/s
  */
-export function engine(rpm: number, throttle: number, skid: number, boost: boolean, speed: number, on: boolean) {
+export function engine(rpm: number, throttle: number, skid: number, boost: boolean, speed: number, on: boolean, shifting = false) {
   if (!ctx) return;
-  const t = now(), k = 0.04;
+  const t = now(), k = 0.03;
   const fire = (rpm / 60) * 2; // Vierzylinder-Viertakter: zwei Zündungen pro Umdrehung
   engineOscs.forEach((o, i) => o.frequency.setTargetAtTime(fire * engineRatios[i], t, k));
-  const load = 0.35 + throttle * 0.65;
-  engineFilter.frequency.setTargetAtTime(220 + rpm * 0.16 * load + throttle * 500, t, k);
-  engineGain.gain.setTargetAtTime(on ? 0.09 + throttle * 0.11 + rpm / 6500 * 0.05 : 0, t, 0.08);
-  intakeFilter.frequency.setTargetAtTime(fire * 6, t, k);
-  intakeGain.gain.setTargetAtTime(on ? throttle * 0.05 + 0.01 : 0, t, 0.08);
+  const th = shifting ? 0.1 : throttle;
+  const load = 0.3 + th * 0.7;
+  const r = Math.min(1, rpm / 7000);
+  // unter Last öffnet der Klang, bei hoher Drehzahl wird er heller und kerniger
+  engineFilter.frequency.setTargetAtTime(260 + rpm * 0.22 * load + th * 700, t, k);
+  engineRes.frequency.setTargetAtTime(300 + r * 500, t, 0.05);
+  engineJitter.gain.setTargetAtTime(10 + (1 - r) * 25, t, 0.1);
+  roughFilter.frequency.setTargetAtTime(200 + rpm * 0.12, t, k);
+  roughGain.gain.setTargetAtTime(on ? 0.05 + th * 0.12 : 0, t, 0.05);
+  engineGain.gain.setTargetAtTime(on ? 0.08 + th * 0.12 + r * 0.06 : 0, t, shifting ? 0.03 : 0.08);
+  intakeFilter.frequency.setTargetAtTime(fire * 5 + 400 * th, t, k);
+  intakeGain.gain.setTargetAtTime(on ? th * 0.06 * (0.5 + r) + 0.008 : 0, t, 0.06);
   skidGain.gain.setTargetAtTime(on ? skid * 0.16 : 0, t, 0.05);
   skidFilter.frequency.setTargetAtTime(900 + skid * 600 + Math.random() * 150, t, 0.02);
   turboOsc.frequency.setTargetAtTime(1800 + rpm * 0.6, t, k);
   turboGain.gain.setTargetAtTime(on && boost ? 0.025 : 0, t, 0.15);
-  windGain.gain.setTargetAtTime(on ? Math.min(0.12, speed / 45 * 0.12) : 0, t, 0.2);
+  windGain.gain.setTargetAtTime(on ? Math.min(0.14, speed / 60 * 0.14) : 0, t, 0.2);
+  // Fehlzündungen im Schiebebetrieb bei hoher Drehzahl
+  if (on && throttle < 0.1 && rpm > 3800 && t - lastPop > 0.09 && Math.random() < 0.25) {
+    lastPop = t;
+    noiseSrc(0.04).connect(filter('bandpass', 500 + Math.random() * 400, 300, 0.04, 1.5)).connect(env(0.12 + Math.random() * 0.12, 0.001, 0.05, 0, 0.3));
+  }
 }

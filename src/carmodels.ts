@@ -198,15 +198,16 @@ class Builder {
     // Reifen als Drehkörper mit runden Flanken
     const ri = r * 0.62;
     const pts = [
-      new THREE.Vector2(ri, -w / 2), new THREE.Vector2(r * 0.9, -w / 2), new THREE.Vector2(r * 0.97, -w * 0.44),
-      new THREE.Vector2(r, -w * 0.3), new THREE.Vector2(r, w * 0.3), new THREE.Vector2(r * 0.97, w * 0.44),
-      new THREE.Vector2(r * 0.9, w / 2), new THREE.Vector2(ri, w / 2),
+      new THREE.Vector2(ri, -w / 2), new THREE.Vector2(r * 0.88, -w / 2), new THREE.Vector2(r * 0.95, -w * 0.47),
+      new THREE.Vector2(r * 0.985, -w * 0.4), new THREE.Vector2(r, -w * 0.28), new THREE.Vector2(r, w * 0.28),
+      new THREE.Vector2(r * 0.985, w * 0.4), new THREE.Vector2(r * 0.95, w * 0.47), new THREE.Vector2(r * 0.88, w / 2), new THREE.Vector2(ri, w / 2),
     ];
-    const tire = this.add(new THREE.LatheGeometry(pts, 28), M.rubber(), 0, 0, 0, spin);
+    const tire = this.add(new THREE.LatheGeometry(pts, 56), M.rubber(), 0, 0, 0, spin);
     tire.rotation.z = Math.PI / 2;
     // Profilblöcke
-    const n = o.offroad ? 18 : 24;
-    const blockGeo = new THREE.BoxGeometry(w * (o.offroad ? 0.42 : 0.3), r * (o.offroad ? 0.1 : 0.05), r * (o.offroad ? 0.17 : 0.1));
+    // viele flache Profilblöcke, damit der Reifen von außen rund bleibt
+    const n = o.offroad ? 40 : 48;
+    const blockGeo = new THREE.BoxGeometry(w * (o.offroad ? 0.4 : 0.28), r * (o.offroad ? 0.07 : 0.035), r * (o.offroad ? 0.09 : 0.06));
     for (let i = 0; i < n; i++) {
       const a = (i / n) * Math.PI * 2;
       for (const k of [-1, 1]) {

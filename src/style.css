@@ -116,3 +116,31 @@ body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user
 .shoppage .price { font-weight: bold; font-size: 17px; }
 .shoppage .owned, .shoppage .tag { color: #8fd17a; font-weight: bold; }
 .shoppage footer { margin-top: 20px; display: flex; align-items: center; gap: 18px; font-size: 13px; color: #8a7458; }
+
+/* ---------- Esc-Menü ---------- */
+.menupage { margin: auto; width: min(760px, 92vw); padding: 26px 34px; background: #2e241bee; border: 2px solid #5a4636; border-radius: 8px; color: #f1e4c8; cursor: default; }
+.menupage .title { font-family: Impact, 'Arial Black', sans-serif; font-size: 48px; letter-spacing: 4px; color: #e2a33a; -webkit-text-stroke: 1px #1e140c; text-align: center; margin-bottom: 18px; }
+.menupage button { font: bold 17px 'Trebuchet MS', sans-serif; padding: 10px 20px; border: 2px solid #1e140c; background: #e2a33a; color: #1e140c; border-radius: 4px; cursor: pointer; box-shadow: 3px 3px 0 #1e140c; }
+.menupage button:hover:not(:disabled) { background: #f2bb52; }
+.menupage button:disabled { background: #5a4a3a; color: #9a8a74; cursor: not-allowed; box-shadow: none; }
+.menupage button.ghost { background: transparent; color: #b79a74; box-shadow: none; border-color: #6b5440; font-weight: normal; }
+.menupage .menu-list { display: flex; flex-direction: column; gap: 12px; width: 320px; margin: 0 auto; }
+.menupage .menu-list button { font-family: Impact, 'Arial Black', sans-serif; font-size: 24px; letter-spacing: 2px; font-weight: normal; padding: 12px; background: #3a2c20; color: #f1e4c8; border-color: #6b5440; box-shadow: none; }
+.menupage .menu-list button:hover { background: #4a3a2c; }
+.menupage .menu-list button.big { background: #e2a33a; color: #1e140c; border-color: #1e140c; box-shadow: 3px 3px 0 #1e140c; }
+.menupage .menu-list button.danger:hover { background: #8a2a1a; }
+.menupage .opt-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 28px; }
+.menupage h3 { margin: 0 0 10px; font-family: Impact, 'Arial Black', sans-serif; letter-spacing: 1px; color: #e2a33a; font-weight: normal; font-size: 22px; }
+.menupage .opt { display: flex; align-items: center; gap: 10px; margin: 10px 0; font-size: 14px; }
+.menupage .opt > span { width: 120px; color: #cdbb9c; }
+.menupage .opt input[type=range] { flex: 1; accent-color: #e2a33a; }
+.menupage .opt output { width: 44px; text-align: right; color: #f1e4c8; }
+.menupage .seg { display: flex; gap: 0; flex: 1; }
+.menupage .seg button { flex: 1; padding: 5px 6px; font-size: 13px; background: #3a2c20; color: #b79a74; border-color: #6b5440; box-shadow: none; border-radius: 0; }
+.menupage .seg button.on { background: #e2a33a; color: #1e140c; }
+.menupage .menu-foot { display: flex; justify-content: space-between; margin-top: 22px; }
+.menupage .friends p { color: #cdbb9c; line-height: 1.45; }
+.menupage .friends .muted { color: #8a7458; }
+.menupage .friend-box { display: flex; gap: 10px; margin: 14px 0; }
+.menupage .friend-box input { flex: 1; padding: 8px 10px; background: #1e170f; border: 2px solid #5a4636; color: #9a8a74; border-radius: 4px; }
+#overlay.page.menu { background: rgba(20, 14, 10, 0.55); align-items: center; }

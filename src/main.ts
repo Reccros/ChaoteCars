@@ -10,6 +10,7 @@ import { vehicleDef, type VehicleId } from './vehicles';
 import { wrapAngle } from './render';
 import * as sfx from './sfx';
 import { shopThumbs } from './preview';
+import { QUALITY_RATIO, SIGHT_FAR, defaultSettings, loadSettings, storeSettings, type Settings } from './settings';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -21,7 +22,7 @@ renderer.shadowMap.type = THREE.PCFShadowMap;
 const scene = new THREE.Scene();
 const haze = 0x8c8173;
 scene.background = new THREE.Color(haze);
-scene.fog = new THREE.Fog(haze, 80, 300);
+scene.fog = new THREE.Fog(haze, 90, 430);
 scene.add(new THREE.HemisphereLight(0xd8c8b0, 0x4a3c30, 1.1));
 const sun = new THREE.DirectionalLight(0xffd9a8, 2.0);
 sun.position.set(-50, 70, 35);
@@ -36,7 +37,7 @@ const pmrem = new THREE.PMREMGenerator(renderer);
 scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.55;
 
-const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 1200);
+const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 1600);
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
   camera.aspect = innerWidth / innerHeight;
@@ -44,6 +45,23 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
+
+const settings = loadSettings();
+/** Einstellungen anwenden und speichern */
+function applySettings() {
+  sfx.setVolumes(settings.master / 100, settings.engine / 100, settings.effects / 100);
+  renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY_RATIO[settings.quality]));
+  if (renderer.shadowMap.enabled !== settings.shadows) {
+    renderer.shadowMap.enabled = settings.shadows;
+    sun.castShadow = settings.shadows;
+    scene.traverse((o) => { const m = (o as THREE.Mesh).material as THREE.Material | THREE.Material[] | undefined; if (m) (Array.isArray(m) ? m : [m]).forEach((x) => { x.needsUpdate = true; }); });
+  }
+  (scene.fog as THREE.Fog).far = SIGHT_FAR[settings.sight];
+  camera.fov = settings.fov;
+  resize();
+  storeSettings(settings);
+}
+applySettings();
 
 const save = loadSave();
 const hud = new Hud();
@@ -62,8 +80,9 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyR' && state === 'play') { game.reset(); hud.fritz('Neustart! Alle Türme stehen wieder.', 2.5); }
   if (e.code === 'KeyB') toggleShop();
   if (e.code === 'KeyV') { camMode = camMode === 'chase' ? 'top' : 'chase'; hud.fritz(camMode === 'chase' ? 'Kamera: hinter dem Auto' : 'Kamera: von oben', 1.5); }
-  if ((e.code === 'KeyP' || e.code === 'Escape') && state !== 'shop') togglePause();
-  else if (e.code === 'Escape' && state === 'shop') toggleShop();
+  if (e.code === 'Escape' && state === 'shop') toggleShop();
+  else if (e.code === 'Escape' && state === 'pause' && menuPage !== 'main') openMenu('main');
+  else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
   const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
   if (n >= 0 && state === 'play') equip(WEAPONS[n].id, true);
 });
@@ -174,8 +193,36 @@ hud.overlay.addEventListener('click', (e) => {
     if (eq) { equip(eq); showShop(); }
     return;
   }
+  if (state === 'pause') {
+    if (!el) return;
+    const m = el.dataset.menu;
+    if (m === 'weiter') togglePause();
+    else if (m === 'optionen' || m === 'freunde') openMenu(m);
+    else if (m === 'zurueck') openMenu('main');
+    else if (m === 'standard') { Object.assign(settings, defaultSettings()); applySettings(); openMenu('optionen'); }
+    else if (m === 'verlassen') { state = 'start'; hud.hideOverlay(); hud.showStart(); }
+    else if (el.dataset.choose) {
+      const k = el.dataset.choose as keyof Settings, v = el.dataset.val!;
+      if (k === 'shadows' || k === 'shake') settings[k] = v === 'an';
+      else if (k === 'quality') settings.quality = v as Settings['quality'];
+      else if (k === 'sight') settings.sight = v as Settings['sight'];
+      applySettings();
+      openMenu('optionen');
+    }
+    return;
+  }
   if (state === 'start') startGame();
-  else if (state === 'pause') { state = 'play'; hud.hideOverlay(); }
+});
+
+// Schieberegler im Optionsmenü
+hud.overlay.addEventListener('input', (e) => {
+  const inp = e.target as HTMLInputElement;
+  const k = inp.dataset.set as 'master' | 'engine' | 'effects' | 'fov' | undefined;
+  if (!k) return;
+  settings[k] = Number(inp.value);
+  const out = inp.nextElementSibling as HTMLOutputElement | null;
+  if (out) out.textContent = `${inp.value}${k === 'fov' ? '°' : ' %'}`;
+  applySettings();
 });
 
 // ---------- Spielablauf ----------
@@ -184,6 +231,7 @@ hud.showStart();
 
 function startGame() {
   sfx.init();
+  sfx.setVolumes(settings.master / 100, settings.engine / 100, settings.effects / 100);
   game.reset();
   camYaw = game.player.heading;
   camPos.set(game.player.x - Math.sin(camYaw) * 12, game.player.y + 6, game.player.z - Math.cos(camYaw) * 12);
@@ -193,27 +241,41 @@ function startGame() {
   hud.fritz(save.owned.length ? 'Zurück im Glutkessel! Die Türme warten schon.' : 'Willkommen im Glutkessel! Sammle Silber und hol dir im Shop (B) deine erste Waffe.', 4.5);
 }
 
+let menuPage: 'main' | 'optionen' | 'freunde' = 'main';
+function openMenu(page: 'main' | 'optionen' | 'freunde') {
+  menuPage = page;
+  hud.showMenu(page, settings);
+}
+
 function togglePause() {
-  if (state === 'play') { state = 'pause'; hud.showPause(); }
+  if (state === 'play') { state = 'pause'; lmb = false; openMenu('main'); }
   else if (state === 'pause') { state = 'play'; hud.hideOverlay(); }
 }
 
-// Motor: einfache Gangschaltung, damit die Drehzahl realistisch steigt und fällt
-const GEARS = [0, 8, 15, 23, 32, 48];
-let rpm = 900;
+// Getriebe: Höchstgeschwindigkeit je Gang (m/s). Beim Hochschalten fällt die Drehzahl, dann zieht sie wieder hoch.
+// Wenige, lange Gänge: die Drehzahl zieht in jedem Gang hörbar weit nach oben
+const GEAR_TOP = [13, 25, 39, 55, 80];
+const IDLE = 800, REDLINE = 7400;
+let rpm = IDLE;
+let gear = 0;
+let shiftT = 0;
 function engineSound(dt: number) {
   const p = game.player;
   const sp = Math.abs(p.fwdSpeed);
-  let gear = 1;
-  while (gear < GEARS.length - 1 && sp > GEARS[gear]) gear++;
-  const lo = GEARS[gear - 1], hi = GEARS[gear];
   const throttle = state === 'play' && p.alive ? Math.abs(p.ctl.throttle) : 0;
-  let target = 1100 + Math.min(1, (sp - lo) / (hi - lo)) * 4800;
-  if (!p.grounded || (p.drifting && throttle > 0)) target = Math.max(target, 3500 + throttle * 2500); // Räder drehen frei
-  if (sp < 2) target = 900 + throttle * 1800;
-  rpm += (target - rpm) * (1 - Math.exp(-(target > rpm ? 9 : 5) * dt));
+  // hoch bei 93 % des Gangs, runter mit Abstand, damit nicht dauernd geschaltet wird
+  if (gear < GEAR_TOP.length - 1 && sp > GEAR_TOP[gear] * 0.93) { gear++; shiftT = 0.16; }
+  else if (gear > 0 && sp < GEAR_TOP[gear - 1] * 0.62) { gear--; shiftT = 0.1; }
+  shiftT = Math.max(0, shiftT - dt);
+  let target = IDLE + (sp / GEAR_TOP[gear]) * (REDLINE - IDLE);
+  if (throttle > 0 && target < 1500) target = 1500 + throttle * 600 * (1 - sp / GEAR_TOP[0]); // Anfahren mit schleifender Kupplung
+  if (!p.grounded || (p.drifting && throttle > 0)) target = Math.max(target, 3800 + throttle * 2600); // Räder drehen frei
+  target = Math.min(REDLINE + 200, target);
+  if (sp < 1 && throttle === 0) target = IDLE;
+  const rate = shiftT > 0 ? 20 : target > rpm ? 4.5 : 3.5;
+  rpm += (target - rpm) * (1 - Math.exp(-rate * dt));
   const skid = p.grounded ? Math.min(1, Math.max(0, Math.abs(p.latSpeed) - 3) / 10) : 0;
-  sfx.engine(rpm, throttle, skid, p.boosting, p.speed, state === 'play' && p.alive);
+  sfx.engine(rpm, throttle, skid, p.boosting, p.speed, state === 'play' && p.alive, shiftT > 0);
 }
 
 let camMode: 'chase' | 'top' = 'chase';
@@ -255,7 +317,7 @@ function frame(now: number) {
   }
   camera.position.copy(camPos);
   camera.lookAt(camLook);
-  const sh = game.booms.shake;
+  const sh = settings.shake ? game.booms.shake : 0;
   if (sh > 0) {
     // Kamerawackeln durch die Druckwelle
     camera.position.x += (Math.random() - 0.5) * sh * 0.9;

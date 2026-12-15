@@ -1,4 +1,5 @@
 import type { Thumbs } from './preview';
+import type { Settings } from './settings';
 import { HALF, heightAt } from './arena';
 import type { Car } from './car';
 import type { Tower } from './tower';
@@ -138,19 +139,65 @@ export class Hud {
           <tr><td>1 – 4</td><td>Gekaufte Waffe wechseln</td></tr>
           <tr><td>Leertaste</td><td>Turbo · Driften lädt ihn auf</td></tr>
           <tr><td>Shift</td><td>Handbremse / Drift</td></tr>
-          <tr><td>B</td><td>Shop (Werkstatt): Waffen und Fahrzeuge</td></tr>
+          <tr><td>B</td><td>Shop-Seite: Autos und Waffen</td></tr>
           <tr><td>V</td><td>Kamera: hinter dem Auto / von oben</td></tr>
-          <tr><td>H · M · P · R</td><td>Hupe · Ton aus · Pause · Neustart</td></tr>
+          <tr><td>Esc / P</td><td>Menü: Weiterspielen, Optionen, Freunde, Verlassen</td></tr>
+          <tr><td>H · M · R</td><td>Hupe · Ton aus · Neustart</td></tr>
         </table>
-        <div>Du startest ohne Waffe. Sammle Silbermünzen ein, kauf dir im Shop die erste Waffe und leg die Türme um. Jeder Turm greift dich an, sobald du in seinem roten Kreis bist. Ein zerstörter Turm bringt Silber und Gold. Ohne Waffe kannst du Türme auch mit Schwung rammen. Kisten sind die einzigen Drops: einfach drüberfahren, jede gibt etwas Silber. Der gelbe Pfeil zeigt zur nächsten Kiste.</div>
+        <div>Du startest ohne Waffe. Sammle Kisten ein, kauf dir im Shop (B) die erste Waffe und leg die Türme um. Jeder Turm greift dich an, sobald du in seinem roten Kreis bist. Ein zerstörter Turm bringt Silber und Gold. Ohne Waffe kannst du Türme auch mit Schwung rammen. Kisten sind die einzigen Drops: einfach drüberfahren, jede gibt etwas Silber. Die gelbe Lichtsäule zeigt die nächste Kiste. Rostige Tanklager gehen mit einer riesigen Explosion hoch.</div>
         <div class="go">Klicken zum Losfahren!</div>
       </div>`;
     this.overlay.classList.add('on');
   }
 
-  showPause() {
-    this.overlay.innerHTML = `<div class="paper"><div class="tape"></div><h1>PAUSE</h1><div class="go">Klicken zum Weiterfahren</div></div>`;
-    this.overlay.classList.add('on');
+  /** Esc-Menü mit Weiterspielen, Optionen, Freunden und Verlassen */
+  showMenu(page: 'main' | 'optionen' | 'freunde', st: Settings) {
+    let body = '';
+    if (page === 'main') {
+      body = `
+        <div class="menu-list">
+          <button data-menu="weiter" class="big">Weiterspielen</button>
+          <button data-menu="optionen">Optionen</button>
+          <button data-menu="freunde">Freunde</button>
+          <button data-menu="verlassen" class="danger">Verlassen</button>
+        </div>`;
+    } else if (page === 'optionen') {
+      const slider = (key: string, label: string, v: number, min = 0, max = 100, unit = ' %') =>
+        `<label class="opt"><span>${label}</span><input type="range" min="${min}" max="${max}" value="${v}" data-set="${key}"><output>${v}${unit}</output></label>`;
+      const choice = (key: string, label: string, cur: string, opts: string[]) =>
+        `<div class="opt"><span>${label}</span><div class="seg">${opts.map((o) => `<button data-choose="${key}" data-val="${o}" class="${o === cur ? 'on' : ''}">${o}</button>`).join('')}</div></div>`;
+      const toggle = (key: string, label: string, on: boolean) =>
+        `<div class="opt"><span>${label}</span><div class="seg"><button data-choose="${key}" data-val="an" class="${on ? 'on' : ''}">an</button><button data-choose="${key}" data-val="aus" class="${on ? '' : 'on'}">aus</button></div></div>`;
+      body = `
+        <div class="opt-cols">
+          <section><h3>Audio</h3>
+            ${slider('master', 'Gesamtlautstärke', st.master)}
+            ${slider('engine', 'Motor', st.engine)}
+            ${slider('effects', 'Waffen und Explosionen', st.effects)}
+          </section>
+          <section><h3>Bild</h3>
+            ${choice('quality', 'Auflösung', st.quality, ['niedrig', 'mittel', 'hoch'])}
+            ${toggle('shadows', 'Schatten', st.shadows)}
+            ${choice('sight', 'Sichtweite', st.sight, ['nah', 'mittel', 'weit'])}
+            ${slider('fov', 'Sichtfeld', st.fov, 40, 80, '°')}
+            ${toggle('shake', 'Kamerawackeln', st.shake)}
+          </section>
+        </div>
+        <div class="menu-foot"><button data-menu="zurueck">Zurück</button><button class="ghost" data-menu="standard">Standard wiederherstellen</button></div>`;
+    } else {
+      body = `
+        <div class="friends">
+          <p><b>Freunde kommen mit dem Mehrspieler.</b></p>
+          <p>Hier wirst du später Freunde hinzufügen, sehen wer gerade online ist und sie direkt in deine Arena einladen.
+          Dafür braucht Blechbrand noch einen Spielserver, Spielerkonten und den Mehrspielermodus. Bis dahin fährst du allein gegen die Türme.</p>
+          <div class="friend-box"><input placeholder="Spielername eingeben" disabled><button disabled>Hinzufügen</button></div>
+          <p class="muted">Noch keine Freunde.</p>
+        </div>
+        <div class="menu-foot"><button data-menu="zurueck">Zurück</button></div>`;
+    }
+    const title = page === 'main' ? 'PAUSE' : page === 'optionen' ? 'OPTIONEN' : 'FREUNDE';
+    this.overlay.innerHTML = `<div class="menupage"><div class="title">${title}</div>${body}</div>`;
+    this.overlay.classList.add('on', 'page', 'menu');
   }
 
   /** Eigene Shop-Seite mit den Reitern Autos und Waffen */
@@ -206,5 +253,5 @@ export class Hud {
     this.overlay.classList.add('on', 'page');
   }
 
-  hideOverlay() { this.overlay.classList.remove('on', 'page'); }
+  hideOverlay() { this.overlay.classList.remove('on', 'page', 'menu'); }
 }
