@@ -753,6 +753,7 @@ function togglePause() {
 const IDLE = 800, REDLINE = 8400;
 /** Drehzahlbegrenzer: bei Vollgas am Anschlag springt die Drehzahl hörbar hin und her */
 let limiterT = 0;
+let sGear = 0, sShiftT = 0;
 let rpm = IDLE;
 /** Sekunden ohne Gas im Stand: danach geht der Motor aus, bis wieder Gas gegeben wird */
 let idleT = 0;
@@ -762,7 +763,16 @@ function engineSound(dt: number) {
   const sp = Math.abs(p.fwdSpeed);
   const throttle = state === 'play' && p.alive ? Math.abs(p.ctl.throttle) : 0;
   // hoch bei 93 % des Gangs, runter mit Abstand, damit nicht dauernd geschaltet wird
-  const GEAR_TOP = p.gearTop, gear = Math.min(p.gear, GEAR_TOP.length - 1), shiftT = p.shiftT;
+  // Eigenes Sound-Getriebe, unabhängig vom Fahrverhalten: halb so viele, dafür lange Gänge,
+  // damit man jeden Gang lange bis oben ausdrehen hört
+  const nG = Math.max(2, Math.ceil(p.gearTop.length / 2));
+  const topV = p.gearTop[p.gearTop.length - 1];
+  const GEAR_TOP = Array.from({ length: nG }, (_, i) => topV * ((i + 1) / nG) ** 0.75);
+  if (sGear > nG - 1) sGear = nG - 1;
+  if (sGear < nG - 1 && sp > GEAR_TOP[sGear] * 0.99 && throttle > 0) { sGear++; sShiftT = 0.22; }
+  else if (sGear > 0 && sp < GEAR_TOP[sGear - 1] * 0.5) { sGear--; sShiftT = 0.12; }
+  sShiftT = Math.max(0, sShiftT - dt);
+  const gear = sGear, shiftT = sShiftT;
   let target = IDLE + (sp / GEAR_TOP[gear]) * (REDLINE - IDLE);
   // Last aus dem Gelände: bergauf zieht der Motor schwerer und brummt tiefer, bergab dreht er leichter
   const [gx, gz] = gradAt(p.x, p.z);
@@ -773,7 +783,7 @@ function engineSound(dt: number) {
   target = Math.min(REDLINE + 200, target);
   if (sp < 1 && throttle === 0) target = IDLE;
   // langsamer hochdrehen, damit man das Ausdrehen in jedem Gang lange hört
-  const rate = shiftT > 0 ? 20 : target > rpm ? 2.6 : 3.2;
+  const rate = shiftT > 0 ? 14 : target > rpm ? 1.8 : 3.0;
   rpm += (target - rpm) * (1 - Math.exp(-rate * dt));
   // im letzten Gang bei Höchstgeschwindigkeit mit Vollgas: Begrenzer schnarrt
   // unregelmäßig, nicht im festen Takt, und nur wenn der Motor wirklich drüber will (Nitro, bergab)
