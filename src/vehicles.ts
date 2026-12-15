@@ -1,6 +1,6 @@
 // Die vier Chassis aus dem Konzept (eigene Entwürfe). Der Rostbüffel ist gratis, die anderen gibt es im Shop.
 
-export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer' | 'wuestenwolf' | 'duenenhai' | 'senfdose';
+export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer' | 'wuestenwolf' | 'duenenhai' | 'senfdose' | 'keilblitz';
 
 export interface VehicleDef {
   id: VehicleId;
@@ -57,6 +57,11 @@ export const VEHICLES: VehicleDef[] = [
     id: 'senfdose', name: 'Senfdose', klasse: 'Großraum-SUV', desc: 'Großer, gelber Kombi mit Dachträger. Bequem, schwer und erstaunlich zäh.',
     stars: { tempo: 3, panzerung: 4, masse: 4 },
     maxHp: 120, maxSpeed: 40, accel: 25, grip: 7.2, steer: 2.6, mass: 1.6, radius: 2.0, turboCharge: 1, ramBonus: 1.2, color: 0xe8a514, price: 500, currency: 'silber',
+  },
+  {
+    id: 'keilblitz', name: 'Keilblitz', klasse: 'Elektro-Pickup', desc: 'Kantiger, blauer Elektro-Truck aus flachen Stahlplatten. Zieht sofort los, ist schwer gepanzert und rammt hart.',
+    stars: { tempo: 4, panzerung: 5, masse: 4 },
+    maxHp: 145, maxSpeed: 42, accel: 32, grip: 7.6, steer: 2.5, mass: 1.9, radius: 2.1, turboCharge: 1.2, ramBonus: 1.4, color: 0x1f5fc4, price: 1200, currency: 'silber',
   },
 ];
 
