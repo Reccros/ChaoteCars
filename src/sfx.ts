@@ -217,6 +217,62 @@ export function towerShot(vol = 1) {
   tone('sine', 110, 45, 0.22, env(0.8 * vol, 0.001, 0.24));
 }
 
+/** Goldturm-Laser: kräftiges, fallendes Surren mit Bass und Hall */
+export function laserShot(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  const v = vol;
+  // scharfer Einsatz
+  noiseSrc(0.03).connect(filter('highpass', 4000)).connect(env(0.35 * v, 0.001, 0.03));
+  // Hauptton: Sägezahn rauscht von hoch nach tief durch ein mitlaufendes Bandpassfilter
+  const dist = distortion(3);
+  dist.connect(env(0.32 * v, 0.004, 0.32, 0, 0.7));
+  const bp = filter('bandpass', 3200, 420, 0.3, 3);
+  bp.connect(dist);
+  tone('sawtooth', 1500, 160, 0.3, bp);
+  tone('square', 760, 95, 0.28, env(0.07 * v, 0.003, 0.28));
+  // Bassdruck
+  tone('sine', 140, 48, 0.25, env(0.55 * v, 0.002, 0.26));
+  // leichtes Schimmern hinterher
+  tone('sine', 2400, 1800, 0.18, env(0.05 * v, 0.01, 0.18, 0.05, 0.8), 0.05);
+}
+
+/** Laser trifft das eigene Auto: Zischen, harter Blechschlag, dumpfer Wumms, Knistern */
+export function laserHit(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  const v = vol;
+  tone('sine', 120, 38, 0.22, env(0.9 * v, 0.001, 0.25));
+  noiseSrc(0.05).connect(filter('highpass', 2000)).connect(env(0.55 * v, 0.001, 0.05));
+  metal(v * 1.3, 300 + Math.random() * 120, 0.45);
+  // Brutzeln des glühenden Blechs
+  noiseSrc(0.45).connect(filter('bandpass', 5200, 2200, 0.45, 1.4)).connect(env(0.3 * v, 0.01, 0.45, 0.02, 0.3));
+  for (let i = 0; i < 6; i++) {
+    const dl = 0.05 + Math.random() * 0.35;
+    noiseSrc(0.02, dl).connect(filter('highpass', 3500, 3500, 0.02, 0.7, dl)).connect(env(0.22 * v * Math.random(), 0.001, 0.02, dl));
+  }
+  const lp = filter('lowpass', 1800);
+  lp.connect(env(0.12 * v, 0.001, 0.12));
+  tone('sawtooth', 900, 120, 0.12, lp);
+}
+
+/** Laser schlägt in Sand oder Deckung ein: kurzes Zischen mit dumpfem Puff */
+export function laserImpact(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  noiseSrc(0.3).connect(filter('bandpass', 4200, 1400, 0.3, 1.2)).connect(env(0.28 * vol, 0.003, 0.3, 0, 0.3));
+  noiseSrc(0.15).connect(filter('lowpass', 600, 180, 0.12)).connect(env(0.35 * vol, 0.002, 0.14));
+  tone('sine', 95, 40, 0.15, env(0.35 * vol, 0.001, 0.16));
+}
+
+/** Treffer am Goldturm: schwerer Panzerstahl, tiefes Dröhnen mit Nachhall */
+export function goldTowerHit(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  const v = vol;
+  noiseSrc(0.04).connect(filter('highpass', 2800)).connect(env(0.45 * v, 0.001, 0.04));
+  metal(v * 1.4, 150 + Math.random() * 40, 0.7);
+  metal(v * 0.6, 620 + Math.random() * 120, 0.25);
+  tone('sine', 82, 36, 0.3, env(0.7 * v, 0.001, 0.32, 0, 0.5));
+  noiseSrc(0.2).connect(filter('lowpass', 900, 250, 0.18)).connect(env(0.3 * v, 0.002, 0.2, 0, 0.6));
+}
+
 /** Treffer auf Blech */
 export function hitMetal(vol = 1) {
   if (!ctx || vol < 0.02) return;

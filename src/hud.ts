@@ -67,6 +67,35 @@ export class Hud {
     this.towers.textContent = String(sessionTowers);
   }
 
+  private rewardsEl = $('rewards');
+  private topEl = $('top');
+  /**
+   * Deutlich sichtbares Belohnungs-Banner oben unter der Geldanzeige.
+   * Mehrere Belohnungen kurz hintereinander werden untereinander gestapelt (max. 4),
+   * die passende Münzanzeige oben leuchtet kurz auf.
+   */
+  reward(silber: number, gold: number, source: string) {
+    if (silber <= 0 && gold <= 0) return;
+    const el = document.createElement('div');
+    el.className = gold > 0 ? 'reward goldy' : 'reward';
+    const parts: string[] = [];
+    if (silber > 0) parts.push(`<span class="coin silber"><b>+${silber}</b> Silber</span>`);
+    if (gold > 0) parts.push(`<span class="coin gold"><b>+${gold}</b> Gold</span>`);
+    el.innerHTML = `<small>${source}</small>${parts.join('')}`;
+    this.rewardsEl.prepend(el);
+    while (this.rewardsEl.children.length > 4) this.rewardsEl.lastElementChild!.remove();
+    setTimeout(() => el.remove(), 3200);
+    const flash = (node: HTMLElement | null, cls: string) => {
+      if (!node) return;
+      node.classList.remove(cls);
+      void node.offsetWidth; // Animation neu starten
+      node.classList.add(cls);
+    };
+    if (silber > 0) flash($('silberBox'), 'bump');
+    if (gold > 0) flash($('goldBox'), 'bump');
+    flash(this.topEl, gold > 0 ? 'glowGold' : 'glow');
+  }
+
   fritz(text: string, sec = 3.5) {
     this.fritzEl.textContent = text;
     this.fritzEl.classList.add('on');

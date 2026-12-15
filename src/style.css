@@ -40,6 +40,30 @@ body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user
 .coin.silber::before { background: radial-gradient(circle at 35% 35%, #ffffff, #b7bec7); }
 .coin.gold::before { background: radial-gradient(circle at 35% 35%, #fff3a8, #d9a21a); }
 
+/* ---------- Belohnungs-Signal oben ---------- */
+#rewards { position: absolute; top: 72px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.reward { display: flex; align-items: baseline; gap: 18px; padding: 6px 22px 8px; background: #2a1d14; border: 3px solid #e8e2d4; border-radius: 6px; box-shadow: 0 0 18px rgba(255, 240, 200, 0.55), 3px 4px 0 rgba(40, 25, 10, 0.4); color: #f4ead6; white-space: nowrap; animation: rewardIn 3.2s ease-out forwards; }
+.reward small { font-family: Impact, 'Arial Black', sans-serif; font-size: 16px; letter-spacing: 2px; color: #ff8a3d; text-transform: uppercase; }
+.reward .coin { font-size: 20px; }
+.reward .coin::before { width: 22px; height: 22px; vertical-align: -3px; border-color: #f4ead6; }
+.reward b { font-family: Impact, 'Arial Black', sans-serif; font-size: 38px; margin-right: 6px; -webkit-text-stroke: 1px #1e140c; }
+.reward .coin.silber b { color: #ffffff; }
+.reward .coin.gold b { color: #ffd21a; }
+.reward.goldy { border-color: #ffd21a; background: linear-gradient(180deg, #4a3110, #2a1d14); box-shadow: 0 0 28px rgba(255, 200, 40, 0.85), 3px 4px 0 rgba(40, 25, 10, 0.4); }
+@keyframes rewardIn {
+  0% { transform: scale(0.3) rotate(-6deg); opacity: 0; }
+  8% { transform: scale(1.25) rotate(2deg); opacity: 1; }
+  16% { transform: scale(1) rotate(-1deg); }
+  80% { transform: scale(1); opacity: 1; }
+  100% { transform: translateY(-14px) scale(0.95); opacity: 0; }
+}
+#top .coin.bump { display: inline-block; animation: coinBump 0.7s ease-out; }
+@keyframes coinBump { 0% { transform: scale(1); } 25% { transform: scale(1.45); color: #c06a00; } 100% { transform: scale(1); } }
+#top.glow { animation: topGlow 0.9s ease-out; }
+#top.glowGold { animation: topGlowGold 1.2s ease-out; }
+@keyframes topGlow { 0% { box-shadow: 0 0 0 4px #ffffff, 0 0 26px 8px rgba(255, 255, 255, 0.9); } 100% { box-shadow: 3px 4px 0 rgba(40, 25, 10, 0.35); } }
+@keyframes topGlowGold { 0%, 30% { box-shadow: 0 0 0 4px #ffd21a, 0 0 34px 12px rgba(255, 200, 40, 0.95); } 100% { box-shadow: 3px 4px 0 rgba(40, 25, 10, 0.35); } }
+
 @keyframes fade { 0%, 80% { opacity: 1; } 100% { opacity: 0; } }
 
 #fritz { position: absolute; bottom: 22px; left: 50%; transform: translateX(-50%); max-width: 60vw; padding: 8px 16px; background: #2a1d14; color: #ffd21a; font-weight: bold; font-size: 17px; border-radius: 4px; opacity: 0; transition: opacity 0.3s; }
