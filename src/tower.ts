@@ -11,10 +11,10 @@ export interface TowerDef {
 }
 /** Schwache Türme stehen in der Mitte und geben nur Silber, starke Festungstürme außen geben Gold */
 export const TOWER_DEFS: Record<TowerKind, TowerDef> = {
-  schwach: { hp: 160, range: 48, dmg: 6, cooldown: 1.4, shellSpeed: 46, silber: 30, gold: 0, color: 0x8a7a62, height: 15, radius: 6.6 },
+  schwach: { hp: 160, range: 72, dmg: 6, cooldown: 1.4, shellSpeed: 46, silber: 30, gold: 0, color: 0x8a7a62, height: 15, radius: 6.6 },
   /** Feuerturm auf dem Berg: lässt ringsum Feuerkugeln regnen */
   feuer: { hp: 520, range: 120, dmg: 12, cooldown: 0.2, shellSpeed: 0, silber: 40, gold: 1, color: 0x4a3c34, height: 17, radius: 7 },
-  stark: { hp: 650, range: 72, dmg: 15, cooldown: 0.75, shellSpeed: 110, silber: 0, gold: 1, color: 0x5a5650, height: 19, radius: 8.2 },
+  stark: { hp: 650, range: 144, dmg: 15, cooldown: 0.75, shellSpeed: 110, silber: 0, gold: 1, color: 0x5a5650, height: 19, radius: 8.2 },
 };
 /** größte Reichweite, für Warnungen und Spawns */
 export const TOWER_RANGE = TOWER_DEFS.stark.range;
