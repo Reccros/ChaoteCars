@@ -166,7 +166,6 @@ body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user
 .shoppage .ammo-row button { grid-area: btn; }
 .shoppage .ammo-row .aname { font-weight: bold; color: #f1e4c8; }
 .shoppage .ammo-row .aname small { margin-left: 6px; font-weight: normal; font-size: 12px; color: #b79a74; }
-.shoppage .ammo-row.panzer .aname { color: #d8e4f0; }
 .shoppage .ammo-row.elite .aname { color: #f2c23a; }
 .shoppage .ammo-row .have { grid-area: have; font-family: Impact, sans-serif; font-size: 20px; color: #e2a33a; }
 .shoppage .ammo-row .have::after { content: ' auf Lager'; font: 12px 'Trebuchet MS', sans-serif; color: #b79a74; }

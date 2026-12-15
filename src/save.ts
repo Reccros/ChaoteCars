@@ -1,4 +1,4 @@
-import { emptyAmmo, weaponDef, type AmmoId, type AmmoStock, type WeaponId } from './weapons';
+import { AMMO, WEAPONS, emptyAmmo, weaponDef, type AmmoId, type AmmoStock, type WeaponId } from './weapons';
 import type { VehicleId } from './vehicles';
 
 // Spielstand (Währungen und gekaufte Waffen) bleibt im Browser gespeichert.
@@ -26,10 +26,22 @@ export function loadSave(): SaveData {
       const parsed = JSON.parse(raw) as Partial<SaveData>;
       const s = { ...fresh(), ...parsed };
       // ältere Spielstände ohne Munition: jede gekaufte Waffe bekommt ihr Startmagazin
+      // Funkenbogen und Ölwerfer gibt es nicht mehr: Kaufpreis wird erstattet
+      for (const id of ['funken', 'oel'] as const) {
+        if ((s.owned as string[]).includes(id)) s.silber += id === 'funken' ? 350 : 550;
+      }
+      s.owned = s.owned.filter((id) => WEAPONS.some((w) => w.id === id));
+      if (s.equipped && !s.owned.includes(s.equipped)) s.equipped = s.owned[0] ?? null;
       const ammo = emptyAmmo();
-      for (const id of Object.keys(ammo) as WeaponId[]) Object.assign(ammo[id], parsed.ammo?.[id]);
-      if (!parsed.ammo) for (const id of s.owned) ammo[id].standard = weaponDef(id).starter;
+      const old = parsed.ammo as Record<string, Record<string, number>> | undefined;
+      for (const id of Object.keys(ammo) as WeaponId[]) {
+        // frühere Panzerbrechend-Munition zählt jetzt als Silber-Munition
+        ammo[id].standard = (old?.[id]?.standard ?? 0) + (old?.[id]?.panzer ?? 0);
+        ammo[id].elite = old?.[id]?.elite ?? 0;
+      }
+      if (!old) for (const id of s.owned) ammo[id].standard = weaponDef(id).starter;
       s.ammo = ammo;
+      if (!AMMO.some((a) => a.id === s.ammoSel)) s.ammoSel = 'standard';
       // ältere Spielstände: das gerade gefahrene Auto bleibt in der Garage
       if (!s.ownedCars.includes(s.vehicle)) s.ownedCars = [...s.ownedCars, s.vehicle];
       if (!s.ownedCars.includes('rostbueffel')) s.ownedCars.unshift('rostbueffel');

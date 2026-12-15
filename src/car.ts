@@ -114,18 +114,6 @@ export class Car {
       add(new THREE.BoxGeometry(0.5, 0.36, 0.7), M.steel(), 0, 0.55, 0.05);
       add(new THREE.BoxGeometry(0.16, 0.3, 0.42), M.wood(), 0, 0.4, -0.45);
       add(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 10), M.dark(), 0, 0.33, 0.55, 'z');
-    } else if (id === 'funken') {
-      add(new THREE.CylinderGeometry(0.22, 0.26, 0.5, 14), M.dark(), 0, 0.55, -0.1, 'z');
-      for (let i = 0; i < 6; i++) add(new THREE.TorusGeometry(0.2, 0.05, 8, 18), M.paint(0xb87333), 0, 0.55, 0.25 + i * 0.12);
-      add(new THREE.CylinderGeometry(0.06, 0.06, 1.2, 10), M.steel(), 0, 0.55, 0.6, 'z');
-      const tip = add(new THREE.SphereGeometry(0.2, 16, 12), new THREE.MeshStandardMaterial({ color: 0x9ff3ff, emissive: 0x39c8ff, emissiveIntensity: 1.4, roughness: 0.2 }), 0, 0.55, 1.25);
-      tip.castShadow = false;
-    } else if (id === 'oel') {
-      add(new THREE.CylinderGeometry(0.3, 0.3, 0.8, 16), M.paint(0x3a3f2a), 0, 0.75, -0.2, 'y');
-      add(new THREE.CylinderGeometry(0.31, 0.31, 0.06, 16), M.steel(), 0, 1.0, -0.2, 'y');
-      add(new THREE.CylinderGeometry(0.08, 0.1, 1.3, 12), M.steel(), 0, 0.5, 0.6, 'z');
-      add(new THREE.CylinderGeometry(0.13, 0.09, 0.2, 12), M.dark(), 0, 0.5, 1.3, 'z');
-      add(new THREE.TorusGeometry(0.12, 0.03, 6, 14), M.dark(), 0.18, 0.75, 0.25);
     } else {
       for (const sx of [-0.25, 0.25]) {
         add(new THREE.BoxGeometry(0.42, 0.42, 1.4), M.matte(0x4a5a36), sx, 0.62, 0.3);

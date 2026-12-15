@@ -124,7 +124,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'Escape' && state === 'pause' && menuPage !== 'main') openMenu('main');
   else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
   if (e.code === 'KeyT' && state === 'play') cycleAmmo();
-  const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
+  const n = ['Digit1', 'Digit2'].indexOf(e.code);
   if (n >= 0 && state === 'play') equip(WEAPONS[n].id, true);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));

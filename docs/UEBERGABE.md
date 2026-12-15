@@ -54,7 +54,7 @@ Andere Serveradresse: `?server=ws://host:port` an die Spieladresse hängen.
   `kill{by}` (Opfer meldet Tod), `fx{fx}` (nur Optik: Schrotkugeln, Explosionen), `ping` (alle 5 s).
   Server → `welcome{id,max}`, `full`, `snap{players}` (15/s), `hit{from,dmg}`, `kill{…Names}`, `fx`, `leave`, `chat`.
 - Vertrauensmodell: der Schütze entscheidet über Treffer (einfach, aber schummelanfällig). Türme, Tanks und Kisten
-  sind **pro Spieler lokal**, nicht synchronisiert. Funken- und Ölwaffe treffen noch keine Mitspieler.
+  sind **pro Spieler lokal**, nicht synchronisiert. 
 - **Ziel des Nutzers**: Server später auf seinem **V-Server („Sonnenhain“)** betreiben. Zugriff haben wir noch nicht.
   Dafür: Repo klonen, `npm ci && npm run build`, `PORT=8787 node server/server.mjs` als Dienst (systemd/pm2),
   Port in der Firewall öffnen; für HTTPS einen Reverse-Proxy (nginx/Caddy) mit WebSocket-Upgrade davor,
@@ -71,7 +71,7 @@ Andere Serveradresse: `?server=ws://host:port` an die Spieladresse hängen.
 | `tower.ts` | Massive Betontürme, Arten `schwach` (Mitte, 30 Silber), `stark` (außen, 1 Gold), `feuer` (Gipfel, Feuerkugeln ringsum, 40 Silber + 1 Gold) |
 | `car.ts` / `carmodels.ts` | Fahrphysik, Waffenmodelle; realistische Fahrzeugmodelle (Builder mit Schalen, Scheiben, Rädern) |
 | `vehicles.ts` | 7 Autos: Rostbüffel (Start), Sandfloh, Zischer, Brummbär (4 Gold), Wüstenwolf (Militär-4x4), Dünenhai (Buggy), Senfdose (gelber SUV) |
-| `weapons.ts` | Waffen (Schrot, Funken, Öl, Raketen) mit Preisen; Munition: Sorten `standard`/`panzer` (Silber, Schaden ×1/×1,4) und `elite` (Gold, ×1,9, −25 % Hitze), Paketgrößen je Waffe, `activeAmmo` (gewählte Sorte, sonst nächste mit Vorrat) |
+| `weapons.ts` | Waffen (Schrotschleuder für Silber, Kaktusrakete für Gold; Funkenbogen und Ölwerfer auf Wunsch entfernt) mit Preisen; Munition immer in zwei Optionen: `standard` = Silber-Munition (×1) und `elite` = Gold-Munition (×3 Schaden, halbe Hitze), Paketgrößen je Waffe, `activeAmmo` |
 | `explosions.ts` | Explosionen in 4 Größen (klein/mittel/gross/riesig) |
 | `sfx.ts` | Alle Geräusche synthetisch (Motor mit Gängen, Explosionen, Treffer …), `setActive` pausiert Ton ohne Fokus |
 | `net.ts` / `remotes.ts` | Mehrspieler-Client; Mitspieler-Autos, Lebensleiste, Namensschild nur bei freier Sicht (Sichtlinie gegen Gelände, Deckung, Türme) |
@@ -89,13 +89,13 @@ Freunde-Platzhalter, Verlassen), Abenddämmerung mit langen Schatten, drei neue 
 (3× höher, 2× breiter) und Feuertürmen, Motor aus im Stand und Ton-Pause ohne Fokus, schwebende Teile behoben,
 massive 3× größere Türme (schwach innen/stark außen), Rakete +30 % und Schriftzug nur bei Treffer, Hänge 50 % besser
 befahrbar, HP-Leisten, Mehrspieler bis 20 Spieler mit Namen nur bei Sichtlinie, Munition mit Shop-Reiter „Munition“
-(Standard/Panzerbrechend für Silber, Elite für Gold, Taste T wechselt die Sorte, Waffenkauf enthält Startmunition).
+(pro Waffe Silber-Munition und viel stärkere Gold-Munition, Taste T wechselt, Waffenkauf enthält Startmunition), Funkenbogen und Ölwerfer entfernt (alte Käufe werden in Silber erstattet).
 
 ## 7. Offene Punkte und Ideen
 
 - Mehrspieler auf dem V-Server einrichten (siehe 4), sobald Zugriff da ist.
 - Türme/Tanks/Kisten für alle Spieler synchronisieren (jetzt lokal); Treffer serverseitig prüfen.
-- Funken- und Ölwaffe gegen Mitspieler, Chat, echte Freundesliste mit Konten.
+- Chat, echte Freundesliste mit Konten.
 - README ist auf Stand 0.4/0.5 nur grob aktualisiert.
 - Bekannt: Schattenseite der Berge sehr dunkel (Dämmerung), große Bundle-Größe (Vite-Warnung, harmlos).
 

@@ -17,9 +17,7 @@ export interface PlayerInput extends Controls { aimX: number; aimY: number; aimZ
 
 interface Shot { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; owner: Car | null; mesh: THREE.Mesh; visual?: boolean; }
 interface Rocket { x: number; y: number; z: number; heading: number; life: number; owner: Car; target: Tower | null; mesh: THREE.Object3D; mul: number; }
-interface Lob { x0: number; z0: number; y0: number; x1: number; z1: number; y1: number; t: number; dur: number; owner: Car; mesh: THREE.Mesh; mul: number; }
 interface FirePatch { x: number; z: number; r: number; life: number; owner: Car; group: THREE.Group; mul: number; }
-interface Zap { line: THREE.Line; life: number; }
 interface Crate { x: number; z: number; mesh: THREE.Group; taken: boolean; respawn: number; }
 interface FuelTank { x: number; z: number; y: number; hp: number; alive: boolean; respawn: number; group: THREE.Group; solid: Solid; bar?: HpBar; }
 interface Particle { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; grow: number; gravity: number; fade: boolean; }
@@ -55,9 +53,7 @@ export class Game {
   towers: Tower[] = [];
   shots: Shot[] = [];
   rockets: Rocket[] = [];
-  lobs: Lob[] = [];
   fires: FirePatch[] = [];
-  zaps: Zap[] = [];
   particles: Particle[] = [];
   time = 0;
   sessionTowers = 0;
@@ -163,13 +159,11 @@ export class Game {
     for (const s of this.shots) this.scene.remove(s.mesh);
     for (const r of this.rockets) this.scene.remove(r.mesh);
     for (const f of this.fireballs) this.scene.remove(f.mesh);
-    for (const l of this.lobs) this.scene.remove(l.mesh);
     for (const f of this.fires) this.scene.remove(f.group);
-    for (const z of this.zaps) this.scene.remove(z.line);
     for (const p of this.particles) this.killParticle(p);
     this.booms.clear();
     for (const t of this.tanks) this.setTank(t, true);
-    this.shots = []; this.fireballs = []; this.rockets = []; this.lobs = []; this.fires = []; this.zaps = []; this.particles = [];
+    this.shots = []; this.fireballs = []; this.rockets = []; this.fires = []; this.particles = [];
     for (const t of this.towers) t.setAlive(true);
     this.sessionTowers = 0;
     this.resetCrates();
@@ -206,9 +200,7 @@ export class Game {
     this.updateShots(dt);
     this.updateRockets(dt);
     this.updateFireballs(dt);
-    this.updateLobs(dt);
     this.updateFires(dt);
-    this.updateZaps(dt);
     this.updateCrates(dt);
     this.updateRespawns(dt);
     this.updateParticles(dt);
@@ -438,36 +430,6 @@ export class Game {
       this.particle(mx, my, mz, Math.sin(a) * 3, 1.5, Math.cos(a) * 3, 0.8, 0.7, 0x8a8075, 2.5, 0, true);
       sfx.shotgun(v);
       if (c.isPlayer) this.fx({ k: 'shots', x: +mx.toFixed(2), y: +my.toFixed(2), z: +mz.toFixed(2), life: 0.36, v: this.shots.slice(-8).map((q) => [+q.vx.toFixed(1), +q.vy.toFixed(1), +q.vz.toFixed(1)]) });
-    } else if (def.id === 'funken') {
-      let first: Tower | null = null, best = 1e9;
-      for (const t of this.towers) {
-        if (!t.alive) continue;
-        const d = Math.hypot(t.x - c.x, t.z - c.z);
-        const off = Math.abs(wrapAngle(Math.atan2(t.x - c.x, t.z - c.z) - a));
-        if (d < 26 + t.radius && off < 0.6 && d + off * 20 < best) { best = d + off * 20; first = t; }
-      }
-      if (first) {
-        this.damageTower(first, 7 * mul, c);
-        this.zapLine(mx, my, mz, first.x, first.baseY + first.midY, first.z, elite);
-        this.sparks(first.x, first.baseY + first.midY, first.z, 4, 0x7fe7ff);
-        const second = this.towers.find((t) => t !== first && t.alive && Math.hypot(t.x - first!.x, t.z - first!.z) < 30);
-        if (second) {
-          this.damageTower(second, 3.5 * mul, c);
-          this.zapLine(first.x, first.baseY + first.midY, first.z, second.x, second.baseY + second.midY, second.z, elite);
-        }
-      } else {
-        const r = Math.min(18, dist);
-        this.zapLine(mx, my, mz, mx + Math.sin(a) * r, my + pitch * r, mz + Math.cos(a) * r, elite);
-      }
-      sfx.zap(v);
-    } else if (def.id === 'oel') {
-      const r = Math.min(32, dist);
-      const x1 = mx + Math.sin(a) * r, z1 = mz + Math.cos(a) * r;
-      const m = mesh(new THREE.IcosahedronGeometry(0.55, 0), 0x1b1512, { edges: false });
-      m.position.set(mx, my, mz);
-      this.scene.add(m);
-      this.lobs.push({ x0: mx, z0: mz, y0: my, x1, z1, y1: heightAt(x1, z1), t: 0, dur: 0.35 + r / 45, owner: c, mesh: m, mul });
-      sfx.oilLaunch(v);
     } else {
       let target: Tower | null = null, best = 1e9;
       for (const t of this.towers) {
@@ -498,28 +460,6 @@ export class Game {
     let m = this.ammoMats.get(tint);
     if (!m) { m = new THREE.MeshBasicMaterial({ color: tint }); this.ammoMats.set(tint, m); }
     return m;
-  }
-
-  private zapLine(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, elite = false) {
-    const pts: THREE.Vector3[] = [];
-    const n = 9;
-    for (let i = 0; i <= n; i++) {
-      const k = i / n, j = i === 0 || i === n ? 0 : 0.8;
-      pts.push(new THREE.Vector3(x0 + (x1 - x0) * k + (Math.random() - 0.5) * j, y0 + (y1 - y0) * k + (Math.random() - 0.5) * j, z0 + (z1 - z0) * k + (Math.random() - 0.5) * j));
-    }
-    const line = new THREE.Line(new THREE.BufferGeometry().setFromPoints(pts), new THREE.LineBasicMaterial({ color: elite ? 0xffe27a : 0xbff6ff, transparent: true }));
-    this.scene.add(line);
-    this.zaps.push({ line, life: 0.09 });
-  }
-
-  private updateZaps(dt: number) {
-    this.zaps = this.zaps.filter((z) => {
-      z.life -= dt;
-      if (z.life > 0) return true;
-      this.scene.remove(z.line);
-      z.line.geometry.dispose();
-      return false;
-    });
   }
 
   private updateShots(dt: number) {
@@ -615,20 +555,6 @@ export class Game {
       } else keep.push(r);
     }
     this.rockets = keep;
-  }
-
-  private updateLobs(dt: number) {
-    this.lobs = this.lobs.filter((l) => {
-      l.t += dt / l.dur;
-      const k = Math.min(1, l.t);
-      const y = l.y0 + (l.y1 - l.y0) * k + Math.sin(k * Math.PI) * 6;
-      l.mesh.position.set(l.x0 + (l.x1 - l.x0) * k, y, l.z0 + (l.z1 - l.z0) * k);
-      if (Math.random() < 0.6) this.particle(l.mesh.position.x, y, l.mesh.position.z, 0, 0.3, 0, 0.4, 0.3, 0xff7a1a, 2, 0, true);
-      if (k < 1) return true;
-      this.scene.remove(l.mesh);
-      this.spawnFire(l.x1, l.z1, l.owner, l.mul);
-      return false;
-    });
   }
 
   private spawnFire(x: number, z: number, owner: Car, mul = 1) {

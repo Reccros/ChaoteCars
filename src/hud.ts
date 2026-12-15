@@ -158,8 +158,8 @@ export class Hud {
           <tr><td>W A S D / Pfeile</td><td>Fahren und lenken</td></tr>
           <tr><td>Maus</td><td>Zielen</td></tr>
           <tr><td>Linke Maustaste</td><td>Schießen (gekaufte Waffe)</td></tr>
-          <tr><td>1 – 4</td><td>Gekaufte Waffe wechseln</td></tr>
-          <tr><td>T</td><td>Munitionssorte wechseln (Standard, Panzerbrechend, Elite)</td></tr>
+          <tr><td>1 – 2</td><td>Gekaufte Waffe wechseln</td></tr>
+          <tr><td>T</td><td>Munition wechseln: Silber oder Gold</td></tr>
           <tr><td>Leertaste</td><td>Turbo · Driften lädt ihn auf</td></tr>
           <tr><td>Shift</td><td>Handbremse / Drift</td></tr>
           <tr><td>B</td><td>Shop-Seite: Autos und Waffen</td></tr>
@@ -246,8 +246,8 @@ export class Hud {
       }).join('');
     } else if (tab === 'munition') {
       const sorts = AMMO.map((a) => `<button data-ammosel="${a.id}" class="${save.ammoSel === a.id ? 'on' : ''}">${a.short}</button>`).join('');
-      cards = `<div class="ammo-intro">Jede Waffe braucht Munition. <b>Standard</b> und <b>Panzerbrechend</b> gibt es für Silber, <b>Elite</b> für Gold.
-        Verschossen wird die gewählte Sorte, ist sie leer, die nächste mit Vorrat. Wechseln im Spiel mit <b>T</b>.
+      cards = `<div class="ammo-intro">Jede Waffe braucht Munition, und es gibt sie immer in zwei Ausführungen: <b>Silber-Munition</b> für Silber und die viel stärkere <b>Gold-Munition</b> für Gold.
+        Verschossen wird die gewählte Sorte, ist sie leer, die andere. Wechseln im Spiel mit <b>T</b>.
         <div class="ammo-sel">Gewählte Sorte: ${sorts}</div></div>` + WEAPONS.map((w) => {
         const owned = save.owned.includes(w.id);
         const rows = AMMO.map((a) => {
@@ -273,7 +273,7 @@ export class Hud {
           : `<button data-buy="${w.id}" ${afford ? '' : 'disabled'}>Kaufen</button>`;
         return `<div class="card ${equipped ? 'sel' : ''}">
           <img src="${thumbs.weapons[w.id]}" alt="">
-          <div class="body"><h4>${w.name} <small>Taste ${i + 1}</small></h4><p>${w.desc} Inklusive ${w.starter} ${w.unit} Standard-Munition.</p>
+          <div class="body"><h4>${w.name} <small>Taste ${i + 1}</small></h4><p>${w.desc} Inklusive ${w.starter} ${w.unit} Silber-Munition.</p>
             ${bar('Feuerrate', Math.max(1, Math.min(5, Math.round(1.6 / w.cooldown))))}${bar('Hitze', Math.max(1, Math.min(5, Math.round(w.heat * 16))))}
             <div class="buy"><span class="price">${owned ? '<span class="owned">✓ gekauft</span>' : coin(w.currency, w.price)}</span>${action}</div></div></div>`;
       }).join('');

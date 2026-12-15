@@ -174,31 +174,6 @@ export function shotgun(vol = 1) {
   }
 }
 
-/** Funkenbogen: knisternder Lichtbogen mit Netzbrummen */
-export function zap(vol = 1) {
-  if (!ctx || vol < 0.02) return;
-  const g = ctx.createGain();
-  const steps = 14, t = now();
-  g.gain.setValueAtTime(0, t);
-  for (let i = 1; i <= steps; i++) g.gain.setValueAtTime(Math.random() * Math.random() * 0.8 * vol, t + (i / steps) * 0.13);
-  g.gain.setValueAtTime(0, t + 0.14);
-  g.connect(fxBus);
-  noiseSrc(0.15).connect(filter('bandpass', 2600 + Math.random() * 1500, 2600, 0.1, 1.2)).connect(g);
-  const buzz = env(0.13 * vol, 0.005, 0.13, 0, 0.2);
-  const hp = filter('highpass', 300);
-  hp.connect(buzz);
-  tone('sawtooth', 100, 100, 0.14, hp);
-  tone('sawtooth', 150.5, 150.5, 0.14, hp);
-}
-
-/** Ölwerfer: Fauchen beim Abschuss */
-export function oilLaunch(vol = 1) {
-  if (!ctx || vol < 0.02) return;
-  noiseSrc(0.5).connect(filter('bandpass', 350, 1600, 0.35, 1.5)).connect(env(0.7 * vol, 0.04, 0.45, 0, 0.3));
-  noiseSrc(0.6).connect(filter('lowpass', 260)).connect(env(0.6 * vol, 0.03, 0.5));
-  noiseSrc(0.05).connect(filter('highpass', 2000)).connect(env(0.3 * vol, 0.001, 0.05));
-}
-
 /** Entzünden: dumpfes "Wumms" mit Flammenrauschen */
 export function ignite(vol = 1) {
   if (!ctx || vol < 0.02) return;
