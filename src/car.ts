@@ -44,12 +44,20 @@ export class Car {
   grounded = true;
   drifting = false;
   boosting = false;
-  /** Federung (nur Autos mit travel > 0): Karosserie federt, Räder bleiben am Boden */
+  /** Federung (alle Autos): Karosserie federt, Räder bleiben am Boden. travel = sichtbarer Federweg */
   travel = 0;
   suspOff = 0;
   suspVel = 0;
   droop = 0;
+  /** Nicken: Bremsen drückt die Nase in die Federn, Gasgeben lässt das Heck einsinken */
+  pitch = 0;
+  pitchVel = 0;
+  private accF = 0;
+  private crestCd = 0;
+  private prevFwd = 0;
   private wheelBaseY: number[] = [];
+  private wheelX: number[] = [];
+  private wheelZ: number[] = [];
   wasBoosting = false; // für den Zündsound des Nitros
   landing = 0;   // Aufprallstärke der letzten Landung (für Sound), wird vom Spiel zurückgesetzt
   jumped = false; // gerade abgesprungen (für Sound), wird vom Spiel zurückgesetzt
@@ -104,9 +112,12 @@ export class Car {
     const build = id === 'keilblitz' ? buildKeilblitz : id === 'kirschbock' ? buildKirschbock : id === 'duenenhai' ? buildDuenenhai : id === 'wuestenwolf' ? buildWuestenwolf : id === 'sandfloh' ? buildSandfloh : id === 'brummbaer' ? buildBrummbaer : id === 'zischer' ? buildZischer : buildRostbueffel;
     const res = build(this.body, d.color);
     this.wheels = res.wheels;
-    this.travel = res.travel ?? 0;
+    // Autos ohne eigenen Federweg: leichte federn weicher und tiefer, schwere straffer
+    this.travel = res.travel ?? clamp(0.25 - d.mass * 0.05, 0.12, 0.2);
     this.wheelBaseY = this.wheels.map(w => w.steer.position.y);
-    this.suspOff = this.suspVel = this.droop = 0;
+    this.wheelX = this.wheels.map(w => w.steer.position.x);
+    this.wheelZ = this.wheels.map(w => w.steer.position.z);
+    this.suspOff = this.suspVel = this.droop = this.pitch = this.pitchVel = this.accF = 0;
     this.body.position.y = 0;
     this.turretZ = res.turretZ; this.turretY = res.turretY;
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.62, 0.3, 16), M.steel());
@@ -271,15 +282,23 @@ export class Car {
     if (this.grounded) {
       const implied = (gh - this.y) / dt;
       const ballistic = this.y + (this.vy - G * dt) * dt;
-      // Nur abheben, wenn der Boden deutlich schneller wegfällt, als man fallen würde (Kuppe)
-      if (gh < ballistic - 0.03 && this.speed > 12) {
+      // Abheben, wenn der Boden schneller wegfällt, als die Reifen dem Gelände folgen können (Kuppe).
+      // Je schneller man ist, desto weniger Kuppe reicht zum Schanzen.
+      const spd = this.speed;
+      const hold = G * clamp(1.6 - spd / 40, 0.7, 1.2) * dt * dt;
+      const nv = clamp(implied, -30, 25);
+      // Schanzen: wer schnell eine Welle hochfährt, hebt oben an der Kuppe ab, statt am Boden zu kleben
+      const crestA = G * clamp((40 - spd) / 40, 0.02, 1);
+      const crest = this.crestCd <= 0 && spd > 24 && this.vy > 1.3 && (nv - this.vy) / dt < -crestA;
+      if ((gh < ballistic - hold && spd > 12) || crest) {
         this.grounded = false;
+        // Die eingefederte Federung entspannt sich an der Kuppe und schiebt das Auto zusätzlich hoch
+        this.vy += Math.max(0, -this.suspOff) * 8 + clamp((spd - 24) * 0.06, 0, 1.8);
         this.vy -= G * dt;
         this.y += this.vy * dt;
       } else {
         this.y = gh;
-        const nv = clamp(implied, -30, 25);
-        if (this.travel > 0) this.suspVel -= clamp(nv - this.vy, -6, 6) * 0.12; // Bodenwellen federn
+        this.suspVel -= clamp(nv - this.vy, -6, 6) * 0.12; // Bodenwellen federn
         this.vy = nv;
       }
     } else {
@@ -287,11 +306,13 @@ export class Car {
       this.y += this.vy * dt;
       if (this.y <= gh) {
         this.landing = Math.max(0, -this.vy);
-        if (this.travel > 0) this.suspVel -= Math.min(9, this.landing * 0.45); // Landung einfedern
+        this.suspVel -= Math.min(9, this.landing * 0.45); // Landung einfedern
         this.y = gh; this.vy = 0; this.grounded = true;
+        this.crestCd = 0.5;
       }
     }
 
+    this.crestCd -= dt;
     this.fireCd -= dt;
     this.heat = Math.max(0, this.heat - (c.fire ? 0.28 : 0.55) * dt);
     if (this.overheated && this.heat < 0.35) this.overheated = false;
@@ -314,16 +335,33 @@ export class Car {
     // Rohr weich nach oben/unten schwenken
     this.shownPitch += (this.aimPitch - this.shownPitch) * (1 - Math.exp(-18 * dt));
     if (this.gun) this.gun.rotation.x = -this.shownPitch;
-    this.body.rotation.z = clamp(this.latSpeed * 0.012, -0.12, 0.12);
-    this.body.rotation.x = this.grounded ? 0 : clamp(-this.vy * 0.02, -0.3, 0.3);
-    if (this.travel > 0) {
+    const roll = clamp(this.latSpeed * 0.012, -0.12, 0.12);
+    this.body.rotation.z = roll;
+    {
       // Feder-Dämpfer: Karosserie schwingt, Räder bleiben am Boden und hängen in der Luft aus
       const t = this.travel, k = Math.min(dt, 0.05);
+      // Längsbeschleunigung (auch für Mitspieler aus ihrer Geschwindigkeit abgeleitet)
+      const acc = k > 0 ? clamp((this.fwdSpeed - this.prevFwd) / k, -60, 60) : 0;
+      this.prevFwd = this.fwdSpeed;
+      this.accF += (acc - this.accF) * (1 - Math.exp(-10 * k));
+      // Bremsen: Nase taucht ein, Gas: Heck sinkt ein; nach dem Stillstand wippt das Auto zurück
+      const want = this.grounded ? clamp(-this.accF * 0.0028, -0.06, 0.1) : 0;
+      this.pitchVel += (110 * (want - this.pitch) - 9 * this.pitchVel) * k;
+      this.pitch = clamp(this.pitch + this.pitchVel * k, -0.12, 0.16);
       this.suspVel += (-160 * this.suspOff - 11 * this.suspVel) * k;
       this.suspOff = clamp(this.suspOff + this.suspVel * k, -t, t * 0.6);
       this.droop += ((this.grounded ? 0 : t) - this.droop) * (1 - Math.exp(-8 * k));
-      this.body.position.y = this.suspOff;
-      this.wheels.forEach((w, i) => { w.steer.position.y = this.wheelBaseY[i] - this.suspOff - this.droop; });
+      const air = this.grounded ? 0 : clamp(-this.vy * 0.02, -0.3, 0.3);
+      this.body.rotation.x = this.pitch + air;
+      // Beim Eintauchen sinkt die Karosserie insgesamt etwas tiefer in die Federn
+      const sink = Math.abs(this.pitch) * 0.45;
+      this.body.position.y = this.suspOff - sink;
+      // Räder gleichen Nicken und Wanken aus, damit sie auf dem Boden bleiben und die Karosserie sich darüber neigt
+      const sp = Math.sin(this.pitch), sr = Math.sin(roll);
+      this.wheels.forEach((w, i) => {
+        const comp = this.grounded ? this.wheelZ[i] * sp - this.wheelX[i] * sr : 0;
+        w.steer.position.y = this.wheelBaseY[i] - this.suspOff + sink - this.droop + clamp(comp, -t, t * 1.4);
+      });
     }
     for (const w of this.wheels) {
       w.spin.rotation.x = this.wheelSpin;
