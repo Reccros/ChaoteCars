@@ -1,6 +1,6 @@
 // Die vier Chassis aus dem Konzept (eigene Entwürfe). Der Rostbüffel ist gratis, die anderen gibt es im Shop.
 
-export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer' | 'wuestenwolf' | 'duenenhai' | 'senfdose';
+export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer' | 'wuestenwolf' | 'duenenhai';
 
 export interface VehicleDef {
   id: VehicleId;
@@ -32,9 +32,9 @@ export const VEHICLES: VehicleDef[] = [
     maxHp: 70, maxSpeed: 47, accel: 30, grip: 6.2, steer: 2.9, mass: 0.9, radius: 1.6, turboCharge: 1, jump: 13, airJumps: 1, nitro: { power: 1.9, top: 1.45, burn: 0.4 }, ramBonus: 0.8, color: 0xd9902a, price: 250, currency: 'silber',
   },
   {
-    id: 'rostbueffel', name: 'Rostbüffel', klasse: 'Pickup', desc: 'Der Allrounder. Rammschaden +25 %.',
+    id: 'rostbueffel', name: 'Rostbüffel', klasse: 'Wüsten-Kampfpickup', desc: 'Verbeulter gelber Pickup mit Waffensockel auf der Ladefläche. Der Allrounder. Rammschaden +25 %.',
     stars: { tempo: 3, panzerung: 4, masse: 4, sprung: 3, nitro: 3 },
-    maxHp: 100, maxSpeed: 39, accel: 24, grip: 7, steer: 2.7, mass: 1.4, radius: 1.8, turboCharge: 1, jump: 11, airJumps: 0, nitro: { power: 1.9, top: 1.5, burn: 0.33 }, ramBonus: 1.25, color: 0x3a9a92, price: 0, currency: 'silber',
+    maxHp: 100, maxSpeed: 39, accel: 24, grip: 7, steer: 2.7, mass: 1.4, radius: 1.8, turboCharge: 1, jump: 11, airJumps: 0, nitro: { power: 1.9, top: 1.5, burn: 0.33 }, ramBonus: 1.25, color: 0xd9a21e, price: 0, currency: 'silber',
   },
   {
     id: 'brummbaer', name: 'Brummbär', klasse: 'Lastwagen', desc: 'Langsam und träge, aber ein Panzer auf Rädern.',
@@ -55,11 +55,6 @@ export const VEHICLES: VehicleDef[] = [
     id: 'duenenhai', name: 'Dünenhai', klasse: 'Langstrecken-Buggy', desc: 'Langer Radstand, riesiger Federweg. Fliegt über Dünen und landet weich.',
     stars: { tempo: 5, panzerung: 3, masse: 2, sprung: 4, nitro: 4 },
     maxHp: 90, maxSpeed: 49, accel: 28, grip: 6.8, steer: 2.75, mass: 1.1, radius: 1.9, turboCharge: 1.3, jump: 12.5, airJumps: 0, nitro: { power: 1.9, top: 1.55, burn: 0.36 }, ramBonus: 0.9, color: 0x2f6f8f, price: 650, currency: 'silber',
-  },
-  {
-    id: 'senfdose', name: 'Senfdose', klasse: 'Großraum-SUV', desc: 'Großer, gelber Kombi mit Dachträger. Bequem, schwer und erstaunlich zäh.',
-    stars: { tempo: 3, panzerung: 4, masse: 4, sprung: 2, nitro: 2 },
-    maxHp: 120, maxSpeed: 40, accel: 25, grip: 7.2, steer: 2.6, mass: 1.6, radius: 2.0, turboCharge: 1, jump: 10, airJumps: 0, nitro: { power: 1.8, top: 1.4, burn: 0.3 }, ramBonus: 1.2, color: 0xe8a514, price: 500, currency: 'silber',
   },
 ];
 

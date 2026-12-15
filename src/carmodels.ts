@@ -293,71 +293,96 @@ class Builder {
 
 function clampN(v: number, a: number, b: number) { return Math.max(a, Math.min(b, v)); }
 
-// ---------- Rostbüffel: verbrauchter Pickup mit Rammbügel ----------
+// ---------- Rostbüffel: verbeulter Wüsten-Kampfpickup mit Waffensockel auf der Ladefläche ----------
 export function buildRostbueffel(root: THREE.Group, color: number): ModelResult {
   const b = new Builder(root);
   const paint = M.paint(color);
-  const W = 2.3, wr = 0.62, wy = 0.62, fz = 1.65, rz = -1.6;
+  const blk = M.matte(0x1d1c1a);
+  const W = 2.2, wr = 0.58, wy = 0.6, fz = 1.68, rz = -1.6;
+  const bedF = -0.45, bedR = -2.75, floorY = 1.36, railY = 1.86;
+  // Unterbau: Haube, Kabinenansatz, dahinter die lange Ladefläche
   b.shell({
-    z0: -2.55, z1: 2.5, bottom: 0.55, width: W, m: paint,
-    arches: [[fz, wy, wr + 0.1], [rz, wy, wr + 0.1]],
-    top: [[2.6, 0.78], [2.58, 1.25], [2.4, 1.4], [0.85, 1.52], [-0.5, 1.5], [-2.55, 1.42]],
+    z0: bedR, z1: 2.55, bottom: 0.62, width: W, m: paint, bevel: 0.07,
+    arches: [[fz, wy, wr + 0.08], [rz, wy, wr + 0.08]],
+    top: [[2.68, 0.85], [2.68, 1.3], [2.52, 1.42], [1.0, 1.5], [bedF, 1.52], [bedF, floorY], [bedR, floorY]],
   });
-  b.liner(fz, wy, wr + 0.1, W - 0.1); b.liner(rz, wy, wr + 0.1, W - 0.1);
-  // Kabine
-  const cab: [number, number][] = [[-0.55, 1.48], [0.85, 1.5], [0.25, 2.38], [-0.42, 2.42], [-0.6, 2.32]];
-  b.shell({ z0: -0.6, z1: 0.85, bottom: 1.48, width: W - 0.12, m: paint, top: [[0.25, 2.38], [-0.42, 2.42], [-0.6, 2.32]], bevel: 0.08 });
-  b.sideGlass([[-0.48, 1.68], [0.6, 1.68], [0.17, 2.28], [-0.4, 2.3]], W - 0.08);
-  b.pane(0.82, 1.58, 0.26, 2.36, W - 0.3);
-  b.pane(-0.6, 1.62, -0.6, 2.26, W - 0.5);
-  void cab;
-  // Ladefläche: Boden, Bordwände, Heckklappe
-  b.box(W - 0.3, 0.04, 1.85, M.dark(), 0, 1.44, -1.55);
-  for (const s of [-1, 1]) b.box(0.08, 0.14, 1.95, paint, s * (W / 2 - 0.08), 1.53, -1.55);
-  b.box(W - 0.15, 0.14, 0.08, paint, 0, 1.53, -2.5);
-  // Front: Grill, Scheinwerfer, Blinker, Stoßstange, Rammbügel
-  b.box(1.3, 0.42, 0.06, M.plastic(), 0, 1.05, 2.68);
-  for (let i = 0; i < 4; i++) b.box(1.26, 0.03, 0.04, M.chrome(), 0, 0.9 + i * 0.1, 2.71);
+  b.liner(fz, wy, wr + 0.08, W - 0.1); b.liner(rz, wy, wr + 0.08, W - 0.1);
+  // kurze Einzelkabine
+  b.shell({ z0: bedF, z1: 1.02, bottom: 1.48, width: W - 0.14, m: paint, bevel: 0.06, top: [[1.02, 1.52], [0.4, 2.3], [-0.3, 2.33], [bedF, 2.25]] });
+  b.pane(0.99, 1.58, 0.42, 2.25, W - 0.45);
+  b.pane(bedF, 1.68, bedF, 2.16, W - 0.8);
+  b.sideGlass([[-0.32, 1.68], [0.82, 1.68], [0.36, 2.22], [-0.3, 2.24]], W - 0.08);
+  // Ladefläche: Bordwände, Boden, Heckklappe
+  const bedLen = bedF - bedR, bedMid = (bedF + bedR) / 2;
   for (const s of [-1, 1]) {
-    b.box(0.32, 0.2, 0.06, M.head(), s * 0.85, 1.1, 2.69);
-    b.box(0.36, 0.24, 0.04, M.chrome(), s * 0.85, 1.1, 2.67);
-    b.box(0.18, 0.08, 0.05, M.amber(), s * 0.85, 0.9, 2.69);
+    b.box(0.09, railY - floorY, bedLen, paint, s * (W / 2 - 0.045), (floorY + railY) / 2, bedMid);
+    b.box(0.13, 0.04, bedLen, M.dark(), s * (W / 2 - 0.045), railY + 0.02, bedMid);
+    for (const z of [bedF - 0.6, bedMid, bedR + 0.5]) b.box(0.02, railY - floorY - 0.1, 0.05, M.dark(), s * (W / 2 + 0.005), (floorY + railY) / 2, z);
   }
-  b.rbox(2.35, 0.26, 0.28, 0.06, M.steel(), 0, 0.68, 2.62);
-  const bar = M.dark();
-  for (const s of [-0.6, 0.6]) b.tube([s, 0.7, 2.78], [s, 1.35, 2.82], 0.06, bar);
-  b.tube([-0.6, 1.35, 2.82], [0.6, 1.35, 2.82], 0.06, bar);
-  b.tube([-1.0, 0.8, 2.78], [1.0, 0.8, 2.78], 0.06, bar);
-  b.roundLight(-0.35, 1.48, 2.85, 0.09, 1); b.roundLight(0.35, 1.48, 2.85, 0.09, 1);
-  // Heck
-  for (const s of [-1, 1]) b.box(0.2, 0.36, 0.06, M.tail(), s * (W / 2 - 0.2), 1.18, -2.64);
-  b.rbox(2.2, 0.2, 0.22, 0.05, M.steel(), 0, 0.68, -2.62);
-  b.cyl(0.05, 0.4, M.steel(), 0.7, 0.55, -2.55, 'z', 8);
-  // Seitendetails: Türfuge, Griff, Spiegel, Trittbrett, Tankdeckel
+  b.box(W - 0.18, 0.03, bedLen - 0.1, M.wood(), 0, floorY + 0.02, bedMid);
+  b.box(W - 0.04, railY - floorY + 0.04, 0.09, paint, 0, (floorY + railY) / 2, bedR + 0.02);
+  // Waffensockel: Rohrgestell mit Plattform mitten auf der Ladefläche
+  const gz = -1.6, gy = 2.12;
+  b.cyl(0.14, gy - floorY, M.steel(), 0, (floorY + gy) / 2, gz, 'y', 12);
+  for (const [dx, dz] of [[-0.55, 0.45], [0.55, 0.45], [-0.55, -0.45], [0.55, -0.45]] as const) b.tube([dx, floorY + 0.04, gz + dz], [dx * 0.2, gy - 0.15, gz + dz * 0.2], 0.04, M.dark());
+  b.box(0.9, 0.05, 0.9, M.dark(), 0, gy - 0.12, gz);
+  // Überrollbügel mit Haltegriffen für die Schützen
   for (const s of [-1, 1]) {
-    const x = s * (W / 2 + 0.005);
-    b.box(0.01, 0.75, 0.025, M.liner(), x, 1.25, 0.82);
-    b.box(0.01, 0.75, 0.025, M.liner(), x, 1.25, -0.58);
-    b.box(0.03, 0.05, 0.18, M.chrome(), x + s * 0.01, 1.4, -0.35);
-    b.mirror(s * (W / 2 + 0.05), 1.85, 0.6, paint);
-    b.box(0.25, 0.05, 1.1, M.steel(), s * (W / 2 + 0.05), 0.55, 0.12);
-    b.cyl(0.07, 0.02, M.dark(), x, 1.3, -1.9, 'x', 12);
+    b.tube([s * (W / 2 - 0.1), railY, bedF - 0.12], [s * 0.82, 2.5, bedF - 0.15], 0.05, M.dark());
+    b.tube([s * 0.82, 2.5, bedF - 0.15], [s * (W / 2 - 0.1), railY, bedF - 0.8], 0.045, M.dark());
   }
-  // Dachlampen und Antenne
-  b.box(1.4, 0.08, 0.14, M.dark(), 0, 2.48, -0.1);
-  for (let i = 0; i < 4; i++) b.roundLight(-0.51 + i * 0.34, 2.58, -0.05, 0.065, 1, M.amber());
-  b.tube([0.95, 2.3, -0.5], [0.95, 3.4, -0.6], 0.01, M.dark());
-  // Ladung: Ersatzrad und Kanister
-  b.spare(0.62, 1.56, -1.0, 0.42, 0.26, 'y');
-  b.jerrycan(-0.82, 1.7, -2.2, 0x5a6a3a, 0.1);
-  b.jerrycan(-0.82, 1.7, -1.8, 0x8a2a1a, -0.05);
-  // Räder
+  b.tube([-0.82, 2.5, bedF - 0.15], [0.82, 2.5, bedF - 0.15], 0.05, M.dark());
+  for (const s of [-1, 1]) b.roundLight(s * 0.45, 2.6, bedF - 0.1, 0.08, 1);
+  // Ladung: Ersatzrad, Kanister, Munitionskisten, Plane
+  b.spare(0.65, floorY + 0.38, -2.35, 0.36, 0.22, 'x');
+  b.jerrycan(-0.82, floorY + 0.25, -0.75, 0x5a6a3a);
+  b.jerrycan(-0.82, floorY + 0.25, -1.0, 0x8a2a1a, 0.05);
+  b.box(0.45, 0.25, 0.3, M.matte(0x4a5232), -0.55, floorY + 0.15, -2.45);
+  b.box(0.45, 0.25, 0.3, M.matte(0x4a5232), -0.5, floorY + 0.4, -2.42).rotation.y = 0.15;
+  b.box(1.6, 0.12, 0.45, M.canvas(), 0, 2.4, -0.15);
+  // Schnorchel an der rechten A-Säule, Antenne
+  b.tube([1.1, 1.2, 1.0], [1.1, 2.3, 0.85], 0.06, blk);
+  b.box(0.16, 0.12, 0.2, blk, 1.1, 2.33, 0.87);
+  b.tube([-1.0, 1.55, -0.4], [-1.08, 3.3, -0.5], 0.012, M.dark());
+  // Kotflügelverbreiterungen
+  for (const s of [-1, 1]) for (const z of [fz, rz]) {
+    const f = b.add(new THREE.TorusGeometry(wr + 0.12, 0.06, 6, 20, Math.PI), blk, s * (W / 2 + 0.01), wy, z);
+    f.rotation.y = Math.PI / 2;
+    f.scale.set(1, 1, 1.5);
+  }
+  // Seiten: Türfuge, Griff, Spiegel, Trittbrett
   for (const s of [-1, 1]) {
-    b.wheel(s * 0.98, wy, fz, wr, 0.4, { front: true, offroad: true, spokes: 6 });
-    b.wheel(s * 0.98, wy, rz, wr, 0.4, { front: false, offroad: true, spokes: 6 });
-    b.box(0.3, 0.35, 0.02, M.plastic(), s * 0.98, 0.42, rz - wr - 0.12);
+    const x = s * (W / 2 + 0.01);
+    for (const z of [0.95, -0.38]) b.box(0.01, 0.9, 0.025, M.liner(), x, 1.3, z);
+    b.box(0.03, 0.05, 0.16, M.dark(), x + s * 0.01, 1.4, -0.15);
+    b.mirror(s * (W / 2 - 0.02), 1.75, 0.9, M.dark());
+    b.box(0.22, 0.05, 1.5, M.dark(), s * (W / 2 + 0.02), 0.72, 0.28);
   }
-  return { wheels: b.wheels, turretZ: -1.55, turretY: 1.62 };
+  // Front: Gittergrill, Scheinwerfer, Stoßstange, großer Rammbügel
+  b.box(1.3, 0.38, 0.05, M.plastic(), 0, 1.08, 2.76);
+  for (let i = 0; i < 4; i++) b.box(1.26, 0.04, 0.04, M.dark(), 0, 0.95 + i * 0.09, 2.79);
+  for (const s of [-1, 1]) {
+    b.box(0.34, 0.2, 0.05, M.head(), s * 0.84, 1.12, 2.74);
+    b.box(0.38, 0.24, 0.03, M.dark(), s * 0.84, 1.12, 2.72);
+    b.box(0.16, 0.07, 0.05, M.amber(), s * 0.84, 0.94, 2.74);
+  }
+  b.rbox(2.25, 0.24, 0.26, 0.05, M.steel(), 0, 0.76, 2.7);
+  const bar = blk;
+  for (const s of [-0.62, 0.62]) b.tube([s, 0.72, 2.85], [s, 1.45, 2.9], 0.06, bar);
+  b.tube([-0.62, 1.45, 2.9], [0.62, 1.45, 2.9], 0.06, bar);
+  b.tube([-1.05, 0.85, 2.86], [1.05, 0.85, 2.86], 0.06, bar);
+  for (const s of [-1, 1]) b.tube([s * 0.62, 1.45, 2.9], [s * 1.0, 1.05, 2.8], 0.05, bar);
+  // Heck: Leuchten, Nummernschild, Stoßstange
+  for (const s of [-1, 1]) b.box(0.16, 0.3, 0.05, M.tail(), s * 0.98, 1.55, bedR - 0.07);
+  b.box(0.5, 0.13, 0.02, M.cream(), 0, 1.05, bedR - 0.07);
+  b.rbox(2.2, 0.2, 0.22, 0.05, M.steel(), 0, 0.8, bedR - 0.04);
+  // Räder: Geländereifen auf Stahlfelgen
+  for (const s of [-1, 1]) {
+    b.wheel(s * 1.0, wy, fz, wr, 0.42, { front: true, offroad: true, spokes: 6 });
+    b.wheel(s * 1.0, wy, rz, wr, 0.42, { front: false, offroad: true, spokes: 6 });
+    b.box(0.3, 0.32, 0.02, M.plastic(), s * 1.0, 0.45, rz - wr - 0.12);
+  }
+  return { wheels: b.wheels, turretZ: gz, turretY: gy };
 }
 
 // ---------- Sandfloh: Rohrrahmen-Wüstenbuggy mit langem Federweg ----------
@@ -712,62 +737,4 @@ export function buildDuenenhai(root: THREE.Group, color: number): ModelResult {
     b.wheel(s * 1.25, 0.7, rz, wr, 0.55, { front: false, offroad: true, spokes: 6, rim: M.chrome() });
   }
   return { wheels: b.wheels, turretZ: -1.55, turretY: 1.95 };
-}
-
-// ---------- Senfdose: großer, gelber Kombi-SUV mit langem Dach ----------
-export function buildSenfdose(root: THREE.Group, color: number): ModelResult {
-  const b = new Builder(root);
-  const paint = M.paint(color);
-  const W = 2.3, wr = 0.56, wy = 0.56, fz = 1.75, rz = -1.6;
-  // Unterbau mit kurzer, abfallender Haube und senkrechtem Heck
-  b.shell({
-    z0: -2.55, z1: 2.5, bottom: 0.48, width: W, m: paint, bevel: 0.1,
-    arches: [[fz, wy, wr + 0.1], [rz, wy, wr + 0.1]],
-    top: [[2.64, 0.7], [2.64, 1.3], [2.5, 1.4], [1.0, 1.48], [-2.6, 1.45]],
-  });
-  b.liner(fz, wy, wr + 0.1, W - 0.12); b.liner(rz, wy, wr + 0.1, W - 0.12);
-  // langer Aufbau: schräge Frontscheibe, flaches Dach bis ganz nach hinten
-  b.shell({ z0: -2.55, z1: 1.0, bottom: 1.4, width: W - 0.12, m: paint, bevel: 0.08, top: [[1.0, 1.48], [0.3, 2.3], [-2.5, 2.32], [-2.58, 2.22]] });
-  b.pane(0.97, 1.54, 0.32, 2.25, W - 0.45);
-  b.pane(-2.58, 1.6, -2.58, 2.15, W - 0.7);
-  // drei Seitenfenster mit Säulen dazwischen
-  b.sideGlass([[0.08, 1.62], [0.78, 1.62], [0.26, 2.2], [0.08, 2.2]], W - 0.06);
-  b.sideGlass([[-1.05, 1.62], [-0.02, 1.62], [-0.02, 2.2], [-1.05, 2.2]], W - 0.06);
-  b.sideGlass([[-2.25, 1.62], [-1.15, 1.62], [-1.15, 2.2], [-2.25, 2.2]], W - 0.06);
-  // Dachreling
-  for (const s of [-1, 1]) {
-    b.box(0.05, 0.05, 2.8, M.dark(), s * 0.88, 2.45, -0.95);
-    for (const z of [0.25, -0.95, -2.2]) b.box(0.06, 0.12, 0.08, M.dark(), s * 0.88, 2.38, z);
-  }
-  // Seitenleiste, Türfugen, Griffe, Spiegel, Schweller
-  for (const s of [-1, 1]) {
-    const x = s * (W / 2 + 0.01);
-    b.box(0.03, 0.12, 4.3, M.plastic(), x, 0.78, 0.0);
-    for (const z of [0.95, 0.0, -1.1]) b.box(0.01, 0.9, 0.025, M.liner(), x, 1.12, z);
-    b.box(0.03, 0.05, 0.18, M.chrome(), x + s * 0.01, 1.22, 0.65);
-    b.box(0.03, 0.05, 0.18, M.chrome(), x + s * 0.01, 1.22, -0.35);
-    b.mirror(s * (W / 2 - 0.02), 1.65, 0.85, paint);
-  }
-  // Front: breiter Chromgrill, rechteckige Scheinwerfer, Stoßstange
-  b.box(1.25, 0.56, 0.05, M.plastic(), 0, 1.0, 2.7);
-  for (let i = 0; i < 5; i++) b.box(1.2, 0.04, 0.04, M.chrome(), 0, 0.8 + i * 0.1, 2.73);
-  b.box(1.32, 0.62, 0.03, M.chrome(), 0, 1.0, 2.685);
-  for (const s of [-1, 1]) {
-    b.box(0.34, 0.3, 0.05, M.head(), s * 0.88, 1.08, 2.68);
-    b.box(0.36, 0.32, 0.03, M.chrome(), s * 0.88, 1.08, 2.665);
-    b.box(0.1, 0.3, 0.05, M.amber(), s * 1.08, 1.08, 2.66);
-  }
-  b.rbox(2.3, 0.26, 0.26, 0.08, M.plastic(), 0, 0.6, 2.62);
-  // Heck: hohe, schmale Rückleuchten, Griffleiste, Nummernschild, Stoßstange, Auspuff
-  for (const s of [-1, 1]) { b.box(0.14, 1.1, 0.05, M.tail(), s * 1.0, 1.55, -2.66); b.box(0.14, 0.12, 0.05, M.amber(), s * 1.0, 0.95, -2.66); }
-  b.box(0.7, 0.06, 0.04, M.chrome(), 0, 1.25, -2.64);
-  b.box(0.52, 0.14, 0.02, M.cream(), 0, 1.0, -2.65);
-  b.rbox(2.3, 0.24, 0.26, 0.08, M.plastic(), 0, 0.6, -2.6);
-  b.cyl(0.05, 0.3, M.steel(), -0.7, 0.45, -2.62, 'z', 10);
-  // Räder mit Speichenfelgen
-  for (const s of [-1, 1]) {
-    b.wheel(s * 0.95, wy, fz, wr, 0.36, { front: true, spokes: 6, rim: M.chrome() });
-    b.wheel(s * 0.95, wy, rz, wr, 0.36, { front: false, spokes: 6, rim: M.chrome() });
-  }
-  return { wheels: b.wheels, turretZ: -0.9, turretY: 2.45 };
 }

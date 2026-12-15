@@ -1,5 +1,5 @@
 import { AMMO, WEAPONS, emptyAmmo, weaponDef, type AmmoId, type AmmoStock, type WeaponId, type WeaponKind } from './weapons';
-import type { VehicleId } from './vehicles';
+import { VEHICLES, type VehicleId } from './vehicles';
 
 // Spielstand (Währungen und gekaufte Waffen) bleibt im Browser gespeichert.
 
@@ -46,6 +46,14 @@ export function loadSave(): SaveData {
       if (!old) for (const id of s.owned) ammo[weaponDef(id).kind].standard = weaponDef(id).starter;
       s.ammo = ammo;
       if (!AMMO.some((a) => a.id === s.ammoSel)) s.ammoSel = 'standard';
+      // entfernte Autos (Senfdose am 15.12.2026): Kaufpreis zurück, auf den Rostbüffel wechseln
+      const known = new Set<string>(VEHICLES.map((v) => v.id));
+      if (s.ownedCars.some((id) => !known.has(id)) || !known.has(s.vehicle)) {
+        if ((s.ownedCars as string[]).includes('senfdose')) s.silber += 500;
+        s.ownedCars = s.ownedCars.filter((id) => known.has(id));
+        if (!known.has(s.vehicle)) s.vehicle = 'rostbueffel';
+        storeSave(s);
+      }
       // ältere Spielstände: das gerade gefahrene Auto bleibt in der Garage
       if (!s.ownedCars.includes(s.vehicle)) s.ownedCars = [...s.ownedCars, s.vehicle];
       if (!s.ownedCars.includes('rostbueffel')) s.ownedCars.unshift('rostbueffel');
