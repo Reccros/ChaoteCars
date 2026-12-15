@@ -1,6 +1,6 @@
 // Die vier Chassis aus dem Konzept (eigene Entwürfe). Der Rostbüffel ist gratis, die anderen gibt es im Shop.
 
-export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer' | 'wuestenwolf' | 'duenenhai' | 'senfdose';
+export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer' | 'wuestenwolf' | 'duenenhai' | 'senfdose' | 'kirschbock';
 
 export interface VehicleDef {
   id: VehicleId;
@@ -57,6 +57,11 @@ export const VEHICLES: VehicleDef[] = [
     id: 'senfdose', name: 'Senfdose', klasse: 'Großraum-SUV', desc: 'Großer, gelber Kombi mit Dachträger. Bequem, schwer und erstaunlich zäh.',
     stars: { tempo: 3, panzerung: 4, masse: 4 },
     maxHp: 120, maxSpeed: 40, accel: 25, grip: 7.2, steer: 2.6, mass: 1.6, radius: 2.0, turboCharge: 1, ramBonus: 1.2, color: 0xe8a514, price: 500, currency: 'silber',
+  },
+  {
+    id: 'kirschbock', name: 'Kirschbock', klasse: 'Kasten-Geländewagen', desc: 'Kantiger Luxus-Geländewagen in Hellrot mit silbernen Stoßstangen und Seitenschürzen. Kräftig, stabil und edel.',
+    stars: { tempo: 4, panzerung: 4, masse: 4 },
+    maxHp: 125, maxSpeed: 41, accel: 26, grip: 7.6, steer: 2.65, mass: 1.6, radius: 1.95, turboCharge: 1.1, ramBonus: 1.3, color: 0xf0605a, price: 800, currency: 'silber',
   },
 ];
 

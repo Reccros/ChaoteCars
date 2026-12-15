@@ -70,7 +70,7 @@ Andere Serveradresse: `?server=ws://host:port` an die Spieladresse hängen.
 | `arena.ts` | Karte: analytisches Gelände `heightAt` (Maßstab `S=3`, `HALF=600`, Randberge ab `RIM_START`), zwei Berge `MOUNTAINS` mit Spiralstraße (H 102/90 m, R 124/116 m), feine Geländeflicken an den Bergen, Ruinen/Wracks als Deckung mit `solids`, Windrad, Rauch, Asche, `MAX_SLOPE=0.82`, Turm-/Tank-/Spawn-/Kistenpositionen |
 | `tower.ts` | Massive Betontürme, Arten `schwach` (Mitte, 30 Silber), `stark` (außen, 1 Gold), `feuer` (Gipfel, Feuerkugeln ringsum, 40 Silber + 1 Gold) |
 | `car.ts` / `carmodels.ts` | Fahrphysik, Waffenmodelle; realistische Fahrzeugmodelle (Builder mit Schalen, Scheiben, Rädern) |
-| `vehicles.ts` | 7 Autos: Rostbüffel (Start), Sandfloh, Zischer, Brummbär (4 Gold), Wüstenwolf (Militär-4x4), Dünenhai (Buggy), Senfdose (gelber SUV) |
+| `vehicles.ts` | 8 Autos: Rostbüffel (Start), Sandfloh, Zischer, Brummbär (4 Gold), Wüstenwolf (Militär-4x4), Dünenhai (Buggy), Senfdose (gelber SUV), Kirschbock (hellroter Kasten-Geländewagen mit silbernen Stoßstangen und Seitenschürzen, 800 Silber) |
 | `weapons.ts` | Waffen (Schrot, Funken, Öl, Raketen) mit Preisen |
 | `explosions.ts` | Explosionen in 4 Größen (klein/mittel/gross/riesig) |
 | `sfx.ts` | Alle Geräusche synthetisch (Motor mit Gängen, Explosionen, Treffer …), `setActive` pausiert Ton ohne Fokus |
