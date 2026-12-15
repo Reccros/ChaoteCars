@@ -16,8 +16,8 @@ export interface Controls {
 const G = 26; // Schwerkraft
 /** Drehpunkt der Waffe über dem Turm und Schwenkbereich nach unten/oben (Bogenmaß) */
 export const GUN_PIVOT = 0.55;
-export const PITCH_MIN = -0.35; // etwa 20° nach unten
-export const PITCH_MAX = 0.9;   // etwa 52° nach oben
+export const PITCH_MIN = -0.6;  // etwa 35° nach unten
+export const PITCH_MAX = 1.25;  // etwa 72° nach oben
 
 export class Car {
   group = new THREE.Group();

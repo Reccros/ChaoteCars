@@ -379,7 +379,7 @@ function frame(now: number) {
     const cy = Math.max(p.y + up, heightAt(cx, cz) + 2.5);
     camPos.lerp(tmpV.set(cx, cy, cz), 1 - Math.exp(-10 * dt));
     const lookDist = back + 7;
-    camLook.lerp(tmpV.set(p.x - bx * 7, p.y + 1.8 + Math.tan(camTilt * 0.38) * lookDist, p.z - bz * 7), 1 - Math.exp(-12 * dt));
+    camLook.lerp(tmpV.set(p.x - bx * 7, p.y + 1.8 + Math.tan(camTilt * 0.75) * lookDist, p.z - bz * 7), 1 - Math.exp(-12 * dt));
   } else {
     // Draufsicht, leicht in Zielrichtung verschoben
     const lookX = p.x + (aimPoint.x - p.x) * 0.18;

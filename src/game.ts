@@ -17,7 +17,7 @@ export interface PlayerInput extends Controls { aimX: number; aimY: number; aimZ
 
 interface Shot { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; owner: Car | null; mesh: THREE.Mesh; visual?: boolean; }
 interface Rocket { x: number; y: number; z: number; heading: number; pitch: number; life: number; owner: Car; target: Tower | null; ty: number; fuse: number; mesh: THREE.Object3D; }
-interface Lob { x0: number; z0: number; y0: number; x1: number; z1: number; y1: number; t: number; dur: number; owner: Car; mesh: THREE.Mesh; }
+interface Lob { x0: number; z0: number; y0: number; x1: number; z1: number; y1: number; arc: number; t: number; dur: number; owner: Car; mesh: THREE.Mesh; }
 interface FirePatch { x: number; z: number; r: number; life: number; owner: Car; group: THREE.Group; }
 interface Zap { line: THREE.Line; life: number; }
 interface Crate { x: number; z: number; mesh: THREE.Group; taken: boolean; respawn: number; }
@@ -447,16 +447,20 @@ export class Game {
         if (!t.alive) continue;
         const d = Math.hypot(t.x - c.x, t.z - c.z);
         const off = Math.abs(wrapAngle(Math.atan2(t.x - c.x, t.z - c.z) - a));
+        // auch in der Höhe: der Strahl muss den Turm auf seiner Höhe erreichen
+        const hy = my + Math.tan(pa) * Math.max(0, d - t.radius);
+        if (hy < t.baseY - 3 || hy > t.baseY + t.def.height + 3) continue;
         if (d < 26 + t.radius && off < 0.6 && d + off * 20 < best) { best = d + off * 20; first = t; }
       }
       if (first) {
         this.damageTower(first, 7, c);
-        this.zapLine(mx, my, mz, first.x, first.baseY + first.midY, first.z);
-        this.sparks(first.x, first.baseY + first.midY, first.z, 4, 0x7fe7ff);
+        const zy = clamp(my + Math.tan(pa) * Math.max(0, Math.hypot(first.x - mx, first.z - mz) - first.radius), first.baseY + 1, first.baseY + first.def.height);
+        this.zapLine(mx, my, mz, first.x, zy, first.z);
+        this.sparks(first.x, zy, first.z, 4, 0x7fe7ff);
         const second = this.towers.find((t) => t !== first && t.alive && Math.hypot(t.x - first!.x, t.z - first!.z) < 30);
         if (second) {
           this.damageTower(second, 3.5, c);
-          this.zapLine(first.x, first.baseY + first.midY, first.z, second.x, second.baseY + second.midY, second.z);
+          this.zapLine(first.x, zy, first.z, second.x, second.baseY + second.midY, second.z);
         }
       } else {
         const r = 18 * cp;
@@ -464,12 +468,12 @@ export class Game {
       }
       sfx.zap(v);
     } else if (def.id === 'oel') {
-      const r = Math.min(32, dist);
+      const r = Math.min(45, dist);
       const x1 = mx + Math.sin(a) * r, z1 = mz + Math.cos(a) * r;
       const m = mesh(new THREE.IcosahedronGeometry(0.55, 0), 0x1b1512, { edges: false });
       m.position.set(mx, my, mz);
       this.scene.add(m);
-      this.lobs.push({ x0: mx, z0: mz, y0: my, x1, z1, y1: heightAt(x1, z1), t: 0, dur: 0.35 + r / 45, owner: c, mesh: m });
+      this.lobs.push({ x0: mx, z0: mz, y0: my, x1, z1, y1: heightAt(x1, z1), arc: 6 + Math.max(0, pa) * 22, t: 0, dur: 0.35 + r / 45 + Math.max(0, pa) * 0.4, owner: c, mesh: m });
       sfx.oilLaunch(v);
     } else {
       // Die Rakete fliegt genau auf den Zielpunkt unter dem Fadenkreuz.
@@ -631,7 +635,7 @@ export class Game {
     this.lobs = this.lobs.filter((l) => {
       l.t += dt / l.dur;
       const k = Math.min(1, l.t);
-      const y = l.y0 + (l.y1 - l.y0) * k + Math.sin(k * Math.PI) * 6;
+      const y = l.y0 + (l.y1 - l.y0) * k + Math.sin(k * Math.PI) * l.arc;
       l.mesh.position.set(l.x0 + (l.x1 - l.x0) * k, y, l.z0 + (l.z1 - l.z0) * k);
       if (Math.random() < 0.6) this.particle(l.mesh.position.x, y, l.mesh.position.z, 0, 0.3, 0, 0.4, 0.3, 0xff7a1a, 2, 0, true);
       if (k < 1) return true;
