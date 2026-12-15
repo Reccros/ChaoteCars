@@ -156,3 +156,50 @@ export function buildNitroBottle(): THREE.Group {
   for (const y of [0.35, 1.05]) add(g, new THREE.CylinderGeometry(0.352, 0.352, 0.05, 40), ITEM_MAT.steelDark(), 0, y, 0);
   return g;
 }
+
+/** Schrotpatronen: drei Hülsen (rot bzw. gold) mit Messingboden, eine liegt */
+export function buildShells(elite: boolean): THREE.Group {
+  const g = new THREE.Group();
+  const body = elite ? ITEM_MAT.gold() : ITEM_MAT.red();
+  const shell = (x: number, z: number, lying: boolean, ry: number) => {
+    const s = new THREE.Group();
+    add(s, new THREE.CylinderGeometry(0.11, 0.11, 0.5, 18), body, 0, 0.33, 0);
+    add(s, new THREE.CylinderGeometry(0.118, 0.118, 0.12, 18), ITEM_MAT.brass(), 0, 0.06, 0);
+    add(s, new THREE.CylinderGeometry(0.125, 0.125, 0.02, 18), ITEM_MAT.brass(), 0, 0.01, 0);
+    add(s, new THREE.CylinderGeometry(0.035, 0.035, 0.022, 10), ITEM_MAT.steelDark(), 0, 0, 0);
+    s.position.set(x, lying ? 0.12 : 0, z);
+    if (lying) s.rotation.set(0, ry, Math.PI / 2);
+    else s.rotation.y = ry;
+    g.add(s);
+  };
+  shell(-0.17, 0, false, 0.2);
+  shell(0.1, -0.14, false, 1);
+  shell(0.1, 0.25, true, 0.7);
+  return g;
+}
+
+/** Kaktusrakete: grüner (bzw. goldener) Körper mit Stacheln, rote Spitze, Leitwerk; schräg auf einem Ständer */
+export function buildRocketAmmo(elite: boolean): THREE.Group {
+  const g = new THREE.Group();
+  const r = new THREE.Group();
+  const body = elite ? ITEM_MAT.gold() : std('i-cactus', { color: 0x3f7a38, roughness: 0.6, metalness: 0.1 });
+  add(r, new THREE.CylinderGeometry(0.14, 0.14, 1.0, 16), body, 0, 0, 0);
+  add(r, new THREE.ConeGeometry(0.14, 0.32, 16), elite ? ITEM_MAT.white() : ITEM_MAT.red(), 0, 0.66, 0);
+  add(r, new THREE.CylinderGeometry(0.1, 0.13, 0.14, 12), ITEM_MAT.steelDark(), 0, -0.56, 0);
+  for (let i = 0; i < 4; i++) {
+    const f = add(r, new THREE.BoxGeometry(0.02, 0.26, 0.16), ITEM_MAT.steel(), 0, -0.42, 0);
+    f.rotation.y = (i * Math.PI) / 2;
+    f.translateZ(0.16);
+  }
+  // Kaktusstacheln
+  for (let i = 0; i < 14; i++) {
+    const a = i * 2.4, y = -0.35 + (i % 7) * 0.12;
+    const sp = add(r, new THREE.ConeGeometry(0.012, 0.07, 4), ITEM_MAT.white(), Math.cos(a) * 0.15, y, Math.sin(a) * 0.15);
+    sp.rotation.set(Math.sin(a) * 1.4, 0, -Math.cos(a) * 1.4);
+  }
+  r.rotation.z = -0.9;
+  r.position.y = 0.42;
+  g.add(r);
+  add(g, new THREE.BoxGeometry(0.5, 0.06, 0.3), ITEM_MAT.steelDark(), 0.05, 0.03, 0);
+  return g;
+}

@@ -25,6 +25,10 @@ export class Hud {
   private turbo = $('turbo');
   private weapon = $('weapon');
   private ammo = $('ammo');
+  private nades = $('nades');
+  private ammoImg = $('ammoimg') as HTMLImageElement;
+  /** 3D-Vorschaubilder (aus dem Shop), für das Munitionsbild im Waffenfeld */
+  thumbs: { items: Partial<Record<string, string>> } | null = null;
   private ammoTxt = '';
   private silber = $('silber');
   private gold = $('gold');
@@ -151,8 +155,15 @@ export class Hud {
       if (a) { t = `${ammoDef(a).short}: ${ammoOf(save.ammo, car.weapon)[a]}`; cls = a === 'elite' ? 'elite' : ''; }
       else { t = 'leer! (B = Shop)'; cls = 'empty'; }
     }
-    t += ` | Rauch ${save.grenades.rauch} · Blend ${save.grenades.blend} · Minen ${save.grenades.mine}`;
-    if (t + cls !== this.ammoTxt) { this.ammoTxt = t + cls; this.ammo.textContent = t; this.ammo.className = cls; }
+    const g = `Rauch ${save.grenades.rauch} · Blend ${save.grenades.blend} · Minen ${save.grenades.mine}`;
+    const src = car.weapon && cls !== 'empty' ? this.thumbs?.items[`ammo_${weaponDef(car.weapon).kind}_${cls === 'elite' ? 'elite' : 'standard'}`] ?? '' : '';
+    if (t + cls + g + src !== this.ammoTxt) {
+      this.ammoTxt = t + cls + g + src;
+      this.ammo.textContent = t; this.ammo.className = cls;
+      this.nades.textContent = g;
+      if (src && this.ammoImg.getAttribute('src') !== src) this.ammoImg.src = src;
+      this.ammoImg.className = src ? `on ${cls}` : '';
+    }
   }
 
   /** Oben rechts: nächster Turm, der dich erreichen kann, oder nächster Mitspieler in der Nähe */
@@ -632,7 +643,7 @@ export class Hud {
             <button data-buyammo="${w.id}:${a.id}" ${owned && afford ? '' : 'disabled'}>+${w.pack} · ${coin(a.currency, price)}</button></div>`;
         }).join('');
         return `<div class="card ammo-card">
-          ${pic(thumbs.weapons[w.id])}
+          ${pic(thumbs.items[`ammo_${w.kind}_${save.ammoSel === 'elite' ? 'elite' : 'standard'}`] ?? thumbs.weapons[w.id])}
           <div class="body"><h4>${w.name} <small>${w.unit} · für Silber- und Gold-Version</small></h4>
             ${owned ? '' : '<p class="muted">Erst die Waffe kaufen, dann gibt es Munition dafür.</p>'}
             ${rows}</div></div>`;

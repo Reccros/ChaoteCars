@@ -468,7 +468,8 @@ function showShop() {
   [hud.overlay, ...hud.overlay.querySelectorAll<HTMLElement>('.shoppage, .cards')].forEach((e, i) => { if (pos[i]) e.scrollTop = pos[i]; });
 }
 // Shop-Bilder nach dem Laden im Hintergrund bauen; ist der Shop offen, sobald alle fertig sind neu zeichnen
-setTimeout(() => warmThumbs(() => { if (state === 'shop' && thumbsReady()) showShop(); }), 1500);
+hud.thumbs = shopThumbs();
+setTimeout(() => warmThumbs(() => { hud.thumbs = shopThumbs(); if (state === 'shop' && thumbsReady()) showShop(); }), 1500);
 
 function toggleShop() {
   if (state === 'play') { state = 'shop'; lmb = false; showShop(); }

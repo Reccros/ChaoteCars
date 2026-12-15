@@ -3,13 +3,13 @@ import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment
 import { Car } from './car';
 import { VEHICLES, type VehicleId } from './vehicles';
 import { WEAPONS, type WeaponId } from './weapons';
-import { buildFlashGrenade, buildMine, buildNitroBottle, buildPlate, buildSmokeGrenade } from './items3d';
+import { buildFlashGrenade, buildMine, buildNitroBottle, buildPlate, buildRocketAmmo, buildShells, buildSmokeGrenade } from './items3d';
 
 // Vorschaubilder für die Shop-Seite: jedes Auto, jede Waffe und jeder Gegenstand einmal als 3D-Modell fotografiert.
 // Die Bilder entstehen nach und nach im Hintergrund (ein Bild pro Häppchen), damit das Spiel nie hängt,
 // und liegen als Blob-Adressen vor: so bleibt das HTML der Shop-Seite klein und baut sich sofort auf.
 
-export type ItemThumb = 'rauch' | 'blend' | 'mine' | 'nitro' | 'plate_silber' | 'plate_gold';
+export type ItemThumb = 'rauch' | 'blend' | 'mine' | 'nitro' | 'plate_silber' | 'plate_gold' | 'ammo_schrot_standard' | 'ammo_schrot_elite' | 'ammo_rakete_standard' | 'ammo_rakete_elite';
 export interface Thumbs {
   cars: Partial<Record<VehicleId, string>>;
   weapons: Partial<Record<WeaponId, string>>;
@@ -105,6 +105,11 @@ export function warmThumbs(onProgress?: () => void) {
       thumbs.items[key] = await shot();
       scene.remove(o);
     });
+  for (const elite of [false, true]) {
+    const sfx = elite ? 'elite' : 'standard';
+    item(`ammo_schrot_${sfx}`, () => buildShells(elite), [0.9, 0.75, 1.15], [0, 0.2, 0], (o) => { o.rotation.y = 0.3; });
+    item(`ammo_rakete_${sfx}`, () => buildRocketAmmo(elite), [1.2, 0.9, 1.6], [0, 0.4, 0], (o) => { o.rotation.y = 0.5; });
+  }
   item('rauch', buildSmokeGrenade, [1.9, 1.5, 2.6], [0, 0.62, 0], (o) => { o.rotation.y = 0.5; });
   item('blend', buildFlashGrenade, [1.9, 1.5, 2.6], [0, 0.62, 0], (o) => { o.rotation.y = 0.3; });
   item('mine', buildMine, [1.3, 1.25, 1.7], [0, 0.12, 0], (o) => { o.rotation.y = 0.6; });
