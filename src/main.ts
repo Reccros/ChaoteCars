@@ -574,6 +574,21 @@ hud.overlay.addEventListener('click', (e) => {
       showShop();
       return;
     }
+    if (el.dataset.dmove) {
+      // Aufkleber drehen, verschieben, vergrößern (kostenlos)
+      const t = (save.tuning[save.vehicle] ??= emptyTune());
+      const [k, vS] = el.dataset.dmove.split(':'), v = Number(vS);
+      const cl = (x: number, a: number, b: number) => Math.min(b, Math.max(a, Math.round(x * 100) / 100));
+      if (k === 'rot') t.decalRot = (((t.decalRot ?? 0) + v) % 360 + 360) % 360;
+      else if (k === 'x') t.decalX = cl((t.decalX ?? 0) + v, -1, 1);
+      else if (k === 'y') t.decalY = cl((t.decalY ?? 0) + v, -1, 1);
+      else if (k === 's') t.decalS = cl((t.decalS ?? 1) + v, 0.4, 1.4);
+      else { t.decalRot = 0; t.decalX = 0; t.decalY = 0; t.decalS = 1; }
+      game.player.setTune(t);
+      storeSave(save);
+      showShop();
+      return;
+    }
     if (el.dataset.gtune) {
       // Garage: gekaufte Tuning-Stufe wählen (kostenlos)
       const [part, lvS] = el.dataset.gtune.split(':') as [TunePart, string];

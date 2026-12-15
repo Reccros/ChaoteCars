@@ -29,6 +29,8 @@ const wrapAng = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 export const nitroTime = (d: VehicleDef) => 0.5 / d.nitro.burn;
 /** Drehpunkt der Waffe über dem Turm und Schwenkbereich nach unten/oben (Bogenmaß) */
 export const GUN_PIVOT = 0.55;
+/** Alle Autos werden um diesen Faktor größer dargestellt (Modelle sind in 1:1 gebaut) */
+export const CAR_SCALE = 1.4;
 export const PITCH_MIN = -0.6;  // etwa 35° nach unten
 export const PITCH_MAX = 1.25;  // etwa 72° nach oben
 const JUMP_CD = 0.2; // Mindestpause zwischen zwei Sprüngen
@@ -122,7 +124,7 @@ export class Car {
   get fz() { return Math.cos(this.heading); }
   get aimAngle() { return Math.atan2(this.aimX - this.x, this.aimZ - this.z); }
   /** Höhe des Waffen-Drehpunkts (um ihn kippt das Rohr nach oben/unten) */
-  get pivotY() { return this.y + this.turretY + GUN_PIVOT; }
+  get pivotY() { return this.y + this.turretY + GUN_PIVOT * CAR_SCALE; }
   /** Vertikaler Zielwinkel in Bogenmaß (positiv = nach oben), begrenzt auf den Schwenkbereich der Waffe */
   get aimPitch() {
     const tx = this.x + this.fx * this.turretZ, tz = this.z + this.fz * this.turretZ;
@@ -261,14 +263,33 @@ export class Car {
           place(hit.p, hit.n, hl * 0.32, 0.9, false, new THREE.Vector3(0, 0, 1));
         }
       } else {
-        // auf beide Türen, vorn zeigt jeweils nach vorne (links gespiegelt)
+        // auf beide Seiten, lesbar (nicht auf dem Kopf), mit Drehung, Lage und Größe aus dem Tuning.
+        // Passt der Aufkleber an der Stelle nicht ganz aufs Blech, wird er kleiner, bis alle Ecken auf dem Auto liegen.
+        const t = this.tune;
+        const rot = ((t.decalRot ?? 0) * Math.PI) / 180;
+        const H = box.max.y - box.min.y;
+        const zc = cz + (t.decalX ?? 0) * hl * 0.55;
+        const yc = box.min.y + H * (0.45 + (t.decalY ?? 0) * 0.18);
         for (const s of [-1, 1]) {
-          const hit = cast(cx + s * (hw + 3), box.min.y + (box.max.y - box.min.y) * 0.45, cz + 0.05 * hl, -s, 0, 0);
-          if (!hit) continue;
-          const n = hit.n.clone(); n.y *= 0.3; n.normalize();
-          if (n.x * s < 0.2) n.set(s, 0, 0);
-          const w = Math.min(2.2, hl * 0.9);
-          place(hit.p, n, w, w / 2, s < 0);
+          let w = Math.min(2.2, hl * 0.9) * (t.decalS ?? 1), h = w / 2;
+          const right = new THREE.Vector3(0, Math.sin(rot) * (s > 0 ? 1 : -1), s > 0 ? -Math.cos(rot) : Math.cos(rot));
+          const upv = new THREE.Vector3(0, Math.cos(rot), Math.sin(rot));
+          let ok = false, hit = null as ReturnType<typeof cast>;
+          for (let tries = 0; tries < 8 && !ok; tries++) {
+            hit = cast(cx + s * (hw + 3), yc, zc, -s, 0, 0);
+            if (!hit || hit.n.x * s < 0.3) { w *= 0.85; h *= 0.85; continue; }
+            ok = true;
+            for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) {
+              const py = yc + right.y * a * w / 2 + upv.y * b * h / 2;
+              const pz = zc + right.z * a * w / 2 + upv.z * b * h / 2;
+              const c = cast(cx + s * (hw + 3), py, pz, -s, 0, 0);
+              if (!c || c.n.x * s < 0.3 || Math.abs(c.p.x - hit.p.x) > 0.25) { ok = false; break; }
+            }
+            if (!ok) { w *= 0.85; h *= 0.85; }
+          }
+          if (!ok || !hit) continue;
+          const n = new THREE.Vector3(s, 0, 0);
+          place(new THREE.Vector3(hit.p.x, yc, zc), n, w, h, false, right);
         }
       }
     }
@@ -283,8 +304,9 @@ export class Car {
     this.gear = 0;
     this.hp = Math.min(this.hp, this.maxHp);
     this.mass = d.mass * (1 + plateLoad(this.plates));
-    this.radius = d.radius;
+    this.radius = d.radius * CAR_SCALE;
     this.body.clear();
+    this.body.scale.setScalar(1);
     this.wheels = [];
     this.turret.clear();
     const build = id === 'frostkiste' ? buildFrostkiste : id === 'feuerfohlen' ? buildFeuerfohlen : id === 'bergbulle' ? buildBergbulle : id === 'keilblitz' ? buildKeilblitz : id === 'kirschbock' ? buildKirschbock : id === 'duenenhai' ? buildDuenenhai : id === 'wuestenwolf' ? buildWuestenwolf : id === 'sandfloh' ? buildSandfloh : id === 'brummbaer' ? buildBrummbaer : id === 'zischer' ? buildZischer : buildRostbueffel;
@@ -298,18 +320,19 @@ export class Car {
     // Maße der Karosserie (ohne Waffe): darauf liegt das Auto, wenn es auf dem Dach landet
     const bb = new THREE.Box3().setFromObject(this.body);
     if (!bb.isEmpty()) {
-      this.roofH = bb.max.y;
-      this.halfW = Math.max(-bb.min.x, bb.max.x);
-      this.halfL = Math.max(-bb.min.z, bb.max.z);
+      this.roofH = bb.max.y * CAR_SCALE;
+      this.halfW = Math.max(-bb.min.x, bb.max.x) * CAR_SCALE;
+      this.halfL = Math.max(-bb.min.z, bb.max.z) * CAR_SCALE;
     }
+    this.body.scale.setScalar(CAR_SCALE);
     this.suspOff = this.suspVel = this.droop = this.pitch = this.pitchVel = this.accF = 0;
     this.body.position.y = 0;
-    this.turretZ = res.turretZ; this.turretY = res.turretY;
+    this.turretZ = res.turretZ * CAR_SCALE; this.turretY = res.turretY * CAR_SCALE;
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.62, 0.3, 16), M.steel());
     base.castShadow = true;
     base.position.y = 0.1;
     this.turret.add(base);
-    this.turret.position.set(0, this.turretY, this.turretZ);
+    this.turret.position.set(0, res.turretY, res.turretZ);
     this.body.add(this.turret);
     const w = this.weapon;
     this.gun = null;

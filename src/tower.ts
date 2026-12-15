@@ -200,6 +200,7 @@ export class Tower {
     geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
     geo.setIndex(idx);
     this.decal = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0xd62b1f, transparent: true, opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }));
+    this.decal.visible = false;
     scene.add(this.decal);
   }
 
@@ -226,7 +227,7 @@ export class Tower {
   setAlive(alive: boolean) {
     this.alive = alive;
     this.group.visible = alive;
-    this.decal.visible = alive;
+    this.decal.visible = false; // kein Reichweitenkreis: die Reichweite schätzt man selbst ein
     if (alive) { this.hp = this.def.hp; this.cooldown = 1.5; }
   }
 

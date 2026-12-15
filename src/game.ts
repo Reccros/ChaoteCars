@@ -7,7 +7,7 @@ import * as THREE from 'three';
 import { Arena, circleSolid, groundAt, groundUnder, heightAt, solidAt, toLocal, type Solid } from './arena';
 import { Explosions, boomRadius, type BoomSize } from './explosions';
 import { M } from './carmodels';
-import { Car, PITCH_MIN, PITCH_MAX, type Controls } from './car';
+import { CAR_SCALE, Car, PITCH_MIN, PITCH_MAX, type Controls } from './car';
 import { Tower, TOWER_RANGE } from './tower';
 import { ArmyTruckAI } from './npc';
 import { buildMine } from './items3d';
@@ -582,8 +582,8 @@ export class Game {
       if (y >= y0 && y <= y1) best = s;
     };
     for (const t of this.towers) if (t.alive) cyl(t.x, t.z, t.radius, t.baseY, t.baseY + t.def.height);
-    for (const r of this.remotes.list.values()) if (r.s.alive) cyl(r.car.x, r.car.z, r.car.radius, r.car.y - 0.5, r.car.y + 3);
-    for (const n of this.npcs) if (n.car.alive) cyl(n.car.x, n.car.z, n.car.radius, n.car.y - 0.5, n.car.y + 3.5);
+    for (const r of this.remotes.list.values()) if (r.s.alive) cyl(r.car.x, r.car.z, r.car.radius, r.car.y - 0.5, r.car.y + 4);
+    for (const n of this.npcs) if (n.car.alive) cyl(n.car.x, n.car.z, n.car.radius, n.car.y - 0.5, n.car.y + 4.5);
     return best;
   }
 
@@ -707,8 +707,8 @@ export class Game {
   private muzzleOf(c: Car): [number, number, number] {
     const a = c.aimAngle, p = c.aimPitch;
     const tx = c.x + c.fx * c.turretZ, tz = c.z + c.fz * c.turretZ;
-    const h = Math.cos(p) * 1.9;
-    return [tx + Math.sin(a) * h, c.pivotY + Math.sin(p) * 1.9, tz + Math.cos(a) * h];
+    const L = 1.9 * CAR_SCALE, h = Math.cos(p) * L;
+    return [tx + Math.sin(a) * h, c.pivotY + Math.sin(p) * L, tz + Math.cos(a) * h];
   }
 
   private fire(c: Car) {
@@ -819,7 +819,7 @@ export class Game {
         // Spieler gegen KI-Laster und umgekehrt
         for (const c of this.cars) {
           if (!c.alive || c === s.owner || !(c.npc || s.owner.npc)) continue;
-          if ((c.x - s.x) ** 2 + (c.y + 1.2 - s.y) ** 2 + (c.z - s.z) ** 2 < (c.radius + 0.4) ** 2) {
+          if ((c.x - s.x) ** 2 + (c.y + 1.7 - s.y) ** 2 + (c.z - s.z) ** 2 < (c.radius + 0.4) ** 2) {
             this.damage(c, s.dmg, s.owner);
             this.sparks(s.x, s.y, s.z, 4, 0xffb04a);
             sfx.hitMetal(this.vol(c) * 0.6);
@@ -844,7 +844,7 @@ export class Game {
         // Turmgeschoss: trifft Spieler
         for (const c of this.cars) {
           if (!c.alive) continue;
-          if ((c.x - s.x) ** 2 + (c.y + 1.2 - s.y) ** 2 + (c.z - s.z) ** 2 < (c.radius + 0.5) ** 2) {
+          if ((c.x - s.x) ** 2 + (c.y + 1.7 - s.y) ** 2 + (c.z - s.z) ** 2 < (c.radius + 0.5) ** 2) {
             this.damage(c, s.dmg);
             if (s.laser) {
               this.sparks(s.x, s.y, s.z, 12, 0xff3a22);
@@ -895,7 +895,7 @@ export class Game {
   /** Position eines Ziels (Mitte), oder null, wenn es nicht mehr lebt */
   lockPos(l: LockTarget): { x: number; y: number; z: number } | null {
     if (l.kind === 'tower') return l.t.alive ? { x: l.t.x, y: l.t.baseY + l.t.midY, z: l.t.z } : null;
-    if (l.kind === 'npc') return l.c.alive ? { x: l.c.x, y: l.c.y + 1.2, z: l.c.z } : null;
+    if (l.kind === 'npc') return l.c.alive ? { x: l.c.x, y: l.c.y + 1.7, z: l.c.z } : null;
     const r = this.remotes.list.get(l.id);
     return r && r.s.alive ? { x: r.car.x, y: r.car.y + 1.2, z: r.car.z } : null;
   }
@@ -1001,7 +1001,7 @@ export class Game {
         }
         if (this.tankAt(r.x, r.y, r.z)) hit = true;
         if (r.owner.isPlayer && this.remotes.at(r.x, r.y, r.z, 0.8)) hit = true;
-        for (const n of this.npcs) if (n.car !== r.owner && n.car.alive && r.y > n.car.y - 0.5 && r.y < n.car.y + 3 && (n.car.x - r.x) ** 2 + (n.car.z - r.z) ** 2 < (n.car.radius + 0.6) ** 2) hit = true;
+        for (const n of this.npcs) if (n.car !== r.owner && n.car.alive && r.y > n.car.y - 0.5 && r.y < n.car.y + 4 && (n.car.x - r.x) ** 2 + (n.car.z - r.z) ** 2 < (n.car.radius + 0.6) ** 2) hit = true;
       }
       if (hit) {
         this.scene.remove(r.mesh);

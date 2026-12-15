@@ -530,6 +530,24 @@ export class Hud {
     const pic = (url?: string) => url ? `<img src="${url}" alt="">` : '<div class="thumbwait">Bild wird gebaut…</div>';
     const bar = (label: string, n: number) => `<div class="stat"><span>${label}</span><i><b style="width:${n * 20}%"></b></i></div>`;
     let cards = '';
+    const platesBlock = () => {
+      const pl = save.plates, total = pl.silber + pl.gold;
+      const pct = (x: number) => Math.round(x * 100);
+      return `<h3 class="nade-head">PANZERPLATTEN</h3>
+        <div class="ammo-intro plate-sum">Angeschraubt: <b>${total} / ${MAX_PLATES}</b> Platten · <b>+${plateHp(pl)}</b> Panzerung ·
+          <b>${pct(plateLoad(pl))} %</b> schwerer · Höchsttempo <b>−${pct(1 - plateSpeedMul(pl))} %</b> · Beschleunigung <b>−${pct(1 - plateAccelMul(pl))} %</b>
+          <small>Die Platten gelten für jedes Auto. Abbauen gibt die Hälfte des Preises zurück.</small></div>` + PLATES.map((d) => {
+        const afford = (d.currency === 'gold' ? save.gold : save.silber) >= d.price;
+        const back = Math.floor(d.price / 2);
+        return `<div class="card nade-card plate ${d.id}">
+          ${thumbs.items[`plate_${d.id}`] ? pic(thumbs.items[`plate_${d.id}`]) : `<div class="nade-pic plate-pic ${d.id}"><i></i></div>`}
+          <div class="body"><h4>${d.name} <small>${d.currency === 'gold' ? 'Gold' : 'Silber'}</small></h4><p>${d.desc}</p>
+            <p class="carfacts">+${d.hp} Panzerung · ${Math.round(d.weight * 1000) / 10} % schwerer je Platte</p>
+            <div class="buy"><span class="price"><span class="have">${pl[d.id]}</span> angeschraubt</span>
+            <span class="packs"><button data-dropplate="${d.id}" ${pl[d.id] > 0 ? '' : 'disabled'}>Abbauen${back > 0 ? ` (+${back})` : ''}</button>
+            <button data-buyplate="${d.id}" ${afford && total < MAX_PLATES ? '' : 'disabled'}>+1 · ${coin(d.currency, d.price)}</button></span></div></div></div>`;
+      }).join('');
+    };
     if (tab === 'garage') {
       const v = VEHICLES.find((x) => x.id === save.vehicle)!;
       const t = { ...emptyTune(), ...save.tuning[save.vehicle] };
@@ -571,7 +589,12 @@ export class Hud {
           <h4>Tuning <small>gekaufte Stufen frei wählbar</small></h4>${tunes}
           <h4>Panzerplatten <small>einlagern kostet nichts, anbauen auch nicht</small></h4>${plates}
           <h4>Lack <small>gekaufte Farben</small></h4><div class="swatches">${paints}</div>
-          <h4>Aufkleber <small>gekaufte Aufkleber</small></h4><div class="decals">${decals}</div>
+          <h4>Aufkleber <small>gekaufte Aufkleber</small></h4><div class="decals">${decals}</div>${t.decal && t.decal !== 'streifen' ? `<div class="decalctl"><span>Aufkleber:</span>
+            <button data-dmove="rot:-15" title="links drehen">⟲</button><button data-dmove="rot:15" title="rechts drehen">⟳</button>
+            <button data-dmove="x:-0.15" title="nach hinten">◀</button><button data-dmove="x:0.15" title="nach vorn">▶</button>
+            <button data-dmove="y:0.25" title="höher">▲</button><button data-dmove="y:-0.25" title="tiefer">▼</button>
+            <button data-dmove="s:-0.1" title="kleiner">−</button><button data-dmove="s:0.1" title="größer">+</button>
+            <button data-dmove="reset:0">zurücksetzen</button></div>` : ''}
         </div></div>`;
     } else if (tab === 'autos') {
       cards = VEHICLES.filter((v) => !v.npc).map((v) => {
@@ -589,22 +612,7 @@ export class Hud {
             ${bar('Tempo', v.stars.tempo)}${bar('Panzerung', v.stars.panzerung)}${bar('Masse', v.stars.masse)}${bar('Sprung', v.stars.sprung)}${bar('Nitro', v.stars.nitro)}
             <div class="buy"><span class="price">${price}</span>${action}</div></div></div>`;
       }).join('');
-      const pl = save.plates, total = pl.silber + pl.gold;
-      const pct = (x: number) => Math.round(x * 100);
-      cards += `<h3 class="nade-head">PANZERPLATTEN</h3>
-        <div class="ammo-intro plate-sum">Angeschraubt: <b>${total} / ${MAX_PLATES}</b> Platten · <b>+${plateHp(pl)}</b> Panzerung ·
-          <b>${pct(plateLoad(pl))} %</b> schwerer · Höchsttempo <b>−${pct(1 - plateSpeedMul(pl))} %</b> · Beschleunigung <b>−${pct(1 - plateAccelMul(pl))} %</b>
-          <small>Die Platten gelten für jedes Auto. Abbauen gibt die Hälfte des Preises zurück.</small></div>` + PLATES.map((d) => {
-        const afford = (d.currency === 'gold' ? save.gold : save.silber) >= d.price;
-        const back = Math.floor(d.price / 2);
-        return `<div class="card nade-card plate ${d.id}">
-          ${thumbs.items[`plate_${d.id}`] ? pic(thumbs.items[`plate_${d.id}`]) : `<div class="nade-pic plate-pic ${d.id}"><i></i></div>`}
-          <div class="body"><h4>${d.name} <small>${d.currency === 'gold' ? 'Gold' : 'Silber'}</small></h4><p>${d.desc}</p>
-            <p class="carfacts">+${d.hp} Panzerung · ${Math.round(d.weight * 1000) / 10} % schwerer je Platte</p>
-            <div class="buy"><span class="price"><span class="have">${pl[d.id]}</span> angeschraubt</span>
-            <span class="packs"><button data-dropplate="${d.id}" ${pl[d.id] > 0 ? '' : 'disabled'}>Abbauen${back > 0 ? ` (+${back})` : ''}</button>
-            <button data-buyplate="${d.id}" ${afford && total < MAX_PLATES ? '' : 'disabled'}>+1 · ${coin(d.currency, d.price)}</button></span></div></div></div>`;
-      }).join('');
+      cards += platesBlock();
     } else if (tab === 'tuning') {
       const v = VEHICLES.find((x) => x.id === save.vehicle)!;
       const t = { ...emptyTune(), ...save.tuning[save.vehicle] };
@@ -628,7 +636,14 @@ export class Hud {
           <div class="swatches">${paints}</div>
           <h4>Aufkleber <small>je ${coin('silber', DECAL_PRICE)}</small></h4>
           <div class="decals">${decals}</div>
+          ${t.decal && t.decal !== 'streifen' ? `<div class="decalctl"><span>Aufkleber:</span>
+            <button data-dmove="rot:-15" title="links drehen">⟲</button><button data-dmove="rot:15" title="rechts drehen">⟳</button>
+            <button data-dmove="x:-0.15" title="nach hinten">◀</button><button data-dmove="x:0.15" title="nach vorn">▶</button>
+            <button data-dmove="y:0.25" title="höher">▲</button><button data-dmove="y:-0.25" title="tiefer">▼</button>
+            <button data-dmove="s:-0.1" title="kleiner">−</button><button data-dmove="s:0.1" title="größer">+</button>
+            <button data-dmove="reset:0">zurücksetzen</button></div>` : ''}
           <p class="muted">Einmal gekaufte Farben und Aufkleber (✓) kannst du jederzeit gratis wechseln, auch in „Meine Garage“. Bei 10 Gold-Platten glänzt das Auto immer golden.</p></div></div>`;
+      cards += platesBlock();
     } else if (tab === 'munition') {
       const sorts = AMMO.map((a) => `<button data-ammosel="${a.id}" class="${save.ammoSel === a.id ? 'on' : ''}">${a.short}</button>`).join('');
       cards = `<div class="ammo-intro">Jede Waffe braucht Munition. Es gibt sie in zwei Ausführungen: normale <b>Silber-Munition</b> und weiter unten die viel stärkere <b>Gold-Munition (Elite)</b>.

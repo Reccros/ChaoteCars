@@ -449,3 +449,6 @@ html, body { touch-action: manipulation; overscroll-behavior: none; }
 .shoppage .nade-head.elite-head { color: #f2b43a; text-shadow: 0 0 10px rgba(242, 150, 40, 0.55); }
 .shoppage .ammo-card.elite { border: 2px solid #f0a028; box-shadow: 0 0 0 1px #ffd36a inset, 0 0 16px rgba(240, 150, 30, 0.45); background: linear-gradient(160deg, rgba(90, 60, 10, 0.55), rgba(40, 26, 8, 0.75)); }
 .shoppage .ammo-card.elite h4 { color: #ffcf5a; }
+.decalctl { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 8px 0; }
+.decalctl span { color: #cdbb9c; font-size: 13px; margin-right: 4px; }
+.decalctl button { min-width: 38px; padding: 6px 8px; font-size: 16px; }

@@ -5,6 +5,8 @@ import type { VehicleId } from './vehicles';
 
 export type TunePart = 'motor' | 'reifen' | 'federung';
 export interface Tune { motor: number; reifen: number; federung: number; color: number | null; decal: DecalId | null;
+  /** Aufkleber: Drehung in Grad, Lage längs (-1 hinten … 1 vorn) und in der Höhe (-1 … 1), Größe */
+  decalRot?: number; decalX?: number; decalY?: number; decalS?: number;
   /** höchste gekaufte Stufe je Teil (in der Garage kann man darunter zurückschalten) */
   own?: Partial<Record<TunePart, number>>; }
 /** höchste gekaufte Stufe eines Teils */
