@@ -69,10 +69,10 @@ Andere Serveradresse: `?server=ws://host:port` an die Spieladresse hängen.
 | Datei | Inhalt |
 |---|---|
 | `main.ts` | Renderer, Abenddämmerung (Himmelskuppel-Shader, tiefe Sonne `SUN_DIR`, Schatten 4096, ACES), Kamera (Verfolger/oben), Eingabe, Getriebe + Motorsound-Steuerung (Motor aus nach 4 s Stand), Shop-/Menü-Klicks, Namensfeld, Online-Anzeige, Dev-Hooks `window.blechbrand`, `window.blechbrandCam` |
-| `game.ts` | Spiellogik: Waffen/Schüsse/Raketen (44 m/s), Türme, Feuerkugeln, Tanks, Explosionen (`explode` zeigt Schriftzug nur bei Treffer), Kisten, Respawn, HP-Leisten, Mehrspieler-Anbindung (`netTick`, `onNet`, `hitRemote`) |
+| `game.ts` | Spiellogik: Waffen/Schüsse/Raketen (44 m/s, fliegen auf den Zielpunkt und zünden dort; verfolgen nur einen Turm unter dem Fadenkreuz), `rayTargets` (Zielstrahl trifft Türme/Mitspieler), Türme, Feuerkugeln, Tanks, Explosionen (`explode` zeigt Schriftzug nur bei Treffer), Kisten, Respawn, HP-Leisten, Mehrspieler-Anbindung (`netTick`, `onNet`, `hitRemote`) |
 | `arena.ts` | Karte: analytisches Gelände `heightAt` (Maßstab `S=3`, `HALF=600`, Randberge ab `RIM_START`), zwei Berge `MOUNTAINS` mit Spiralstraße (H 102/90 m, R 124/116 m), feine Geländeflicken an den Bergen, Ruinen/Wracks als Deckung mit `solids`, Windrad, Rauch, Asche, `MAX_SLOPE=0.82`, Turm-/Tank-/Spawn-/Kistenpositionen |
 | `tower.ts` | Massive Betontürme, Arten `schwach` (Mitte, 30 Silber), `stark` (außen, 1 Gold), `feuer` (Gipfel, Feuerkugeln ringsum, 40 Silber + 1 Gold) |
-| `car.ts` / `carmodels.ts` | Fahrphysik, Waffenmodelle; realistische Fahrzeugmodelle (Builder mit Schalen, Scheiben, Rädern) |
+| `car.ts` / `carmodels.ts` | Fahrphysik, Waffenmodelle (Rohr kippt um `GUN_PIVOT`, vertikaler Zielwinkel `aimPitch` −20°…+52°); realistische Fahrzeugmodelle (Builder mit Schalen, Scheiben, Rädern) |
 | `vehicles.ts` | 7 Autos: Rostbüffel (Start), Sandfloh, Zischer, Brummbär (4 Gold), Wüstenwolf (Militär-4x4), Dünenhai (Buggy), Senfdose (gelber SUV) |
 | `weapons.ts` | Waffen: jede als Silber- und viel stärkere Gold-Version (`schrot`/`schrot_gold`, `rakete`/`rakete_gold`, Feld `kind` = Grundtyp, `power` = Schadensfaktor; Funkenbogen und Ölwerfer auf Wunsch entfernt) mit Preisen; Munition immer in zwei Optionen: `standard` = Silber-Munition (×1) und `elite` = Gold-Munition (×3 Schaden, halbe Hitze), Paketgrößen je Waffe, `activeAmmo` |
 | `explosions.ts` | Explosionen in 4 Größen (klein/mittel/gross/riesig) |

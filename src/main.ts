@@ -7,7 +7,7 @@ import { heightAt, rayTerrain } from './arena';
 import { loadSave, resetSave, storeSave } from './save';
 import { AMMO, WEAPONS, ammoDef, ammoOf, ammoPrice, weaponDef, type AmmoId, type WeaponId } from './weapons';
 import { vehicleDef, type VehicleId } from './vehicles';
-import { wrapAngle } from './render';
+import { clamp, wrapAngle } from './render';
 import * as sfx from './sfx';
 import { shopThumbs } from './preview';
 import { QUALITY_RATIO, SIGHT_FAR, defaultSettings, loadSettings, storeSettings, type Settings } from './settings';
@@ -126,7 +126,8 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyM') hud.fritz(sfx.toggleMute() ? 'Ton aus.' : 'Ton wieder an!', 2);
   if (e.code === 'KeyH' && state === 'play') sfx.horn();
-  if (e.code === 'KeyR' && state === 'play') { game.reset(); hud.fritz('Neustart! Alle Türme stehen wieder.', 2.5); }
+  if (e.code === 'KeyR' && state === 'play') game.startRepair();
+  if (e.code === 'KeyN' && state === 'play') { game.reset(); hud.fritz('Neustart! Alle Türme stehen wieder.', 2.5); }
   if (e.code === 'KeyB') toggleShop();
   if (e.code === 'KeyV') { camMode = camMode === 'chase' ? 'top' : 'chase'; hud.fritz(camMode === 'chase' ? 'Kamera: hinter dem Auto' : 'Kamera: von oben', 1.5); }
   if (e.code === 'Escape' && state === 'shop') toggleShop();
@@ -153,7 +154,14 @@ const aimPoint = new THREE.Vector3();
 function readInput(): PlayerInput {
   const k = (...c: string[]) => c.some((x) => keys.has(x));
   ray.setFromCamera(mouse, camera);
-  if (!rayTerrain(ray.ray.origin, ray.ray.direction, aimPoint)) aimPoint.copy(ray.ray.direction).multiplyScalar(90).add(ray.ray.origin);
+  const o = ray.ray.origin, d = ray.ray.direction;
+  // Zielpunkt: Boden (etwas darüber), sonst Turm/Mitspieler davor, sonst ein Punkt weit in der Luft
+  let lift = 1.5;
+  const groundHit = rayTerrain(o, d, aimPoint);
+  const tGround = groundHit ? aimPoint.distanceTo(o) : 600;
+  const tObj = game.rayTargets(o, d, tGround);
+  if (tObj < tGround) { aimPoint.copy(d).multiplyScalar(tObj).add(o); lift = 0; }
+  else if (!groundHit) { aimPoint.copy(d).multiplyScalar(120).add(o); lift = 0; }
   return {
     throttle: (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0),
     steer: (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0),
@@ -161,7 +169,7 @@ function readInput(): PlayerInput {
     turbo: k('Space'),
     fire: lmb,
     aimX: aimPoint.x,
-    aimY: aimPoint.y + 1.5,
+    aimY: aimPoint.y + lift,
     aimZ: aimPoint.z,
   };
 }
@@ -384,11 +392,11 @@ function engineSound(dt: number) {
 
 let camMode: 'chase' | 'top' = 'chase';
 let camYaw = 0;
+let camTilt = 0; // 0..1: wie weit die Kamera fürs vertikale Zielen nach oben schaut
 const camPos = new THREE.Vector3(0, 60, 60);
 const camLook = new THREE.Vector3();
 const tmpV = new THREE.Vector3();
 let last = performance.now();
-let mapT = 0;
 let devCam: number[] | null = null;
 
 function frame(now: number) {
@@ -407,11 +415,16 @@ function frame(now: number) {
     // Standard: hinter dem Fahrzeug, leicht von oben. Die Kamera dreht weich mit der Fahrtrichtung.
     camYaw += wrapAngle(p.heading - camYaw) * (1 - Math.exp(-4 * dt));
     const bx = -Math.sin(camYaw), bz = -Math.cos(camYaw);
-    const back = 10 + p.radius * 2.6, up = 4.8 + p.radius * 1.3;
+    // Vertikal zielen: Maus im oberen Bildteil neigt die Kamera nach oben und senkt sie ab,
+    // damit Ziele auf Bergen und hohen Türmen ins Bild kommen und das Auto unten sichtbar bleibt.
+    const up01 = clamp((mouse.y - 0.2) / 0.75, 0, 1);
+    camTilt += (up01 * up01 - camTilt) * (1 - Math.exp(-5 * dt));
+    const back = 10 + p.radius * 2.6, up = (4.8 + p.radius * 1.3) * (1 - camTilt * 0.6);
     const cx = p.x + bx * back, cz = p.z + bz * back;
     const cy = Math.max(p.y + up, heightAt(cx, cz) + 2.5);
     camPos.lerp(tmpV.set(cx, cy, cz), 1 - Math.exp(-10 * dt));
-    camLook.lerp(tmpV.set(p.x - bx * 7, p.y + 1.8, p.z - bz * 7), 1 - Math.exp(-12 * dt));
+    const lookDist = back + 7;
+    camLook.lerp(tmpV.set(p.x - bx * 7, p.y + 1.8 + Math.tan(camTilt * 0.75) * lookDist, p.z - bz * 7), 1 - Math.exp(-12 * dt));
   } else {
     // Draufsicht, leicht in Zielrichtung verschoben
     const lookX = p.x + (aimPoint.x - p.x) * 0.18;
@@ -437,8 +450,8 @@ function frame(now: number) {
   hud.wallet(save, game.sessionTowers, game.cratesLeft, game.crates.length);
   hud.online(game.net.connected, game.remotes.list.size + 1, game.net.max, game.net.full);
   hud.update(dt);
-  mapT -= dt;
-  if (mapT <= 0) { mapT = 0.1; hud.minimap(game.cars, game.towers, game.crates); }
+  hud.target(p, game.towers, game.remotes.list.values());
+  hud.minimap(p, game.towers, game.crates, game.remotes.list.values(), dt);
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);
