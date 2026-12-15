@@ -543,6 +543,7 @@ export class Game {
     };
     for (const t of this.towers) if (t.alive) cyl(t.x, t.z, t.radius, t.baseY, t.baseY + t.def.height);
     for (const r of this.remotes.list.values()) if (r.s.alive) cyl(r.car.x, r.car.z, r.car.radius, r.car.y - 0.5, r.car.y + 3);
+    for (const n of this.npcs) if (n.car.alive) cyl(n.car.x, n.car.z, n.car.radius, n.car.y - 0.5, n.car.y + 3.5);
     return best;
   }
 

@@ -340,3 +340,4 @@ body.pad, body.pad * { cursor: none !important; }
 .menupage.help .keys td, .opt-cols.help .keys td { color: #f1e4c8; }
 .menupage { max-height: 92vh; overflow-y: auto; }
 #overlay.page ~ #ranks { display: none !important; }
+body.playing #game { cursor: none; }

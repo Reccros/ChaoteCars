@@ -312,6 +312,8 @@ const tmpV2 = new THREE.Vector2();
 
 const ray = new THREE.Raycaster();
 const aimPoint = new THREE.Vector3();
+/** Zielpunkt auf dem Bildschirm (für das gezeichnete Fadenkreuz) */
+const aimScreen = new THREE.Vector3();
 
 function readInput(): PlayerInput {
   const k = (...c: string[]) => c.some((x) => keys.has(x));
@@ -324,6 +326,26 @@ function readInput(): PlayerInput {
   const tObj = game.rayTargets(o, d, tGround);
   if (tObj < tGround) { aimPoint.copy(d).multiplyScalar(tObj).add(o); lift = 0; }
   else if (!groundHit) { aimPoint.copy(d).multiplyScalar(120).add(o); lift = 0; }
+  // Nie auf das eigene Auto zielen: trifft der Zielstrahl das eigene Auto oder liegt der Zielpunkt
+  // direkt daneben, wird er in derselben Richtung vor das Auto geschoben (gilt für jedes Auto)
+  {
+    const pl = game.player, R = pl.radius + 1.4;
+    const ox = o.x - pl.x, oy = o.y - (pl.y + 1), oz = o.z - pl.z;
+    const b = ox * d.x + oy * d.y + oz * d.z, c = ox * ox + oy * oy + oz * oz - R * R, disc = b * b - c;
+    const tSelf = disc > 0 ? -b - Math.sqrt(disc) : Infinity;
+    const selfHit = tSelf > 0 && tSelf < aimPoint.distanceTo(o);
+    const hx = aimPoint.x - pl.x, hz = aimPoint.z - pl.z, hd = Math.hypot(hx, hz);
+    if (selfHit || hd < R + 3) {
+      let ux = hx, uz = hz;
+      if (hd < 0.5) { ux = d.x; uz = d.z; }
+      const l = Math.hypot(ux, uz) || 1;
+      const far = R + 9;
+      aimPoint.set(pl.x + (ux / l) * far, 0, pl.z + (uz / l) * far);
+      aimPoint.y = Math.max(heightAt(aimPoint.x, aimPoint.z), pl.y);
+      lift = 1.5;
+    }
+  }
+  aimScreen.set(aimPoint.x, aimPoint.y + lift, aimPoint.z).project(camera);
   const gp = pad.connected && !hud.chat.isOpen;
   const K = settings.keys;
   const keyThrottle = (k(K.vor, 'ArrowUp') ? 1 : 0) - (k(K.zurueck, 'ArrowDown') ? 1 : 0);
@@ -671,9 +693,11 @@ function frame(now: number) {
   const sh = settings.shake ? game.booms.shake : 0;
   if (settings.rumble && pad.active && state === 'play' && game.booms.shake > 0.15) pad.rumble(game.booms.shake * 0.8);
   // Controller-Fadenkreuz an den Zielpunkt setzen
-  const showAim = pad.active && state === 'play' && p.alive;
+  // eigenes Fadenkreuz (Maus und Controller) genau am Zielpunkt: landet so nie auf dem eigenen Auto
+  const showAim = state === 'play' && p.alive && aimScreen.z < 1;
+  document.body.classList.toggle('playing', state === 'play');
   padAim.style.display = showAim ? 'block' : 'none';
-  if (showAim) padAim.style.transform = `translate(${((mouse.x + 1) / 2) * innerWidth}px, ${((1 - mouse.y) / 2) * innerHeight}px)`;
+  if (showAim) padAim.style.transform = `translate(${((aimScreen.x + 1) / 2) * innerWidth}px, ${((1 - aimScreen.y) / 2) * innerHeight}px)`;
   if (sh > 0) {
     // Kamerawackeln durch die Druckwelle
     camera.position.x += (Math.random() - 0.5) * sh * 0.9;
