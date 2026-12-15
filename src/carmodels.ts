@@ -549,3 +549,219 @@ export function buildZischer(root: THREE.Group, color: number): ModelResult {
   }
   return { wheels: b.wheels, turretZ: -0.55, turretY: 1.42 };
 }
+
+// ---------- Wüstenwolf: breiter, flacher Militär-Geländewagen mit Tarnlack ----------
+let camoTex: THREE.CanvasTexture | null = null;
+function camo(): THREE.CanvasTexture {
+  if (camoTex) return camoTex;
+  const c = document.createElement('canvas');
+  c.width = c.height = 512;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#c2a676';
+  g.fillRect(0, 0, 512, 512);
+  // unregelmäßige Tarnflecken in Braun und Oliv
+  for (const [col, n] of [['#8a6a44', 16], ['#6b6a45', 12], ['#3f3528', 7]] as const) {
+    g.fillStyle = col;
+    for (let i = 0; i < n; i++) {
+      const cx = Math.random() * 512, cy = Math.random() * 512, r = 30 + Math.random() * 50;
+      g.beginPath();
+      for (let k = 0; k <= 14; k++) {
+        const a = (k / 14) * Math.PI * 2, rr = r * (0.6 + Math.random() * 0.6);
+        const x = cx + Math.cos(a) * rr * 1.5, y = cy + Math.sin(a) * rr;
+        if (k === 0) g.moveTo(x, y); else g.lineTo(x, y);
+      }
+      g.fill();
+    }
+  }
+  // Staub und Kratzer darüber
+  for (let i = 0; i < 4000; i++) {
+    g.fillStyle = `rgba(200,180,140,${Math.random() * 0.15})`;
+    g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
+  }
+  camoTex = new THREE.CanvasTexture(c);
+  camoTex.colorSpace = THREE.SRGBColorSpace;
+  camoTex.wrapS = camoTex.wrapT = THREE.RepeatWrapping;
+  camoTex.repeat.set(0.25, 0.25);
+  return camoTex;
+}
+
+export function buildWuestenwolf(root: THREE.Group): ModelResult {
+  const b = new Builder(root);
+  const paint = mat('camo', () => new THREE.MeshStandardMaterial({ color: 0xffffff, map: camo(), roughness: 0.85, metalness: 0.15 }));
+  const W = 2.55, wr = 0.62, wy = 0.62, fz = 1.75, rz = -1.65;
+  // breite, flache Wanne mit schräger Haube und kantigem Heck
+  b.shell({
+    z0: -2.45, z1: 2.4, bottom: 0.7, width: W, m: paint, bevel: 0.05,
+    arches: [[fz, wy, wr + 0.14], [rz, wy, wr + 0.14]],
+    top: [[2.55, 0.9], [2.55, 1.32], [2.3, 1.42], [0.75, 1.62], [0.55, 1.62], [-2.45, 1.55]],
+  });
+  b.liner(fz, wy, wr + 0.14, W - 0.1); b.liner(rz, wy, wr + 0.14, W - 0.1);
+  // Kabine: flaches Dach, steile Frontscheibe in zwei Teilen
+  b.shell({ z0: -1.25, z1: 0.75, bottom: 1.55, width: W - 0.2, m: paint, bevel: 0.05, top: [[0.62, 2.42], [-1.25, 2.42]] });
+  for (const s of [-1, 1]) b.pane(0.74, 1.66, 0.63, 2.34, (W - 0.6) / 2, 0.06).position.x = s * (W - 0.6) / 4 + s * 0.04;
+  b.box(0.08, 0.75, 0.06, paint, 0, 2.0, 0.73);
+  b.sideGlass([[-1.05, 1.82], [0.52, 1.82], [0.55, 2.3], [-1.05, 2.3]], W - 0.16);
+  // Türen mit Fugen und Griffen, Türsäulen
+  for (const s of [-1, 1]) {
+    const x = s * ((W - 0.2) / 2 + 0.005);
+    for (const z of [0.58, -0.25, -1.1]) b.box(0.01, 0.8, 0.03, M.liner(), x, 1.95, z);
+    b.box(0.03, 0.05, 0.16, M.dark(), x + s * 0.01, 1.75, 0.1);
+    b.box(0.03, 0.05, 0.16, M.dark(), x + s * 0.01, 1.75, -0.75);
+    b.mirror(s * (W / 2 + 0.05), 2.0, 0.55, M.dark());
+    // Trittstufe und Abschlepphaken
+    b.box(0.25, 0.06, 1.3, M.dark(), s * (W / 2 + 0.02), 0.72, -0.3);
+  }
+  // Dachluke mit Ring
+  b.add(new THREE.TorusGeometry(0.55, 0.06, 8, 24), M.dark(), 0, 2.47, -0.35).rotation.x = Math.PI / 2;
+  // Front: Schlitzgrill, versenkte Scheinwerfer, Rammbalken, Seilwinde
+  b.box(1.4, 0.38, 0.05, M.plastic(), 0, 1.12, 2.58);
+  for (let i = 0; i < 7; i++) b.box(0.06, 0.34, 0.06, paint, -0.6 + i * 0.2, 1.12, 2.6);
+  for (const s of [-1, 1]) {
+    b.box(0.3, 0.2, 0.06, M.dark(), s * 0.95, 1.12, 2.57);
+    b.cyl(0.08, 0.07, M.head(), s * 0.88, 1.12, 2.6, 'z', 14);
+    b.cyl(0.08, 0.07, M.head(), s * 1.04, 1.12, 2.6, 'z', 14);
+    b.box(0.12, 0.08, 0.05, M.amber(), s * 0.95, 0.96, 2.6);
+    b.cyl(0.06, 0.25, M.dark(), s * 0.75, 0.78, 2.66, 'z', 8);
+  }
+  b.box(2.3, 0.22, 0.2, M.dark(), 0, 0.78, 2.6);
+  b.cyl(0.14, 0.7, M.steel(), 0, 0.9, 2.72, 'x', 12);
+  // Heck: Leuchten, Ersatzrad hochkant, Kanister
+  for (const s of [-1, 1]) b.box(0.22, 0.18, 0.05, M.tail(), s * 1.0, 1.25, -2.48);
+  b.spare(0.55, 1.1, -2.65, 0.48, 0.3, 'z');
+  b.jerrycan(-0.6, 1.1, -2.62, 0x5a6a3a);
+  b.box(2.3, 0.18, 0.18, M.dark(), 0, 0.78, -2.5);
+  // Antennen hinten
+  for (const s of [-1, 1]) b.tube([s * 1.05, 1.6, -2.2], [s * 1.12, 3.6, -2.3], 0.012, M.dark());
+  // Räder: breite Geländereifen, Beadlock-Felgen
+  for (const s of [-1, 1]) {
+    b.wheel(s * 1.12, wy, fz, wr, 0.48, { front: true, offroad: true, spokes: 8, rim: M.dark() });
+    b.wheel(s * 1.12, wy, rz, wr, 0.48, { front: false, offroad: true, spokes: 8, rim: M.dark() });
+    b.box(0.45, 0.35, 0.03, M.plastic(), s * 1.12, 0.45, rz - wr - 0.15);
+  }
+  return { wheels: b.wheels, turretZ: -0.35, turretY: 2.48 };
+}
+
+// ---------- Dünenhai: langer Wüstenbuggy mit Rohrrahmen und GFK-Hülle ----------
+export function buildDuenenhai(root: THREE.Group, color: number): ModelResult {
+  const b = new Builder(root);
+  const paint = M.paint(color);
+  const white = M.cream();
+  const tube = M.dark();
+  const fz = 1.95, rz = -1.75, wr = 0.7;
+  // flache Bodenwanne und flacher Bug
+  b.shell({ z0: -2.0, z1: 1.6, bottom: 0.75, width: 1.5, m: M.steel(), bevel: 0.04, top: [[1.9, 0.95], [1.6, 1.05], [-2.0, 1.05]] });
+  b.shell({ z0: 1.0, z1: 2.7, bottom: 0.95, width: 1.65, m: paint, bevel: 0.06, top: [[2.85, 1.05], [2.6, 1.22], [1.0, 1.42]] });
+  // Seitenhülle mit Zierstreifen
+  for (const s of [-1, 1]) {
+    b.shell({ x: s * 0.8, z0: -1.4, z1: 1.0, bottom: 0.85, width: 0.12, m: paint, bevel: 0.02, top: [[1.0, 1.35], [-1.4, 1.5]] });
+    b.box(0.13, 0.08, 2.3, white, s * 0.8, 1.2, -0.2);
+  }
+  // Heckmotor unter Gitterabdeckung, große Hutze auf dem Dach
+  b.rbox(1.1, 0.55, 1.0, 0.06, M.steel(), 0, 1.25, -1.55);
+  for (let i = 0; i < 6; i++) b.box(1.0, 0.03, 0.05, tube, 0, 1.55, -1.95 + i * 0.16);
+  b.shell({ z0: -0.9, z1: 0.6, bottom: 2.25, width: 0.7, m: paint, bevel: 0.04, top: [[0.6, 2.35], [0.45, 2.5], [-0.9, 2.45]] });
+  b.box(0.5, 0.16, 0.04, M.plastic(), 0, 2.38, 0.6);
+  // Käfig
+  const P = (x: number, y: number, z: number): [number, number, number] => [x, y, z];
+  for (const s of [-1, 1]) {
+    b.tube(P(s * 0.75, 1.05, -0.9), P(s * 0.62, 2.28, -0.75), 0.055, tube);
+    b.tube(P(s * 0.62, 2.28, -0.75), P(s * 0.58, 2.26, 0.55), 0.055, tube);
+    b.tube(P(s * 0.58, 2.26, 0.55), P(s * 0.78, 1.38, 1.2), 0.055, tube);
+    b.tube(P(s * 0.62, 2.28, -0.75), P(s * 0.6, 1.4, -2.0), 0.05, tube);
+    b.tube(P(s * 0.6, 1.4, -2.0), P(s * 0.6, 0.95, -2.2), 0.05, tube);
+    b.tube(P(s * 0.78, 1.38, 1.2), P(s * 0.7, 1.1, 2.6), 0.045, tube);
+  }
+  b.tube(P(-0.62, 2.28, -0.75), P(0.62, 2.28, -0.75), 0.055, tube);
+  b.tube(P(-0.58, 2.26, 0.55), P(0.58, 2.26, 0.55), 0.055, tube);
+  b.tube(P(-0.6, 1.4, -2.0), P(0.6, 1.4, -2.0), 0.05, tube);
+  // Netzfenster an den Seiten
+  for (const s of [-1, 1]) {
+    for (let i = 0; i < 5; i++) b.tube(P(s * 0.66, 1.5 + i * 0.14, -0.7), P(s * 0.66, 1.5 + i * 0.14, 0.45), 0.012, M.plastic());
+  }
+  // zwei Schalensitze hintereinander versetzt, Lenkrad
+  for (const [x, z] of [[-0.3, 0.05], [0.3, 0.05]] as const) {
+    b.rbox(0.45, 0.12, 0.45, 0.04, M.seat(), x, 1.12, z);
+    const back = b.rbox(0.45, 0.8, 0.1, 0.04, M.seat(), x, 1.55, z - 0.28);
+    back.rotation.x = -0.2;
+  }
+  const sw = b.add(new THREE.TorusGeometry(0.16, 0.025, 6, 18), M.plastic(), -0.3, 1.55, 0.5);
+  sw.rotation.x = -1.0;
+  // LED-Leiste, Scheinwerferpaar, Rücklichter
+  b.box(1.1, 0.12, 0.12, M.dark(), 0, 2.36, 0.62);
+  for (let i = 0; i < 6; i++) b.box(0.15, 0.08, 0.02, M.head(), -0.45 + i * 0.18, 2.36, 0.69);
+  for (const s of [-1, 1]) {
+    b.roundLight(s * 0.5, 1.2, 2.78, 0.11, 1);
+    b.box(0.18, 0.1, 0.04, M.tail(), s * 0.5, 1.2, -2.25);
+  }
+  // Ersatzrad flach hinten, Auspuffrohre nach oben
+  b.spare(0, 1.72, -1.55, 0.55, 0.3, 'y');
+  for (const s of [-1, 1]) b.tube([s * 0.35, 1.2, -2.0], [s * 0.4, 1.55, -2.35], 0.06, M.steel());
+  // Langhubfahrwerk mit Federbeinen
+  for (const s of [-1, 1]) {
+    b.suspension(s * 1.2, 0.7, fz, 0.6, 1.35);
+    b.suspension(s * 1.25, 0.7, rz, 0.55, 1.55);
+  }
+  for (const s of [-1, 1]) {
+    b.wheel(s * 1.2, 0.7, fz, wr, 0.5, { front: true, offroad: true, spokes: 6, rim: M.chrome() });
+    b.wheel(s * 1.25, 0.7, rz, wr, 0.55, { front: false, offroad: true, spokes: 6, rim: M.chrome() });
+  }
+  return { wheels: b.wheels, turretZ: -1.55, turretY: 1.95 };
+}
+
+// ---------- Senfdose: großer, gelber Kombi-SUV mit langem Dach ----------
+export function buildSenfdose(root: THREE.Group, color: number): ModelResult {
+  const b = new Builder(root);
+  const paint = M.paint(color);
+  const W = 2.3, wr = 0.56, wy = 0.56, fz = 1.75, rz = -1.6;
+  // Unterbau mit kurzer, abfallender Haube und senkrechtem Heck
+  b.shell({
+    z0: -2.55, z1: 2.5, bottom: 0.48, width: W, m: paint, bevel: 0.1,
+    arches: [[fz, wy, wr + 0.1], [rz, wy, wr + 0.1]],
+    top: [[2.64, 0.7], [2.64, 1.3], [2.5, 1.4], [1.0, 1.48], [-2.6, 1.45]],
+  });
+  b.liner(fz, wy, wr + 0.1, W - 0.12); b.liner(rz, wy, wr + 0.1, W - 0.12);
+  // langer Aufbau: schräge Frontscheibe, flaches Dach bis ganz nach hinten
+  b.shell({ z0: -2.55, z1: 1.0, bottom: 1.4, width: W - 0.12, m: paint, bevel: 0.08, top: [[1.0, 1.48], [0.3, 2.3], [-2.5, 2.32], [-2.58, 2.22]] });
+  b.pane(0.97, 1.54, 0.32, 2.25, W - 0.45);
+  b.pane(-2.58, 1.6, -2.58, 2.15, W - 0.7);
+  // drei Seitenfenster mit Säulen dazwischen
+  b.sideGlass([[0.08, 1.62], [0.78, 1.62], [0.26, 2.2], [0.08, 2.2]], W - 0.06);
+  b.sideGlass([[-1.05, 1.62], [-0.02, 1.62], [-0.02, 2.2], [-1.05, 2.2]], W - 0.06);
+  b.sideGlass([[-2.25, 1.62], [-1.15, 1.62], [-1.15, 2.2], [-2.25, 2.2]], W - 0.06);
+  // Dachreling
+  for (const s of [-1, 1]) {
+    b.box(0.05, 0.05, 2.8, M.dark(), s * 0.88, 2.45, -0.95);
+    for (const z of [0.25, -0.95, -2.2]) b.box(0.06, 0.12, 0.08, M.dark(), s * 0.88, 2.38, z);
+  }
+  // Seitenleiste, Türfugen, Griffe, Spiegel, Schweller
+  for (const s of [-1, 1]) {
+    const x = s * (W / 2 + 0.01);
+    b.box(0.03, 0.12, 4.3, M.plastic(), x, 0.78, 0.0);
+    for (const z of [0.95, 0.0, -1.1]) b.box(0.01, 0.9, 0.025, M.liner(), x, 1.12, z);
+    b.box(0.03, 0.05, 0.18, M.chrome(), x + s * 0.01, 1.22, 0.65);
+    b.box(0.03, 0.05, 0.18, M.chrome(), x + s * 0.01, 1.22, -0.35);
+    b.mirror(s * (W / 2 - 0.02), 1.65, 0.85, paint);
+  }
+  // Front: breiter Chromgrill, rechteckige Scheinwerfer, Stoßstange
+  b.box(1.25, 0.56, 0.05, M.plastic(), 0, 1.0, 2.7);
+  for (let i = 0; i < 5; i++) b.box(1.2, 0.04, 0.04, M.chrome(), 0, 0.8 + i * 0.1, 2.73);
+  b.box(1.32, 0.62, 0.03, M.chrome(), 0, 1.0, 2.685);
+  for (const s of [-1, 1]) {
+    b.box(0.34, 0.3, 0.05, M.head(), s * 0.88, 1.08, 2.68);
+    b.box(0.36, 0.32, 0.03, M.chrome(), s * 0.88, 1.08, 2.665);
+    b.box(0.1, 0.3, 0.05, M.amber(), s * 1.08, 1.08, 2.66);
+  }
+  b.rbox(2.3, 0.26, 0.26, 0.08, M.plastic(), 0, 0.6, 2.62);
+  // Heck: hohe, schmale Rückleuchten, Griffleiste, Nummernschild, Stoßstange, Auspuff
+  for (const s of [-1, 1]) { b.box(0.14, 1.1, 0.05, M.tail(), s * 1.0, 1.55, -2.66); b.box(0.14, 0.12, 0.05, M.amber(), s * 1.0, 0.95, -2.66); }
+  b.box(0.7, 0.06, 0.04, M.chrome(), 0, 1.25, -2.64);
+  b.box(0.52, 0.14, 0.02, M.cream(), 0, 1.0, -2.65);
+  b.rbox(2.3, 0.24, 0.26, 0.08, M.plastic(), 0, 0.6, -2.6);
+  b.cyl(0.05, 0.3, M.steel(), -0.7, 0.45, -2.62, 'z', 10);
+  // Räder mit Speichenfelgen
+  for (const s of [-1, 1]) {
+    b.wheel(s * 0.95, wy, fz, wr, 0.36, { front: true, spokes: 6, rim: M.chrome() });
+    b.wheel(s * 0.95, wy, rz, wr, 0.36, { front: false, spokes: 6, rim: M.chrome() });
+  }
+  return { wheels: b.wheels, turretZ: -0.9, turretY: 2.45 };
+}

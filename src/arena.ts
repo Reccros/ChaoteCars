@@ -36,6 +36,54 @@ function craterAt(x: number, z: number): number {
   return h;
 }
 
+/**
+ * Zwei steile Tafelberge in der Spielfläche. Nur eine in den Hang geschnittene Straße
+ * windet sich nach oben, alles andere ist zu steil zum Hochfahren.
+ */
+interface Mountain { x: number; z: number; R: number; top: number; H: number; turns: number; start: number; }
+export const MOUNTAINS: Mountain[] = [
+  { x: -204, z: 204, R: 62, top: 13, H: 34, turns: 1.05, start: 0.6 },
+  { x: 284, z: 50, R: 58, top: 12, H: 30, turns: 0.95, start: 2.8 },
+];
+const ROAD_HALF = 4.2;
+
+/** Höhe eines Bergs samt Straße, oder null außerhalb */
+function mountainHeight(m: Mountain, wx: number, wz: number): number | null {
+  const dx = wx - m.x, dz = wz - m.z;
+  const d = Math.hypot(dx, dz);
+  if (d > m.R + 12) return null;
+  // Bergkörper: steile Flanken, flache Kuppe
+  let h = m.H * (1 - smooth(m.top, m.R, d));
+  // Straße: Spirale vom Fuß (t = 0) bis zur Kuppe (t = 1)
+  const phi = Math.atan2(dz, dx);
+  const span = m.turns * Math.PI * 2;
+  let best = Infinity, roadY = 0;
+  for (let k = -1; k <= 2; k++) {
+    const t = (phi - m.start + Math.PI * 2 * k) / span;
+    if (t < -0.08 || t > 1) continue;
+    const tc = Math.max(0, t);
+    const r = m.R - 2 - (m.R - 2 - m.top) * tc;
+    const off = Math.abs(d - r);
+    if (off < best) { best = off; roadY = m.H * tc; }
+  }
+  lastRoad = 1 - smooth(ROAD_HALF - 1, ROAD_HALF + 0.5, best);
+  if (best < ROAD_HALF + 3) {
+    const k = 1 - smooth(ROAD_HALF, ROAD_HALF + 3, best);
+    h = h * (1 - k) + roadY * k;
+  }
+  return h;
+}
+let lastRoad = 0;
+
+/** 1 auf einer Bergstraße, 0 daneben (für die Färbung) */
+export function roadAt(wx: number, wz: number): number {
+  for (const m of MOUNTAINS) {
+    lastRoad = 0;
+    if (mountainHeight(m, wx, wz) !== null) return lastRoad;
+  }
+  return 0;
+}
+
 /** Geländehöhe an einer Stelle (Meter). */
 export function heightAt(wx: number, wz: number): number {
   const x = wx / S, z = wz / S;
@@ -45,8 +93,13 @@ export function heightAt(wx: number, wz: number): number {
     2.0 * Math.sin((x + z) * 0.024 + 1.3) +
     0.7 * Math.sin(x * 0.043 - z * 0.031);
   h += craterAt(x, z);
+  for (const m of MOUNTAINS) {
+    const mh = mountainHeight(m, wx, wz);
+    if (mh !== null) { h += mh; break; }
+  }
   // Randberge: unregelmäßiger Fuß, steile Flanken, zerklüftete Grate
-  return h * (1 - mountainAt(wx, wz)) + mountainAt(wx, wz) * ridgeAt(wx, wz);
+  const rim = mountainAt(wx, wz);
+  return rim > 0 ? h * (1 - rim) + rim * ridgeAt(wx, wz) : h;
 }
 
 /** 0 in der Spielfläche, 1 auf den Randbergen */
@@ -139,7 +192,7 @@ export class Arena {
     const a = (i / 30) * Math.PI * 2 + Math.PI / 2;
     const r = (i % 2 === 0 ? 118 : 74) * S;
     return [Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r)] as [number, number];
-  });
+  }).concat(MOUNTAINS.map((m) => [m.x, m.z] as [number, number]));
   constructor(scene: THREE.Scene) {
     this.buildTerrain();
     this.buildWindTurbine(68 * S, -44 * S);
@@ -151,45 +204,81 @@ export class Arena {
 
   private buildTerrain() {
     const size = HALF * 2 + 260, seg = 600;
-    const geo = new THREE.PlaneGeometry(size, size, seg, seg);
-    geo.rotateX(-Math.PI / 2);
-    const pos = geo.attributes.position as THREE.BufferAttribute;
-    const colors = new Float32Array(pos.count * 3);
     const valley = new THREE.Color(0x76654f), crest = new THREE.Color(0xb6a385);
     const scorch = new THREE.Color(0x2b2622), ash = new THREE.Color(0x8a857e), tmp = new THREE.Color();
-    const rock = new THREE.Color(0x6a5c4f), rockDark = new THREE.Color(0x4a4038), rockTmp = new THREE.Color();
+    const rock = new THREE.Color(0x6a5c4f), rockDark = new THREE.Color(0x4a4038), rockTmp = new THREE.Color(), roadCol = new THREE.Color(0x5e4a3a);
     const rnd = seeded(4);
     const burns: [number, number, number][] = [];
     for (let i = 0; i < 260; i++) burns.push([(rnd() - 0.5) * 2 * RIM_START, (rnd() - 0.5) * 2 * RIM_START, 4 + rnd() * 9]);
-    for (let i = 0; i < pos.count; i++) {
-      const x = pos.getX(i), z = pos.getZ(i);
-      const h = heightAt(x, z);
-      pos.setY(i, h);
-      const [gx, gz] = gradAt(x, z);
-      const t = clamp((h + 6) / 14, 0, 1) * 0.7 + clamp(0.5 - (gx * 1.5 + gz * 1.0), 0, 1) * 0.3;
-      tmp.copy(valley).lerp(crest, t);
-      for (const [cx, cz, r] of CRATERS) {
-        const q = Math.hypot(x / S - cx, z / S - cz) / r;
-        if (q < 1.3) tmp.lerp(scorch, 0.8 * (1 - smooth(0.3, 1.3, q)));
+
+    /** Höhe setzen und Farbe berechnen, für das große Gelände und die feinen Berg-Flicken */
+    const shade = (geo: THREE.BufferGeometry) => {
+      const pos = geo.attributes.position as THREE.BufferAttribute;
+      const uv = geo.attributes.uv as THREE.BufferAttribute;
+      const colors = new Float32Array(pos.count * 3);
+      for (let i = 0; i < pos.count; i++) {
+        const x = pos.getX(i), z = pos.getZ(i);
+        const h = heightAt(x, z);
+        pos.setY(i, h);
+        uv.setXY(i, 0.5 + x / size, 0.5 - z / size); // gleiche Sandstruktur überall
+        const [gx, gz] = gradAt(x, z);
+        const t = clamp((h + 6) / 14, 0, 1) * 0.7 + clamp(0.5 - (gx * 1.5 + gz * 1.0), 0, 1) * 0.3;
+        tmp.copy(valley).lerp(crest, t);
+        for (const [cx, cz, r] of CRATERS) {
+          const q = Math.hypot(x / S - cx, z / S - cz) / r;
+          if (q < 1.3) tmp.lerp(scorch, 0.8 * (1 - smooth(0.3, 1.3, q)));
+        }
+        for (const [bx, bz, br] of burns) {
+          const q = Math.hypot(x - bx, z - bz) / br;
+          if (q < 1) tmp.lerp(q < 0.6 ? scorch : ash, 0.5 * (1 - q));
+        }
+        // Bergflanken als Fels, die Straße als festgefahrene Piste
+        const steep = Math.hypot(gx, gz);
+        if (steep > 0.3) tmp.lerp(rockTmp.copy(rock).lerp(rockDark, 0.5 + 0.5 * Math.sin(h * 0.5)), smooth(0.3, 0.7, steep));
+        const road = roadAt(x, z);
+        if (road > 0) tmp.lerp(roadCol, road * 0.85);
+        // Fels an den Randbergen, in Bändern geschichtet
+        const m = mountainAt(x, z);
+        if (m > 0.02) tmp.lerp(rockTmp.copy(rock).lerp(rockDark, 0.5 + 0.5 * Math.sin(h * 0.3)), smooth(0.05, 0.45, m));
+        colors.set([tmp.r, tmp.g, tmp.b], i * 3);
       }
-      for (const [bx, bz, br] of burns) {
-        const q = Math.hypot(x - bx, z - bz) / br;
-        if (q < 1) tmp.lerp(q < 0.6 ? scorch : ash, 0.5 * (1 - q));
-      }
-      // Fels an den Randbergen, in Bändern geschichtet
-      const m = mountainAt(x, z);
-      if (m > 0.02) tmp.lerp(rockTmp.copy(rock).lerp(rockDark, 0.5 + 0.5 * Math.sin(h * 0.3)), smooth(0.05, 0.45, m));
-      colors.set([tmp.r, tmp.g, tmp.b], i * 3);
-    }
-    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    geo.computeVertexNormals();
+      geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+      geo.computeVertexNormals();
+    };
+
     const tex = chalkTexture('#ffffff');
     tex.repeat.set(240, 240);
     const mat = toon(0xffffff, tex);
     mat.vertexColors = true;
+
+    const geo = new THREE.PlaneGeometry(size, size, seg, seg);
+    geo.rotateX(-Math.PI / 2);
+    shade(geo);
+    // Unter den Bergen ein Loch lassen: dort liegen feinere Flicken, damit die Straße saubere Kanten hat
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const inside = (i: number) => MOUNTAINS.some((m) => Math.abs(pos.getX(i) - m.x) < m.R + 10 && Math.abs(pos.getZ(i) - m.z) < m.R + 10);
+    const idx = geo.index!.array;
+    const keep: number[] = [];
+    for (let i = 0; i < idx.length; i += 3) {
+      if (inside(idx[i]) && inside(idx[i + 1]) && inside(idx[i + 2])) continue;
+      keep.push(idx[i], idx[i + 1], idx[i + 2]);
+    }
+    geo.setIndex(keep);
     const terrain = new THREE.Mesh(geo, mat);
     terrain.receiveShadow = true;
     this.group.add(terrain);
+
+    for (const m of MOUNTAINS) {
+      const ps = (m.R + 14) * 2;
+      const pg = new THREE.PlaneGeometry(ps, ps, Math.round(ps / 0.6), Math.round(ps / 0.6));
+      pg.rotateX(-Math.PI / 2);
+      pg.translate(m.x, 0, m.z);
+      shade(pg);
+      const patch = new THREE.Mesh(pg, mat);
+      patch.receiveShadow = true;
+      patch.castShadow = true;
+      this.group.add(patch);
+    }
   }
 
   private buildWindTurbine(x: number, z: number) {
@@ -288,6 +377,7 @@ export class Arena {
       if (Math.abs(x) > lim || Math.abs(z) > lim) return false;
       for (const [tx, tz] of this.towerSpots) if (Math.hypot(x - tx, z - tz) < 14 + pad) return false;
       for (const [tx, tz] of this.tankSpots) if (Math.hypot(x - tx, z - tz) < 26 + pad) return false;
+      for (const m of MOUNTAINS) if (Math.hypot(x - m.x, z - m.z) < m.R + 16 + pad) return false;
       for (const [sx, sz] of this.spawnPoints) if (Math.hypot(x - sx, z - sz) < 14 + pad) return false;
       for (const [cx, cz] of this.cratePoints) if (Math.hypot(x - cx, z - cz) < 6 + pad) return false;
       if (Math.hypot(x - 68 * S, z + 44 * S) < 30 + pad) return false; // Windrad

@@ -1,6 +1,6 @@
 // Die vier Chassis aus dem Konzept (eigene Entwürfe). Der Rostbüffel ist gratis, die anderen gibt es im Shop.
 
-export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer';
+export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer' | 'wuestenwolf' | 'duenenhai' | 'senfdose';
 
 export interface VehicleDef {
   id: VehicleId;
@@ -42,6 +42,21 @@ export const VEHICLES: VehicleDef[] = [
     id: 'zischer', name: 'Zischer', klasse: 'Sportcoupé', desc: 'Schnell und wendig. Der Turbo lädt doppelt so schnell.',
     stars: { tempo: 4, panzerung: 3, masse: 2 },
     maxHp: 85, maxSpeed: 43, accel: 27, grip: 7.6, steer: 3.1, mass: 1.1, radius: 1.7, turboCharge: 2, ramBonus: 1, color: 0xb8222e, price: 450, currency: 'silber',
+  },
+  {
+    id: 'wuestenwolf', name: 'Wüstenwolf', klasse: 'Militär-Geländewagen', desc: 'Breit, flach und gepanzert. Liegt satt auf der Piste und steckt viel weg.',
+    stars: { tempo: 4, panzerung: 4, masse: 4 },
+    maxHp: 135, maxSpeed: 40, accel: 26, grip: 8.2, steer: 2.6, mass: 1.8, radius: 2.0, turboCharge: 1.1, ramBonus: 1.35, color: 0xb59a6a, price: 900, currency: 'silber',
+  },
+  {
+    id: 'duenenhai', name: 'Dünenhai', klasse: 'Langstrecken-Buggy', desc: 'Langer Radstand, riesiger Federweg. Fliegt über Dünen und landet weich.',
+    stars: { tempo: 5, panzerung: 3, masse: 2 },
+    maxHp: 90, maxSpeed: 49, accel: 28, grip: 6.8, steer: 2.75, mass: 1.1, radius: 1.9, turboCharge: 1.3, ramBonus: 0.9, color: 0x2f6f8f, price: 650, currency: 'silber',
+  },
+  {
+    id: 'senfdose', name: 'Senfdose', klasse: 'Großraum-SUV', desc: 'Großer, gelber Kombi mit Dachträger. Bequem, schwer und erstaunlich zäh.',
+    stars: { tempo: 3, panzerung: 4, masse: 4 },
+    maxHp: 120, maxSpeed: 40, accel: 25, grip: 7.2, steer: 2.6, mass: 1.6, radius: 2.0, turboCharge: 1, ramBonus: 1.2, color: 0xe8a514, price: 500, currency: 'silber',
   },
 ];
 
