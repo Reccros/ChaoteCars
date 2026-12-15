@@ -24,7 +24,15 @@ zerstört Wachtürme und Tanklager und kämpft gegen Mitspieler.
 - Nur committen und pushen auf den Branch, **keinen Pull Request** ohne ausdrückliche Bitte.
 - Testfenster (Browser-Pane, Headless) nach Tests schließen: der Motorsound im Hintergrund hat den Nutzer gestört.
 
-## 2. Starten
+## 2. Voraussetzungen und ZIP
+
+- Node.js 18 oder neuer (getestet mit Node 26), danach einmal `npm ci` (oder `npm install`) im Ordner `blechbrand`.
+- Die ZIP enthält den Code ohne `node_modules`, `dist` und ohne Git-Verlauf. Zum Weiterarbeiten mit Verlauf besser
+  `git clone https://github.com/tryla27/ChaoteCars` und `git checkout claude/prototyp-glutkessel`.
+- Geprüft am 15.12.2026: ZIP entpackt, Dateiliste identisch mit dem Repo, `npm ci`, `tsc` und `npm run build` fehlerfrei,
+  Server aus der entpackten Kopie liefert Spiel, `/status` und WebSocket-Verbindung.
+
+## 3. Starten
 
 | Was | Wie |
 |---|---|
@@ -37,7 +45,7 @@ Im Dev-Modus verbindet sich das Spiel automatisch mit `ws://<host>:8787` (läuft
 alle 5 s neuer Versuch). Über den Server ausgeliefert (Port 8787) nutzt es dieselbe Adresse.
 Andere Serveradresse: `?server=ws://host:port` an die Spieladresse hängen.
 
-## 3. Mehrspieler und V-Server (offen)
+## 4. Mehrspieler und V-Server (offen)
 
 - `server/server.mjs`: Node 18+, **keine Fremdpakete** (eigener schlanker WebSocket-Teil nach RFC 6455).
   Liefert `dist/` per HTTP aus, `/status` gibt `{players, max}`. Umgebungsvariablen `PORT` (Standard 8787),
@@ -53,7 +61,7 @@ Andere Serveradresse: `?server=ws://host:port` an die Spieladresse hängen.
   dann verbindet der Client automatisch per `wss://`.
 - Freunde-Seite im Esc-Menü ist nur Platzhalter (echte Freundesliste bräuchte Konten/Datenbank auf dem Server).
 
-## 4. Aufbau (src/)
+## 5. Aufbau (src/)
 
 | Datei | Inhalt |
 |---|---|
@@ -71,7 +79,7 @@ Andere Serveradresse: `?server=ws://host:port` an die Spieladresse hängen.
 | `hud.ts`, `style.css` | Oberfläche (Startseite, Esc-Menü mit Optionen, Shop-Seite, Anzeigen) |
 | `settings.ts`, `save.ts`, `preview.ts` | Optionen, Spielstand (localStorage), Vorschaubilder im Shop |
 
-## 5. Was bisher umgesetzt wurde (Nutzerwünsche in Reihenfolge)
+## 6. Was bisher umgesetzt wurde (Nutzerwünsche in Reihenfolge)
 
 Konzept, 3D-Dünenkarte im Nachkriegs-Look, Wachtürme, Shop mit Silber/Gold, realistische Geräusche, Bots entfernt,
 Verfolgerkamera, Kisten als einzige Drops, Karte mehrmals vergrößert (jetzt ca. 1,2 km mit Randbergen), Windrad,
@@ -82,15 +90,15 @@ Freunde-Platzhalter, Verlassen), Abenddämmerung mit langen Schatten, drei neue 
 massive 3× größere Türme (schwach innen/stark außen), Rakete +30 % und Schriftzug nur bei Treffer, Hänge 50 % besser
 befahrbar, HP-Leisten, Mehrspieler bis 20 Spieler mit Namen nur bei Sichtlinie.
 
-## 6. Offene Punkte und Ideen
+## 7. Offene Punkte und Ideen
 
-- Mehrspieler auf dem V-Server einrichten (siehe 3), sobald Zugriff da ist.
+- Mehrspieler auf dem V-Server einrichten (siehe 4), sobald Zugriff da ist.
 - Türme/Tanks/Kisten für alle Spieler synchronisieren (jetzt lokal); Treffer serverseitig prüfen.
 - Funken- und Ölwaffe gegen Mitspieler, Chat, echte Freundesliste mit Konten.
 - README ist auf Stand 0.4/0.5 nur grob aktualisiert.
 - Bekannt: Schattenseite der Berge sehr dunkel (Dämmerung), große Bundle-Größe (Vite-Warnung, harmlos).
 
-## 7. Testen ohne den Nutzer zu stören
+## 8. Testen ohne den Nutzer zu stören
 
 Im Browser-Pane `window.blechbrand` (Game) nutzen: `g.update(1/60, input)` simuliert Frames, auch wenn der Tab
 im Hintergrund gedrosselt ist; `window.blechbrandCam([px,py,pz, lx,ly,lz])` setzt die Kamera (`null` = normal).
