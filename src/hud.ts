@@ -6,6 +6,7 @@ import type { SaveData } from './save';
 import { WEAPONS, weaponDef } from './weapons';
 import type { RemoteCar } from './remotes';
 import { VEHICLES } from './vehicles';
+import { REPAIR_COOLDOWN } from './nanobots';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -30,6 +31,8 @@ export class Hud {
   private hpMax = $('hpmax');
   private speedEl = $('speed');
   private turboNum = $('turbonum');
+  private repair = $('repair');
+  private repairNum = $('repairnum');
   private heatTxt = $('heattxt');
   private tName = $('tname');
   private tHp = $('thp');
@@ -53,6 +56,11 @@ export class Hud {
     this.set(this.heatTxt, 'heat', car.overheated ? 'überhitzt!' : car.heat > 0.6 ? 'heiß' : car.heat > 0.25 ? 'warm' : 'kalt');
     this.turbo.style.width = `${car.turbo * 100}%`;
     this.set(this.turboNum, 'turbo', `${Math.round(car.turbo * 100)} %`);
+    // Nanobot-Reparatur: arbeitet → pulsiert, danach füllt sich der Balken bis zur nächsten Bereitschaft
+    this.repair.style.width = `${(car.repairT > 0 ? 1 : 1 - car.repairCd / REPAIR_COOLDOWN) * 100}%`;
+    this.repair.classList.toggle('busy', car.repairT > 0);
+    this.repair.classList.toggle('ready', car.repairT <= 0 && car.repairCd <= 0);
+    this.set(this.repairNum, 'repair', car.repairT > 0 ? 'flickt …' : car.repairCd > 0 ? `${Math.ceil(car.repairCd)} s` : 'bereit');
     this.set(this.speedEl, 'speed', String(Math.round(car.speed * 3.6)));
     this.set(this.carname, 'car', car.def.name.toUpperCase());
     const wi = car.weapon ? WEAPONS.findIndex((w) => w.id === car.weapon) : -1;
@@ -211,7 +219,8 @@ export class Hud {
           <tr><td>B</td><td>Shop-Seite: Autos und Waffen</td></tr>
           <tr><td>V</td><td>Kamera: hinter dem Auto / von oben</td></tr>
           <tr><td>Esc / P</td><td>Menü: Weiterspielen, Optionen, Freunde, Verlassen</td></tr>
-          <tr><td>H · M · R</td><td>Hupe · Ton aus · Neustart</td></tr>
+          <tr><td>R</td><td>Nanobot-Reparatur: ein Schwarm flickt deine Panzerung</td></tr>
+          <tr><td>H · M · N</td><td>Hupe · Ton aus · Neustart</td></tr>
         </table>
         <div>Du startest ohne Waffe. Sammle Kisten ein, kauf dir im Shop (B) die erste Waffe und leg die Türme um. Jeder Turm greift dich an, sobald du in seinem roten Kreis bist. Ein zerstörter Turm bringt Silber und Gold. Ohne Waffe kannst du Türme auch mit Schwung rammen. Kisten sind die einzigen Drops: einfach drüberfahren, jede gibt etwas Silber. Die gelbe Lichtsäule zeigt die nächste Kiste. Rostige Tanklager gehen mit einer riesigen Explosion hoch.</div>
         <div class="namerow">Dein Name: <input id="pname" maxlength="16" placeholder="Fahrer" value="${(localStorage.getItem('blechbrand-name') ?? '').replace(/"/g, '')}"> <span class="hint">Mitspieler sehen ihn über deinem Auto, wenn sie dich sehen können.</span></div>

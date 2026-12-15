@@ -1,5 +1,6 @@
 import { Net } from './net';
 import { Remotes } from './remotes';
+import { Nanobots, REPAIR_TIME, REPAIR_SHARE, REPAIR_COOLDOWN } from './nanobots';
 import { HpBar } from './hpbar';
 import * as THREE from 'three';
 import { Arena, circleSolid, groundUnder, heightAt, solidAt, toLocal, type Solid } from './arena';
@@ -64,6 +65,7 @@ export class Game {
   tanks: FuelTank[] = [];
   booms: Explosions;
   private beacon!: THREE.Mesh;
+  private swarm: Nanobots;
 
   private pelletGeo = new THREE.SphereGeometry(0.16, 6, 4);
   private pelletMat = new THREE.MeshBasicMaterial({ color: 0xffe9a8 });
@@ -80,6 +82,7 @@ export class Game {
     this.cars.push(this.player);
     for (const [x, z, kind] of this.arena.towerSpots) this.towers.push(new Tower(x, z, scene, kind));
     this.booms = new Explosions(scene);
+    this.swarm = new Nanobots(scene);
     this.buildCrates();
     this.buildTanks();
     this.remotes = new Remotes(scene, this.net, this.arena.solids, () => this.towers);
@@ -101,7 +104,7 @@ export class Game {
     if (this.net.connected && this.netT <= 0) {
       this.netT = 1 / 15;
       const p = this.player;
-      this.net.send({ t: 's', s: { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), vx: +p.vx.toFixed(2), vz: +p.vz.toFixed(2), vy: +p.vy.toFixed(2), veh: p.def.id, wpn: p.weapon, hp: Math.round(p.hp), maxHp: p.maxHp, alive: p.alive, aim: +p.aimAngle.toFixed(3), ap: +p.aimPitch.toFixed(3), boost: p.boosting } });
+      this.net.send({ t: 's', s: { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), vx: +p.vx.toFixed(2), vz: +p.vz.toFixed(2), vy: +p.vy.toFixed(2), veh: p.def.id, wpn: p.weapon, hp: Math.round(p.hp), maxHp: p.maxHp, alive: p.alive, aim: +p.aimAngle.toFixed(3), ap: +p.aimPitch.toFixed(3), boost: p.boosting, rep: p.repairT > 0 } });
     }
     this.lastHitT -= dt;
     // nicht durch Mitspieler hindurchfahren
@@ -174,6 +177,7 @@ export class Game {
     const [x, z] = this.safeSpawn();
     this.player.respawn(x, z, Math.atan2(-x, -z));
     this.player.invuln = 0;
+    this.player.repairT = 0; this.player.repairCd = 0;
   }
 
   update(dt: number, input: PlayerInput) {
@@ -211,6 +215,7 @@ export class Game {
     this.updateRespawns(dt);
     this.updateParticles(dt);
     this.updateTanks(dt);
+    this.updateRepair(dt);
     this.updateBars();
     this.netTick(dt);
     this.booms.update(dt);
@@ -736,6 +741,39 @@ export class Game {
     if (!c.alive || c.invuln > 0 || amount <= 0) return;
     c.hp -= amount;
     if (c.hp <= 0) this.kill(c);
+  }
+
+  // ---------- Nanobot-Reparatur ----------
+  /** Taste R: Nanobot-Schwarm ausschicken. Gibt false zurück, wenn es gerade nicht geht. */
+  startRepair(): boolean {
+    const p = this.player;
+    if (!p.alive) return false;
+    if (p.repairT > 0) return false;
+    if (p.repairCd > 0) { this.hud.fritz(`Die Nanobots laden noch auf – ${Math.ceil(p.repairCd)} s.`, 1.6); return false; }
+    if (p.hp >= p.maxHp) { this.hud.fritz('Panzerung ist schon heil. Die Nanobots bleiben im Kasten.', 1.8); return false; }
+    p.repairT = REPAIR_TIME;
+    p.repairCd = REPAIR_COOLDOWN;
+    sfx.nanobots(REPAIR_TIME);
+    this.hud.fritz('Nanobots raus! Sie flicken dein Blech.', 2.2);
+    return true;
+  }
+
+  private updateRepair(dt: number) {
+    const p = this.player;
+    p.repairCd = Math.max(0, p.repairCd - dt);
+    if (p.repairT > 0) {
+      if (!p.alive) p.repairT = 0;
+      else {
+        p.hp = Math.min(p.maxHp, p.hp + (p.maxHp * REPAIR_SHARE / REPAIR_TIME) * dt);
+        p.repairT -= dt;
+        if (p.hp >= p.maxHp || p.repairT <= 0) {
+          p.repairT = 0;
+          sfx.repairDone();
+          this.popAt(p.x, p.y + 3.5, p.z, p.hp >= p.maxHp ? 'Wie neu!' : 'Geflickt!', true);
+        }
+      }
+    }
+    for (const t of this.swarm.update(dt, p, p.repairT > 0)) this.sparks(t.x, t.y, t.z, 2, Math.random() < 0.5 ? 0x9ff8ff : 0xffffff);
   }
 
   private kill(c: Car) {

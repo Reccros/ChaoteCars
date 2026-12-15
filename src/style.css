@@ -192,6 +192,13 @@ body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user
 .turboseg > b { font-size: 18px; color: #7ff1ea; }
 .turboseg .bar { width: 100%; }
 #turbo { background: linear-gradient(#7ff1ea, #17a59e); }
+.repairseg { width: 150px; align-items: center; }
+.repairseg > b { font-size: 16px; color: #9fe9ff; }
+.repairseg .bar { width: 100%; }
+#repair { background: linear-gradient(#a9b4bc, #5f6a72); }
+#repair.ready { background: linear-gradient(#bdf6ff, #2fb6e0); }
+#repair.busy { background: linear-gradient(#e4fdff, #6fe6ff); animation: repairPulse 0.35s ease-in-out infinite alternate; }
+@keyframes repairPulse { from { opacity: 0.5; } to { opacity: 1; } }
 
 #radar { right: 14px; bottom: 96px; width: 206px; height: 206px; border-radius: 50%; padding: 6px; }
 #radar canvas { display: block; border-radius: 50%; }

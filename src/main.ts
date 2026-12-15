@@ -117,7 +117,8 @@ addEventListener('keydown', (e) => {
   if (e.repeat) return;
   if (e.code === 'KeyM') hud.fritz(sfx.toggleMute() ? 'Ton aus.' : 'Ton wieder an!', 2);
   if (e.code === 'KeyH' && state === 'play') sfx.horn();
-  if (e.code === 'KeyR' && state === 'play') { game.reset(); hud.fritz('Neustart! Alle Türme stehen wieder.', 2.5); }
+  if (e.code === 'KeyR' && state === 'play') game.startRepair();
+  if (e.code === 'KeyN' && state === 'play') { game.reset(); hud.fritz('Neustart! Alle Türme stehen wieder.', 2.5); }
   if (e.code === 'KeyB') toggleShop();
   if (e.code === 'KeyV') { camMode = camMode === 'chase' ? 'top' : 'chase'; hud.fritz(camMode === 'chase' ? 'Kamera: hinter dem Auto' : 'Kamera: von oben', 1.5); }
   if (e.code === 'Escape' && state === 'shop') toggleShop();

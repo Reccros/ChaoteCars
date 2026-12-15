@@ -297,6 +297,48 @@ export function pickup() {
   noiseSrc(0.25).connect(filter('bandpass', 1200, 4000, 0.2, 1)).connect(env(0.3, 0.01, 0.2));
 }
 
+/** Nanobot-Schwarm: helles, flirrendes Surren vieler kleiner Motoren, dazu feines Zirpen und Schweißknistern */
+export function nanobots(dur = 4) {
+  if (!ctx) return;
+  const t = now();
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.05, t + 0.35);
+  g.gain.setValueAtTime(0.05, t + dur - 0.5);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 1.2;
+  bp.connect(g).connect(fxBus);
+  // Schwebung: viele leicht verstimmte Summer
+  for (let i = 0; i < 6; i++) {
+    const o = ctx.createOscillator();
+    o.type = i % 2 ? 'square' : 'sawtooth';
+    const f = 520 + i * 37 + Math.random() * 20;
+    o.frequency.setValueAtTime(f * 0.7, t);
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.4);
+    // Flattern wie Flügel
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 14 + Math.random() * 10;
+    const lg = ctx.createGain(); lg.gain.value = f * 0.04;
+    lfo.connect(lg).connect(o.frequency);
+    o.connect(bp);
+    o.start(t); lfo.start(t);
+    o.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
+  }
+  // Zirpen und Knistern der Schweißpunkte
+  for (let i = 0; i < Math.round(dur * 7); i++) {
+    const dl = 0.2 + Math.random() * (dur - 0.4);
+    const f0 = 3000 + Math.random() * 2500;
+    tone('sine', f0, f0 * (Math.random() < 0.5 ? 1.6 : 0.6), 0.05, env(0.05, 0.002, 0.05, dl), dl);
+    if (Math.random() < 0.5) noiseSrc(0.04, dl).connect(filter('highpass', 4000, 4000, 0.04, 1, dl)).connect(env(0.12, 0.001, 0.04, dl));
+  }
+}
+
+/** Reparatur fertig: kurzes, aufsteigendes Klingeln */
+export function repairDone() {
+  if (!ctx) return;
+  [880, 1175, 1568].forEach((f, i) => tone('triangle', f, f, 0.25, env(0.12, 0.005, 0.3, i * 0.08, 0.3), i * 0.08));
+  metal(0.4, 2600, 0.3, 0.22);
+}
+
 /** Kasse im Shop */
 export function buy() {
   if (!ctx) return;

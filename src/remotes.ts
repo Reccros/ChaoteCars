@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import { Car } from './car';
 import { heightAt, solidAt, type Solid } from './arena';
 import { HpBar } from './hpbar';
+import { Nanobots } from './nanobots';
 import type { Net, NetState } from './net';
 import type { Tower } from './tower';
 import type { VehicleId } from './vehicles';
@@ -10,7 +11,7 @@ import type { WeaponId } from './weapons';
 // Mitspieler: Autos, die ihren Zustand vom Server bekommen, mit Lebensleiste und Namensschild.
 // Der Name steht nur da, wenn man den Spieler wirklich sehen kann (nicht hinter Mauer, Berg oder Turm).
 
-export interface RemoteCar { id: number; name: string; car: Car; bar: HpBar; label: HTMLDivElement; s: NetState; seen: boolean; losT: number; }
+export interface RemoteCar { id: number; name: string; car: Car; bar: HpBar; label: HTMLDivElement; s: NetState; seen: boolean; losT: number; bots?: Nanobots; }
 
 export class Remotes {
   list = new Map<number, RemoteCar>();
@@ -43,6 +44,7 @@ export class Remotes {
       if (this.net.peers.has(id)) continue;
       r.car.group.removeFromParent();
       r.bar.dispose();
+      r.bots?.dispose();
       r.label.remove();
       this.list.delete(id);
     }
@@ -71,6 +73,9 @@ export class Remotes {
       c.aimY = c.pivotY + Math.tan(s.ap ?? 0) * 10; // vertikaler Zielwinkel (ältere Clients senden keinen)
       c.syncVisual(time, dt);
       r.bar.set(s.hp / s.maxHp, c.x, c.y + 4.2, c.z, s.alive);
+      // Nanobot-Schwarm des Mitspielers (nur Anzeige, ältere Clients senden kein rep)
+      if (s.rep && !r.bots) r.bots = new Nanobots(this.scene);
+      if (r.bots) r.bots.update(dt, c, !!s.rep && s.alive);
       // Sichtlinie nur alle 0,1 s prüfen
       r.losT -= dt;
       if (r.losT <= 0) { r.losT = 0.1; r.seen = s.alive && this.visible(camera.position, c.x, c.y + 2.2, c.z); }

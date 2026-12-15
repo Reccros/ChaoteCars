@@ -35,6 +35,8 @@ export class Car {
   weapon: WeaponId | null = null;
   fireCd = 0;
   alive = true; respawnT = 0; invuln = 0;
+  /** Nanobot-Reparatur: verbleibende Reparaturzeit und Abklingzeit (Sekunden) */
+  repairT = 0; repairCd = 0;
   deaths = 0;
   aimX = 0; aimY = 0; aimZ = 0;
   grounded = true;
@@ -165,6 +167,7 @@ export class Car {
     this.turbo = 0.4;
     this.alive = true;
     this.invuln = 2.5;
+    this.repairT = 0;
     this.group.visible = true;
   }
 
