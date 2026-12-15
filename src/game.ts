@@ -5,7 +5,7 @@ import * as THREE from 'three';
 import { Arena, circleSolid, groundUnder, heightAt, solidAt, toLocal, type Solid } from './arena';
 import { Explosions, boomRadius, type BoomSize } from './explosions';
 import { M } from './carmodels';
-import { Car, type Controls } from './car';
+import { Car, PITCH_MIN, PITCH_MAX, type Controls } from './car';
 import { Tower, TOWER_RANGE } from './tower';
 import { weaponDef, type WeaponId } from './weapons';
 import { storeSave, type SaveData } from './save';
@@ -16,7 +16,7 @@ import * as sfx from './sfx';
 export interface PlayerInput extends Controls { aimX: number; aimY: number; aimZ: number; }
 
 interface Shot { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; owner: Car | null; mesh: THREE.Mesh; visual?: boolean; }
-interface Rocket { x: number; y: number; z: number; heading: number; life: number; owner: Car; target: Tower | null; mesh: THREE.Object3D; }
+interface Rocket { x: number; y: number; z: number; heading: number; pitch: number; life: number; owner: Car; target: Tower | null; ty: number; fuse: number; mesh: THREE.Object3D; }
 interface Lob { x0: number; z0: number; y0: number; x1: number; z1: number; y1: number; t: number; dur: number; owner: Car; mesh: THREE.Mesh; }
 interface FirePatch { x: number; z: number; r: number; life: number; owner: Car; group: THREE.Group; }
 interface Zap { line: THREE.Line; life: number; }
@@ -101,7 +101,7 @@ export class Game {
     if (this.net.connected && this.netT <= 0) {
       this.netT = 1 / 15;
       const p = this.player;
-      this.net.send({ t: 's', s: { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), vx: +p.vx.toFixed(2), vz: +p.vz.toFixed(2), vy: +p.vy.toFixed(2), veh: p.def.id, wpn: p.weapon, hp: Math.round(p.hp), maxHp: p.maxHp, alive: p.alive, aim: +p.aimAngle.toFixed(3), boost: p.boosting } });
+      this.net.send({ t: 's', s: { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), vx: +p.vx.toFixed(2), vz: +p.vz.toFixed(2), vy: +p.vy.toFixed(2), veh: p.def.id, wpn: p.weapon, hp: Math.round(p.hp), maxHp: p.maxHp, alive: p.alive, aim: +p.aimAngle.toFixed(3), ap: +p.aimPitch.toFixed(3), boost: p.boosting } });
     }
     this.lastHitT -= dt;
     // nicht durch Mitspieler hindurchfahren
@@ -386,11 +386,34 @@ export class Game {
     }
   }
 
+  /** Abstand entlang des Zielstrahls bis zum ersten Turm oder Mitspieler (Infinity = nichts getroffen) */
+  rayTargets(o: THREE.Vector3, d: THREE.Vector3, maxT: number): number {
+    let best = Infinity;
+    const hz = Math.hypot(d.x, d.z);
+    const cyl = (x: number, z: number, r: number, y0: number, y1: number) => {
+      // waagerechter Abstand des Strahls zur Achse: Kreis-Schnitt in der Draufsicht
+      if (hz < 1e-6) return;
+      const ux = d.x / hz, uz = d.z / hz;
+      const px = x - o.x, pz = z - o.z;
+      const along = px * ux + pz * uz;
+      const side = px * uz - pz * ux;
+      if (Math.abs(side) > r) return;
+      const s = (along - Math.sqrt(r * r - side * side)) / hz; // Strahlparameter beim Eintritt
+      if (s < 0 || s > maxT || s >= best) return;
+      const y = o.y + d.y * s;
+      if (y >= y0 && y <= y1) best = s;
+    };
+    for (const t of this.towers) if (t.alive) cyl(t.x, t.z, t.radius, t.baseY, t.baseY + t.def.height);
+    for (const r of this.remotes.list.values()) if (r.s.alive) cyl(r.car.x, r.car.z, r.car.radius, r.car.y - 0.5, r.car.y + 3);
+    return best;
+  }
+
   // ---------- Waffen ----------
   private muzzleOf(c: Car): [number, number, number] {
-    const a = c.aimAngle;
+    const a = c.aimAngle, p = c.aimPitch;
     const tx = c.x + c.fx * c.turretZ, tz = c.z + c.fz * c.turretZ;
-    return [tx + Math.sin(a) * 1.9, c.y + c.turretY + 0.45, tz + Math.cos(a) * 1.9];
+    const h = Math.cos(p) * 1.9;
+    return [tx + Math.sin(a) * h, c.pivotY + Math.sin(p) * 1.9, tz + Math.cos(a) * h];
   }
 
   private fire(c: Car) {
@@ -401,7 +424,8 @@ export class Game {
     const [mx, my, mz] = this.muzzleOf(c);
     const a = c.aimAngle;
     const dist = Math.hypot(c.aimX - mx, c.aimZ - mz) || 1;
-    const pitch = clamp((c.aimY - my) / dist, -0.5, 0.5);
+    const pa = c.aimPitch;
+    const cp = Math.cos(pa), sp0 = Math.sin(pa);
     const v = this.vol(c);
 
     if (def.id === 'schrot') {
@@ -411,7 +435,7 @@ export class Game {
         const m = new THREE.Mesh(this.pelletGeo, this.pelletMat);
         m.position.set(mx, my, mz);
         this.scene.add(m);
-        this.shots.push({ x: mx, y: my, z: mz, vx: Math.sin(sa) * sp + c.vx * 0.3, vy: (pitch + (Math.random() - 0.5) * 0.08) * sp, vz: Math.cos(sa) * sp + c.vz * 0.3, life: 0.36, dmg: 7, owner: c, mesh: m });
+        this.shots.push({ x: mx, y: my, z: mz, vx: Math.sin(sa) * cp * sp + c.vx * 0.3, vy: (sp0 + (Math.random() - 0.5) * 0.08) * sp, vz: Math.cos(sa) * cp * sp + c.vz * 0.3, life: 0.36, dmg: 7, owner: c, mesh: m });
       }
       this.particle(mx, my, mz, Math.sin(a) * 4, 1, Math.cos(a) * 4, 0.12, 0.9, 0xfff1a0, 6, 0, true);
       this.particle(mx, my, mz, Math.sin(a) * 3, 1.5, Math.cos(a) * 3, 0.8, 0.7, 0x8a8075, 2.5, 0, true);
@@ -435,8 +459,8 @@ export class Game {
           this.zapLine(first.x, first.baseY + first.midY, first.z, second.x, second.baseY + second.midY, second.z);
         }
       } else {
-        const r = Math.min(18, dist);
-        this.zapLine(mx, my, mz, mx + Math.sin(a) * r, my + pitch * r, mz + Math.cos(a) * r);
+        const r = 18 * cp;
+        this.zapLine(mx, my, mz, mx + Math.sin(a) * r, my + sp0 * 18, mz + Math.cos(a) * r);
       }
       sfx.zap(v);
     } else if (def.id === 'oel') {
@@ -448,14 +472,21 @@ export class Game {
       this.lobs.push({ x0: mx, z0: mz, y0: my, x1, z1, y1: heightAt(x1, z1), t: 0, dur: 0.35 + r / 45, owner: c, mesh: m });
       sfx.oilLaunch(v);
     } else {
+      // Die Rakete fliegt genau auf den Zielpunkt unter dem Fadenkreuz.
+      // Nur wenn das Fadenkreuz auf (oder dicht an) einem Turm liegt, verfolgt sie diesen Turm.
       let target: Tower | null = null, best = 1e9;
       for (const t of this.towers) {
         if (!t.alive) continue;
-        const d = Math.hypot(t.x - c.x, t.z - c.z);
-        const off = Math.abs(wrapAngle(Math.atan2(t.x - c.x, t.z - c.z) - a));
-        const score = d * (off < 0.8 ? 1 : 4);
-        if (d < 70 && score < best) { best = score; target = t; }
+        const dh = Math.hypot(t.x - c.aimX, t.z - c.aimZ) - t.radius;
+        if (dh > 4 || c.aimY < t.baseY - 4 || c.aimY > t.baseY + t.def.height + 4) continue;
+        if (dh < best) { best = dh; target = t; }
       }
+      const rh = Math.atan2(c.aimX - mx, c.aimZ - mz);
+      const rp = clamp(Math.atan2(c.aimY - my, Math.max(dist, 1)), PITCH_MIN, PITCH_MAX);
+      const ty = target ? clamp(c.aimY, target.baseY + 1, target.baseY + target.def.height) : 0;
+      // Zielt man auf den Boden, zündet die Rakete genau am Zielpunkt statt darüber hinwegzufliegen
+      const onGround = c.aimY - heightAt(c.aimX, c.aimZ) < 2.5;
+      const fuse = !target && onGround ? Math.hypot(dist, c.aimY - my) : Infinity;
       const g = new THREE.Group();
       const body = mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.6, 8), 0x3f6b3a);
       body.rotation.x = Math.PI / 2;
@@ -466,7 +497,8 @@ export class Game {
       g.add(tip);
       g.position.set(mx, my, mz);
       this.scene.add(g);
-      this.rockets.push({ x: mx, y: my, z: mz, heading: a, life: 3.2, owner: c, target, mesh: g });
+      g.rotation.order = 'YXZ';
+      this.rockets.push({ x: mx, y: my, z: mz, heading: rh, pitch: rp, life: 3.2, owner: c, target, ty, fuse, mesh: g });
       sfx.rocket(v);
     }
   }
@@ -564,18 +596,25 @@ export class Game {
     for (const r of this.rockets) {
       r.life -= dt;
       const t = r.target && r.target.alive ? r.target : null;
-      if (t) r.heading += clamp(wrapAngle(Math.atan2(t.x - r.x, t.z - r.z) - r.heading), -3.1 * dt, 3.1 * dt);
-      r.x += Math.sin(r.heading) * ROCKET_SPEED * dt;
-      r.z += Math.cos(r.heading) * ROCKET_SPEED * dt;
-      const wantY = t ? t.baseY + t.midY : heightAt(r.x, r.z) + 2.5;
-      r.y += clamp(wantY - r.y, -11 * dt, 11 * dt);
+      if (t) {
+        // Zielsuche: seitlich und in der Höhe auf den Turm einschwenken
+        r.heading += clamp(wrapAngle(Math.atan2(t.x - r.x, t.z - r.z) - r.heading), -4 * dt, 4 * dt);
+        const want = Math.atan2(r.ty - r.y, Math.hypot(t.x - r.x, t.z - r.z));
+        r.pitch += clamp(want - r.pitch, -4 * dt, 4 * dt);
+      }
+      // ohne Ziel fliegt die Rakete gerade in die gezielte Richtung (auch steil nach oben)
+      const hs = Math.cos(r.pitch) * ROCKET_SPEED;
+      r.x += Math.sin(r.heading) * hs * dt;
+      r.z += Math.cos(r.heading) * hs * dt;
+      r.y += Math.sin(r.pitch) * ROCKET_SPEED * dt;
+      r.fuse -= ROCKET_SPEED * dt;
       r.mesh.position.set(r.x, r.y, r.z);
-      r.mesh.rotation.y = r.heading;
+      r.mesh.rotation.set(-r.pitch, r.heading, 0);
       if (Math.random() < 0.9) this.particle(r.x, r.y, r.z, 0, 0.5, 0, 0.7, 0.35, 0xbdb3a6, 1.6, 0, true);
-      let hit = r.life <= 0 || r.y < heightAt(r.x, r.z) || solidAt(this.arena.solids, r.x, r.y, r.z) !== null;
+      let hit = r.life <= 0 || r.fuse <= 0 || r.y < heightAt(r.x, r.z) || solidAt(this.arena.solids, r.x, r.y, r.z) !== null;
       if (!hit) {
         for (const tw of this.towers) {
-          if (tw.alive && (tw.x - r.x) ** 2 + (tw.z - r.z) ** 2 < (tw.radius + 0.6) ** 2) { hit = true; break; }
+          if (tw.alive && r.y >= tw.baseY && r.y <= tw.baseY + tw.def.height + 2 && (tw.x - r.x) ** 2 + (tw.z - r.z) ** 2 < (tw.radius + 0.6) ** 2) { hit = true; break; }
         }
         if (this.tankAt(r.x, r.y, r.z)) hit = true;
         if (r.owner.isPlayer && this.remotes.at(r.x, r.y, r.z, 0.8)) hit = true;

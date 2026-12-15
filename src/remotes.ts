@@ -68,6 +68,7 @@ export class Remotes {
       c.latSpeed = c.vx * c.fz - c.vz * c.fx;
       c.wheelSpin += (Math.hypot(c.x - px, c.z - pz) * Math.sign(c.fwdSpeed || 1)) / 0.55;
       c.aimX = c.x + Math.sin(s.aim) * 10; c.aimZ = c.z + Math.cos(s.aim) * 10;
+      c.aimY = c.pivotY + Math.tan(s.ap ?? 0) * 10; // vertikaler Zielwinkel (ältere Clients senden keinen)
       c.syncVisual(time, dt);
       r.bar.set(s.hp / s.maxHp, c.x, c.y + 4.2, c.z, s.alive);
       // Sichtlinie nur alle 0,1 s prüfen

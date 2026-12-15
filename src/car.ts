@@ -14,6 +14,10 @@ export interface Controls {
 }
 
 const G = 26; // Schwerkraft
+/** Drehpunkt der Waffe über dem Turm und Schwenkbereich nach unten/oben (Bogenmaß) */
+export const GUN_PIVOT = 0.55;
+export const PITCH_MIN = -0.35; // etwa 20° nach unten
+export const PITCH_MAX = 0.9;   // etwa 52° nach oben
 
 export class Car {
   group = new THREE.Group();
@@ -60,6 +64,15 @@ export class Car {
   get fx() { return Math.sin(this.heading); }
   get fz() { return Math.cos(this.heading); }
   get aimAngle() { return Math.atan2(this.aimX - this.x, this.aimZ - this.z); }
+  /** Höhe des Waffen-Drehpunkts (um ihn kippt das Rohr nach oben/unten) */
+  get pivotY() { return this.y + this.turretY + GUN_PIVOT; }
+  /** Vertikaler Zielwinkel in Bogenmaß (positiv = nach oben), begrenzt auf den Schwenkbereich der Waffe */
+  get aimPitch() {
+    const tx = this.x + this.fx * this.turretZ, tz = this.z + this.fz * this.turretZ;
+    const d = Math.hypot(this.aimX - tx, this.aimZ - tz);
+    return clamp(Math.atan2(this.aimY - this.pivotY, Math.max(d, 2)), PITCH_MIN, PITCH_MAX);
+  }
+  private shownPitch = 0;
   get color() { return this.def.color; }
 
   /** Chassis wechseln: Werte übernehmen und Modell neu bauen */
@@ -98,7 +111,7 @@ export class Car {
     const g = new THREE.Group();
     const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, axis: 'y' | 'z' = 'y') => {
       const o = new THREE.Mesh(geo, m);
-      o.position.set(x, y, z);
+      o.position.set(x, y - GUN_PIVOT, z);
       if (axis === 'z') o.rotation.x = Math.PI / 2;
       o.castShadow = true;
       g.add(o);
@@ -133,6 +146,7 @@ export class Car {
       }
       add(new THREE.BoxGeometry(0.1, 0.2, 0.2), M.dark(), 0, 0.85, 0.5);
     }
+    g.position.y = GUN_PIVOT;
     this.gun = g;
     this.turret.add(g);
   }
@@ -258,6 +272,9 @@ export class Car {
     this.tmpQ.setFromRotationMatrix(this.tmpM);
     this.group.quaternion.slerp(this.tmpQ, 1 - Math.exp(-14 * dt));
     this.turret.rotation.y = this.aimAngle - this.heading;
+    // Rohr weich nach oben/unten schwenken
+    this.shownPitch += (this.aimPitch - this.shownPitch) * (1 - Math.exp(-18 * dt));
+    if (this.gun) this.gun.rotation.x = -this.shownPitch;
     this.body.rotation.z = clamp(this.latSpeed * 0.012, -0.12, 0.12);
     this.body.rotation.x = this.grounded ? 0 : clamp(-this.vy * 0.02, -0.3, 0.3);
     for (const w of this.wheels) {
