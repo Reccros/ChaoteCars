@@ -15,6 +15,7 @@ import { Post } from './post';
 import { BTN, Pad, PadNav } from './gamepad';
 import { MAX_PLATES, plateDef, type PlateId } from './plates';
 import { levelOf } from './level';
+import { TouchControls, isTouchDevice } from './touch';
 import { QUALITY_RATIO, SIGHT_FAR, keyName, defaultKeys, defaultSettings, loadSettings, storeSettings, type KeyAction, type Settings } from './settings';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -120,6 +121,11 @@ addEventListener('resize', resize);
 resize();
 
 const settings = loadSettings();
+// Handy/Tablet beim ersten Start: Grafik automatisch sparsamer, damit es flüssig läuft
+const mobile = isTouchDevice();
+if (mobile && !localStorage.getItem('blechbrand-settings-v1')) {
+  settings.quality = 'niedrig'; settings.shadows = false; settings.sight = 'nah';
+}
 /** Einstellungen anwenden und speichern */
 function applySettings() {
   sfx.setVolumes(settings.master / 100, settings.engine / 100, settings.effects / 100);
@@ -238,6 +244,46 @@ function cycleWeapon(d: number) {
 
 const RADAR_RANGE = { nah: 100, mittel: 170, weit: 280 } as const;
 
+// ---------- Touch (Handy) ----------
+const touch = new TouchControls(document.getElementById('hud')!);
+if (mobile) touch.setEnabled(true);
+addEventListener('touchstart', () => { if (!touch.enabled) touch.setEnabled(true); }, { passive: true, capture: true });
+const rotateHint = document.createElement('div');
+rotateHint.id = 'rotatehint';
+rotateHint.innerHTML = '<b>Handy quer halten</b><small>Chaoten Cars spielt man im Querformat.</small>';
+document.body.appendChild(rotateHint);
+const touchAimNdc = new THREE.Vector2(0, 0.08);
+/** HUD auf kleinen Bildschirmen verkleinern (Shop und Menü etwas weniger) */
+function fitHud() {
+  const hz = Math.min(1, innerWidth / 1280, innerHeight / 720);
+  document.documentElement.style.setProperty('--hz', String(Math.max(0.42, hz)));
+  document.documentElement.style.setProperty('--oz', String(Math.max(0.55, Math.min(1, innerWidth / 1100, innerHeight / 620))));
+}
+addEventListener('resize', fitHud);
+fitHud();
+function touchTick(dt: number) {
+  touch.show(state === 'play');
+  if (!touch.enabled || state !== 'play') return;
+  for (const t of touch.takeTaps()) {
+    sfx.init();
+    if (t === 'nitro') game.fireNitro();
+    else if (t === 'repair') game.startRepair();
+    else if (t === 'weapon') cycleWeapon(1);
+    else if (t === 'ammo') cycleAmmo();
+    else if (t === 'rauch') game.throwGrenade('rauch');
+    else if (t === 'blend') game.throwGrenade('blend');
+    else if (t === 'shop') { toggleShop(); return; }
+    else if (t === 'menu') { togglePause(); return; }
+    else if (t === 'cam') { camMode = camMode === 'chase' ? 'top' : 'chase'; hud.fritz(camMode === 'chase' ? 'Kamera: hinter dem Auto' : 'Kamera: von oben', 1.5); }
+  }
+  // rechter Stick verschiebt das Fadenkreuz wie beim Controller; loslassen = wieder geradeaus
+  const sens = settings.aimSens / 100;
+  const tx = touch.aiming ? clamp(touch.aimX * 0.9 * sens, -0.95, 0.95) : 0;
+  const ty = touch.aiming ? clamp(0.08 - touch.aimY * 0.85 * sens, -0.9, 0.95) : 0.08;
+  touchAimNdc.lerp(tmpV2.set(tx, ty), 1 - Math.exp(-(touch.aiming ? 14 : 5) * dt));
+  if (!pad.active) mouse.copy(touchAimNdc);
+}
+
 /** kurze Einführung: Tipps nacheinander über Funk-Fritz */
 function startTutorial() {
   const K = (a: KeyAction) => keyName(settings.keys[a]);
@@ -353,13 +399,14 @@ function readInput(): PlayerInput {
   const keySteer = (k(K.rechts, 'ArrowRight') ? 1 : 0) - (k(K.links, 'ArrowLeft') ? 1 : 0);
   const padThrottle = gp ? pad.rt - pad.lt : 0;
   const padSteer = gp ? pad.lx : 0;
+  const tc = touch.enabled;
   return {
-    throttle: keyThrottle || padThrottle,
-    steer: keySteer || padSteer,
-    drift: k(K.drift) || (gp && pad.down(BTN.B)),
+    throttle: keyThrottle || padThrottle || (tc ? touch.throttle : 0),
+    steer: keySteer || padSteer || (tc ? touch.steer : 0),
+    drift: k(K.drift) || (gp && pad.down(BTN.B)) || (tc && touch.drift),
     turbo: false,
-    jump: k(K.sprung) || (gp && pad.down(BTN.A)),
-    fire: lmb || (gp && pad.down(BTN.RB)),
+    jump: k(K.sprung) || (gp && pad.down(BTN.A)) || (tc && touch.jump),
+    fire: lmb || (gp && pad.down(BTN.RB)) || (tc && touch.fire),
     aimX: aimPoint.x,
     aimY: aimPoint.y + lift,
     aimZ: aimPoint.z,
@@ -617,6 +664,15 @@ function playerName() {
 
 function startGame() {
   sfx.init();
+  if (touch.enabled) {
+    // Handy: Vollbild und Querformat, wo der Browser das erlaubt
+    const de = document.documentElement as HTMLElement & { webkitRequestFullscreen?: () => void };
+    try {
+      const p = de.requestFullscreen?.({ navigationUI: 'hide' });
+      p?.then(() => (screen.orientation as ScreenOrientation & { lock?: (o: string) => Promise<void> }).lock?.('landscape')).catch(() => {});
+      if (!p) de.webkitRequestFullscreen?.();
+    } catch { /* kein Vollbild möglich */ }
+  }
   game.net.connect(playerName());
   sfx.setVolumes(settings.master / 100, settings.engine / 100, settings.effects / 100);
   game.reset();
@@ -686,6 +742,7 @@ function frame(now: number) {
   const p = game.player;
 
   padTick(dt);
+  touchTick(dt);
   if (state === 'play') {
     game.update(dt, readInput());
     hud.center(!p.alive ? `Verschrottet! Zurück in ${Math.ceil(p.respawnT)}…` : p.flipped ? `Auf dem Dach! Zurückgesetzt in ${Math.ceil(p.flipT)}…` : '');

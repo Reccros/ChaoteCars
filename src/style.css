@@ -357,3 +357,49 @@ body.playing #game { cursor: none; }
 .shoppage button.swatch.on, .shoppage button.decal.on { outline: 3px solid #ffe27a; outline-offset: 2px; }
 .shoppage button.decal { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 8px; background: #5a4a3a; color: #f1e4c8; font-size: 12px; }
 .shoppage button.decal img { width: 96px; height: 48px; aspect-ratio: auto; background: #8a7a62; border-radius: 3px; }
+
+/* ---------- Handy / Touch ---------- */
+#touch { position: fixed; inset: 0; display: none; pointer-events: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
+#touch .tzone { position: absolute; top: 18%; bottom: 0; pointer-events: auto; touch-action: none; }
+#touch .tleft { left: 0; width: 45%; }
+#touch .tright { right: 0; width: 55%; }
+#touch .tstick { position: absolute; width: 26vmin; height: 26vmin; min-width: 84px; min-height: 84px; margin: -13vmin 0 0 -13vmin; border-radius: 50%;
+  border: 2px solid rgba(255, 240, 210, .35); background: radial-gradient(circle, rgba(30, 20, 12, .25), rgba(30, 20, 12, .45)); pointer-events: none; opacity: .45; transition: opacity .15s; }
+#touch .tstick.l { left: 17vmin; top: calc(100% - 22vmin); }
+#touch .tstick.r { left: calc(100% - 66vmin); top: calc(100% - 22vmin); border-color: rgba(255, 120, 90, .45); }
+#touch .tstick.on { opacity: 1; }
+#touch .tstick i { position: absolute; left: 50%; top: 50%; width: 11vmin; height: 11vmin; min-width: 36px; min-height: 36px; margin: -5.5vmin 0 0 -5.5vmin; border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #fff2d6, #c79a5a 60%, #6b4a26); box-shadow: 0 2px 6px rgba(0,0,0,.5); }
+#touch .tstick.r i { background: radial-gradient(circle at 35% 30%, #ffd9cc, #e0553a 60%, #7a2010); }
+#touch .thint { position: absolute; bottom: 4vmin; font: bold 3vmin 'Trebuchet MS', sans-serif; color: rgba(255, 244, 220, .55); text-shadow: 0 1px 2px #000; pointer-events: none; }
+#touch .thint.l { left: 8vmin; }
+#touch .thint.r { right: 56vmin; }
+#touch .tbtns { position: absolute; display: flex; gap: 1.6vmin; pointer-events: none; }
+#touch button { pointer-events: auto; touch-action: none; font: bold 3.2vmin 'Trebuchet MS', sans-serif; color: #fff4dc; background: rgba(40, 28, 18, .62);
+  border: 2px solid rgba(255, 230, 190, .55); border-radius: 50%; width: 13vmin; height: 13vmin; min-width: 44px; min-height: 44px; padding: 0; line-height: 1.05; text-shadow: 0 1px 2px #000; }
+#touch button.on { background: rgba(226, 163, 58, .85); color: #1e140c; text-shadow: none; }
+#touch .tbtns.top { top: 1.5vmin; left: 1.5vmin; }
+#touch .tbtns.top button { border-radius: 2vmin; width: auto; height: 9vmin; padding: 0 2.6vmin; }
+#touch .tbtns.side { right: 1.5vmin; top: 22vmin; flex-direction: column; }
+#touch .tbtns.side button { width: 12vmin; height: 9vmin; border-radius: 2vmin; font-size: 2.8vmin; }
+#touch .tbtns.act { right: 16vmin; bottom: 3vmin; width: 32vmin; flex-wrap: wrap-reverse; justify-content: flex-end; }
+#touch .tbtns.act .big { width: 17vmin; height: 17vmin; font-size: 3.8vmin; background: rgba(26, 143, 136, .6); }
+#touch .tbtns.act .nitro { background: rgba(40, 110, 200, .6); }
+#rotatehint { display: none; }
+@media (orientation: portrait) {
+  body.touch #rotatehint { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+    background: #231a13; color: #f1e4c8; font: bold 22px 'Trebuchet MS', sans-serif; text-align: center; padding: 20px; }
+  body.touch #rotatehint::before { content: '⟳'; font-size: 72px; color: #e2a33a; }
+  body.touch #rotatehint small { font-weight: normal; font-size: 15px; color: #b79a74; }
+}
+/* HUD auf dem Handy verkleinern; unwichtige Anzeigen weg, damit die Knöpfe Platz haben */
+body.touch #top, body.touch #target, body.touch #console, body.touch #radar, body.touch #ranks, body.touch #rewards, body.touch #center { zoom: var(--hz, 1); }
+body.touch #overlay > * { zoom: var(--oz, 1); }
+body.touch #dmg, body.touch #console .heatseg, body.touch #console .speed, body.touch #console .repairseg, body.touch #console .turboseg { display: none; }
+body.touch #console { left: 50%; right: auto; bottom: auto; top: 64px; transform: translateX(-50%); }
+body.touch #radar { bottom: auto; right: auto; top: 96px; left: 14px; width: 180px; height: 180px; }
+body.touch #radar canvas { width: 166px; height: 166px; }
+body.touch #ranks { display: none; }
+body.touch #rewards { top: 170px; }
+body.touch #game, body.touch.playing #game { cursor: default; }
+body.touch #overlay .shop, body.touch .shoppage { -webkit-overflow-scrolling: touch; touch-action: pan-y; }
