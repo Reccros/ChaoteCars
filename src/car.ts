@@ -15,6 +15,13 @@ export interface Controls {
 }
 
 const G = 26; // Schwerkraft
+/** Sekunden auf dem Dach, bis das Auto wieder aufgestellt wird */
+export const FLIP_WAIT = 3;
+/** Ab dieser Schräglage (Bogenmaß, etwa 60°) kippt das Auto beim Aufsetzen ganz aufs Dach */
+const FLIP_TILT = 1.05;
+const NO_CTL: Controls = { throttle: 0, steer: 0, drift: false, turbo: false, jump: false, fire: false };
+/** Winkel auf -PI..PI bringen */
+const wrapAng = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** Drehpunkt der Waffe über dem Turm und Schwenkbereich nach unten/oben (Bogenmaß) */
 export const GUN_PIVOT = 0.55;
 export const PITCH_MIN = -0.6;  // etwa 35° nach unten
@@ -54,6 +61,17 @@ export class Car {
   pitchVel = 0;
   private accF = 0;
   private crestCd = 0;
+  /** Drehung in der Luft (Rollen um die Längsachse, Kippen über die Nase) und Drehgeschwindigkeit */
+  airRoll = 0; airPitch = 0;
+  airRollVel = 0; airPitchVel = 0;
+  private wasGrounded = true;
+  /** Überschlagen: liegt auf dem Dach, flipT = Sekunden bis zum Zurücksetzen */
+  flipped = false;
+  flipT = 0;
+  flippedNow = false; // gerade aufs Dach gefallen (für Sound), wird vom Spiel zurückgesetzt
+  flipSide = 1;
+  private visRoll = 0; private visPitch = 0;
+  private roofH = 2; private halfW = 1; private halfL = 2;
   /** Wie lange schon gedriftet wird (0..1): je länger, desto mehr Tempo geht verloren */
   driftLoad = 0;
   private prevFwd = 0;
@@ -119,6 +137,13 @@ export class Car {
     this.wheelBaseY = this.wheels.map(w => w.steer.position.y);
     this.wheelX = this.wheels.map(w => w.steer.position.x);
     this.wheelZ = this.wheels.map(w => w.steer.position.z);
+    // Maße der Karosserie (ohne Waffe): darauf liegt das Auto, wenn es auf dem Dach landet
+    const bb = new THREE.Box3().setFromObject(this.body);
+    if (!bb.isEmpty()) {
+      this.roofH = bb.max.y;
+      this.halfW = Math.max(-bb.min.x, bb.max.x);
+      this.halfL = Math.max(-bb.min.z, bb.max.z);
+    }
     this.suspOff = this.suspVel = this.droop = this.pitch = this.pitchVel = this.accF = 0;
     this.body.position.y = 0;
     this.turretZ = res.turretZ; this.turretY = res.turretY;
@@ -182,6 +207,10 @@ export class Car {
     this.vx = this.vz = this.vy = 0;
     this.heading = heading;
     this.grounded = true;
+    this.wasGrounded = true;
+    this.flipped = false; this.flipT = 0;
+    this.airRoll = this.airPitch = this.airRollVel = this.airPitchVel = 0;
+    this.visRoll = this.visPitch = 0;
   }
 
   respawn(x: number, z: number, heading: number) {
@@ -195,8 +224,16 @@ export class Car {
     this.group.visible = true;
   }
 
+  /** Stoß, der das Auto ins Trudeln bringt (z. B. Explosion): Drehgeschwindigkeit um Längs- und Querachse */
+  tumble(roll: number, pitch: number) {
+    if (this.flipped) return;
+    this.airRollVel += roll;
+    this.airPitchVel += pitch;
+  }
+
   step(dt: number) {
-    const c = this.ctl;
+    // Auf dem Dach geht nichts mehr: kein Gas, kein Lenken, kein Springen, keine Waffe
+    const c = this.flipped ? NO_CTL : this.ctl;
     const d = this.def;
     let grip = d.grip, drag = 0.25, accel = d.accel, maxSpeed = d.maxSpeed, steerRate = d.steer;
     this.drifting = c.drift && this.grounded;
@@ -244,6 +281,12 @@ export class Car {
     } else {
       // in der Luft lässt sich das Auto leicht drehen
       this.heading -= c.steer * steerRate * 0.35 * dt;
+    }
+    if (this.flipped && this.grounded) {
+      // Auf dem Dach rutscht das Auto schnell aus
+      const k = Math.exp(-2.8 * dt);
+      this.vx *= k; this.vz *= k;
+      fwd *= k; lat *= k;
     }
     this.fwdSpeed = fwd;
     this.latSpeed = lat;
@@ -317,8 +360,35 @@ export class Car {
         this.suspVel -= Math.min(9, this.landing * 0.45); // Landung einfedern
         this.y = gh; this.vy = 0; this.grounded = true;
         this.crestCd = 0.5;
+        this.land();
       }
     }
+
+    // Abheben: Seitwärtsrutschen und Hangneigung bringen das Auto ins Rollen, schnelles Abheben kippt die Nase
+    if (this.wasGrounded && !this.grounded && !this.flipped) {
+      const [gx, gz] = gradAt(this.x, this.z);
+      const side = gx * this.fz - gz * this.fx; // Seitenneigung des Hangs
+      this.airRollVel += clamp(lat * 0.14 + side * this.speed * 0.25, -5, 5);
+      this.airPitchVel += clamp(this.speed * 0.008, 0, 0.45);
+    }
+    if (!this.grounded && !this.flipped) {
+      this.airRoll += this.airRollVel * dt;
+      this.airPitch += this.airPitchVel * dt;
+      this.airRollVel *= Math.exp(-0.3 * dt);
+      this.airPitchVel *= Math.exp(-0.3 * dt);
+    }
+    // Explosion am Boden ohne Abheben: Drehimpuls verfällt
+    if (this.grounded && !this.flipped) { this.airRollVel = this.airPitchVel = 0; }
+    if (this.flipped) {
+      this.flipT -= dt;
+      if (this.flipT <= 0) {
+        // nach der Wartezeit wieder auf die Räder stellen, an derselben Stelle
+        this.placeAt(this.x, this.z, this.heading);
+        this.invuln = Math.max(this.invuln, 1);
+        this.suspVel = -3;
+      }
+    }
+    this.wasGrounded = this.grounded;
 
     this.crestCd -= dt;
     this.fireCd -= dt;
@@ -326,6 +396,26 @@ export class Car {
     if (this.overheated && this.heat < 0.35) this.overheated = false;
     this.invuln = Math.max(0, this.invuln - dt);
     this.wheelSpin += fwd * dt / 0.7;
+  }
+
+  /** Aufsetzen: zu schief gelandet = Überschlag aufs Dach, sonst fängt die Federung das Auto ab */
+  private land() {
+    if (this.flipped) return;
+    const r = wrapAng(this.airRoll), p = wrapAng(this.airPitch);
+    if (Math.abs(r) > FLIP_TILT || Math.abs(p) > FLIP_TILT * 1.3) {
+      this.flipped = true;
+      this.flippedNow = true;
+      this.flipT = FLIP_WAIT;
+      this.flipSide = Math.abs(r) >= Math.abs(p) * 0.77 ? Math.sign(r || 1) : 0;
+      // Überschlag frisst Tempo
+      this.vx *= 0.55; this.vz *= 0.55;
+    } else {
+      // schief gelandet, aber noch auf den Rädern: kräftig einfedern
+      this.suspVel -= (Math.abs(r) + Math.abs(p)) * 6;
+    }
+    this.airRoll = r; this.airPitch = p;
+    this.airRollVel = this.airPitchVel = 0;
+    if (!this.flipped) { this.airRoll = this.airPitch = 0; }
   }
 
   syncVisual(time: number, dt: number) {
@@ -343,8 +433,24 @@ export class Car {
     // Rohr weich nach oben/unten schwenken
     this.shownPitch += (this.aimPitch - this.shownPitch) * (1 - Math.exp(-18 * dt));
     if (this.gun) this.gun.rotation.x = -this.shownPitch;
-    const roll = clamp(this.latSpeed * 0.012, -0.12, 0.12);
-    this.body.rotation.z = roll;
+    const roll = this.flipped ? 0 : clamp(this.latSpeed * 0.012, -0.12, 0.12);
+    // Drehung in der Luft und Überschlag: auf dem Dach liegt das Auto um 180° gedreht
+    {
+      const k = Math.min(dt, 0.05);
+      let tr = this.airRoll, tp = this.airPitch;
+      if (this.flipped) {
+        if (this.flipSide !== 0) { tr = this.flipSide * Math.PI; tp = 0; }
+        else { tr = 0; tp = Math.sign(this.airPitch || 1) * Math.PI; }
+      }
+      const fast = this.flipped || !this.grounded ? 9 : 14;
+      // in der Luft genau folgen, sonst auf kürzestem Weg weiterrollen (nie zurückdrehen)
+      if (!this.grounded && !this.flipped && this.isPlayer) { this.visRoll = tr; this.visPitch = tp; }
+      else {
+        this.visRoll += wrapAng(tr - this.visRoll) * (1 - Math.exp(-fast * k));
+        this.visPitch += wrapAng(tp - this.visPitch) * (1 - Math.exp(-fast * k));
+      }
+    }
+    this.body.rotation.z = roll + this.visRoll;
     {
       // Feder-Dämpfer: Karosserie schwingt, Räder bleiben am Boden und hängen in der Luft aus
       const t = this.travel, k = Math.min(dt, 0.05);
@@ -358,16 +464,23 @@ export class Car {
       this.pitch = clamp(this.pitch + this.pitchVel * k, -0.12, 0.16);
       this.suspVel += (-160 * this.suspOff - 11 * this.suspVel) * k;
       this.suspOff = clamp(this.suspOff + this.suspVel * k, -t, t * 0.6);
-      this.droop += ((this.grounded ? 0 : t) - this.droop) * (1 - Math.exp(-8 * k));
+      this.droop += ((this.grounded && !this.flipped ? 0 : t) - this.droop) * (1 - Math.exp(-8 * k));
       const air = this.grounded ? 0 : clamp(-this.vy * 0.02, -0.3, 0.3);
-      this.body.rotation.x = this.pitch + air;
+      this.body.rotation.x = this.pitch + air + this.visPitch;
       // Beim Eintauchen sinkt die Karosserie insgesamt etwas tiefer in die Federn
       const sink = Math.abs(this.pitch) * 0.45;
-      this.body.position.y = this.suspOff - sink;
+      // Gedrehtes Auto anheben, damit es auf Seite, Nase oder Dach liegt statt im Boden
+      const vr = Math.abs(wrapAng(this.visRoll)), vp = Math.abs(wrapAng(this.visPitch));
+      const lift = Math.max(
+        (1 - Math.cos(vr)) / 2 * this.roofH + Math.sin(Math.min(vr, Math.PI)) * this.halfW * 0.9,
+        (1 - Math.cos(vp)) / 2 * this.roofH + Math.sin(Math.min(vp, Math.PI)) * this.halfL * 0.8,
+      );
+      this.body.position.y = this.suspOff - sink + lift;
+      this.turret.visible = Math.cos(this.visRoll) * Math.cos(this.visPitch) > -0.3; // auf dem Dach steckt die Waffe unten
       // Räder gleichen Nicken und Wanken aus, damit sie auf dem Boden bleiben und die Karosserie sich darüber neigt
       const sp = Math.sin(this.pitch), sr = Math.sin(roll);
       this.wheels.forEach((w, i) => {
-        const comp = this.grounded ? this.wheelZ[i] * sp - this.wheelX[i] * sr : 0;
+        const comp = this.grounded && !this.flipped ? this.wheelZ[i] * sp - this.wheelX[i] * sr : 0;
         w.steer.position.y = this.wheelBaseY[i] - this.suspOff + sink - this.droop + clamp(comp, -t, t * 1.4);
       });
     }

@@ -65,6 +65,8 @@ export class Remotes {
       c.vx = s.vx; c.vz = s.vz; c.vy = s.vy;
       c.hp = s.hp; c.maxHp = s.maxHp; c.alive = s.alive;
       c.boosting = s.boost;
+      const tb = s.tb ?? [0, 0, 0, 1];
+      c.airRoll = tb[0]; c.airPitch = tb[1]; c.flipped = tb[2] === 1; c.flipSide = tb[3];
       c.grounded = c.y - heightAt(c.x, c.z) < 0.6;
       c.fwdSpeed = c.vx * c.fx + c.vz * c.fz;
       c.latSpeed = c.vx * c.fz - c.vz * c.fx;

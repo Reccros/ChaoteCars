@@ -119,7 +119,7 @@ export class Game {
     if (this.net.connected && this.netT <= 0) {
       this.netT = 1 / 15;
       const p = this.player;
-      this.net.send({ t: 's', s: { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), vx: +p.vx.toFixed(2), vz: +p.vz.toFixed(2), vy: +p.vy.toFixed(2), veh: p.def.id, wpn: p.weapon, hp: Math.round(p.hp), maxHp: p.maxHp, alive: p.alive, aim: +p.aimAngle.toFixed(3), ap: +p.aimPitch.toFixed(3), boost: p.boosting, rep: p.repairT > 0 } });
+      this.net.send({ t: 's', s: { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), vx: +p.vx.toFixed(2), vz: +p.vz.toFixed(2), vy: +p.vy.toFixed(2), veh: p.def.id, wpn: p.weapon, hp: Math.round(p.hp), maxHp: p.maxHp, alive: p.alive, aim: +p.aimAngle.toFixed(3), ap: +p.aimPitch.toFixed(3), boost: p.boosting, rep: p.repairT > 0, tb: [+p.airRoll.toFixed(2), +p.airPitch.toFixed(2), p.flipped ? 1 : 0, p.flipSide] } });
     }
     this.lastHitT -= dt;
     // nicht durch Mitspieler hindurchfahren
@@ -223,7 +223,9 @@ export class Game {
       c.landing = 0;
       if (c.jumped) { sfx.jump(this.vol(c)); this.jumpDust(c); }
       c.jumped = false;
-      if (c.ctl.fire && c.weapon && c.fireCd <= 0 && !c.overheated) this.fire(c);
+      if (c.flippedNow) { sfx.crash(this.vol(c)); this.sparks(c.x, c.y + 0.5, c.z, 14, 0xffc94a); if (c.isPlayer) this.hud.fritz('Überschlagen!', 2); }
+      c.flippedNow = false;
+      if (c.ctl.fire && c.weapon && c.fireCd <= 0 && !c.overheated && !c.flipped) this.fire(c);
       if (c.hp < 40) this.smoke(c, dt);
       if (c.boosting && !c.wasBoosting) sfx.nitro(this.vol(c));
       c.wasBoosting = c.boosting;
@@ -750,6 +752,8 @@ export class Game {
         const nx = (c.x - x) / (d || 1), nz = (c.z - z) / (d || 1);
         c.vx += nx * 26 * k; c.vz += nz * 26 * k;
         if (c.grounded) { c.grounded = false; c.vy = 7 + 12 * k; }
+        // und bringt es ins Trudeln: nah dran landet man leicht auf dem Dach
+        c.tumble((Math.random() < 0.5 ? -1 : 1) * (1.5 + Math.random() * 3.5) * k, (Math.random() - 0.5) * 3 * k);
       }
     }
     this.boom(x, y, z, size, hitSomething);

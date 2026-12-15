@@ -408,7 +408,7 @@ function frame(now: number) {
 
   if (state === 'play') {
     game.update(dt, readInput());
-    hud.center(p.alive ? '' : `Verschrottet! Zurück in ${Math.ceil(p.respawnT)}…`);
+    hud.center(!p.alive ? `Verschrottet! Zurück in ${Math.ceil(p.respawnT)}…` : p.flipped ? `Auf dem Dach! Zurückgesetzt in ${Math.ceil(p.flipT)}…` : '');
   }
   engineSound(dt);
 
