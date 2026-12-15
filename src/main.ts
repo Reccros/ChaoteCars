@@ -13,6 +13,7 @@ import { shopThumbs, thumbsReady, warmThumbs } from './preview';
 import { Post } from './post';
 import { BTN, Pad, PadNav } from './gamepad';
 import { MAX_PLATES, plateDef, type PlateId } from './plates';
+import { levelOf } from './level';
 import { QUALITY_RATIO, SIGHT_FAR, defaultSettings, loadSettings, storeSettings, type Settings } from './settings';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -156,6 +157,7 @@ addEventListener('keydown', (e) => {
   keys.add(e.code);
   if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Tab') e.preventDefault();
   if (e.repeat) return;
+  if (e.code === 'Tab') { hud.rankVisible = !hud.rankVisible; rankT = 0; }
   if (e.code === 'KeyM') hud.fritz(sfx.toggleMute() ? 'Ton aus.' : 'Ton wieder an!', 2);
   if (e.code === 'KeyH' && state === 'play') sfx.horn();
   if (e.code === 'KeyR' && state === 'play') game.startRepair();
@@ -578,6 +580,7 @@ const camPos = new THREE.Vector3(0, 60, 60);
 const camLook = new THREE.Vector3();
 const tmpV = new THREE.Vector3();
 let last = performance.now();
+let rankT = 0;
 let devCam: number[] | null = null;
 
 function frame(now: number) {
@@ -636,6 +639,19 @@ function frame(now: number) {
   hud.bars(p, save);
   hud.damage(p, performance.now() / 1000);
   hud.wallet(save, game.sessionTowers, game.cratesLeft, game.crates.length);
+  hud.level(save.xp);
+  rankT -= dt;
+  if (rankT <= 0) {
+    rankT = 0.5;
+    const st = game.sessionStats;
+    const rows = [{ name: game.net.name || localStorage.getItem('blechbrand-name') || 'Du', lv: levelOf(save.xp).level, k: st.kills, t: game.sessionTowers, c: st.crates, d: st.deaths, me: true, npc: false }];
+    for (const r of game.remotes.list.values()) {
+      const s = r.s.st ?? [0, 0, 0, 0];
+      rows.push({ name: r.name, lv: r.s.lv ?? 1, k: s[0], t: s[1], c: s[2], d: s[3], me: false, npc: false });
+    }
+    for (const n of game.npcs) rows.push({ name: 'Army Truck', lv: 0, k: 0, t: 0, c: n.crates, d: n.car.deaths, me: false, npc: true });
+    hud.ranks(rows);
+  }
   hud.online(game.net.connected, game.remotes.list.size + 1, game.net.max, game.net.full);
   hud.update(dt);
   hud.target(p, game.towers, game.remotes.list.values());

@@ -85,7 +85,7 @@ export class Remotes {
       const on = r.seen && this.v.z < 1 && Math.abs(this.v.x) < 1.1 && Math.abs(this.v.y) < 1.1;
       r.label.style.display = on ? 'block' : 'none';
       if (on) {
-        r.label.textContent = r.name;
+        r.label.textContent = s.lv ? `${r.name}  · Lv ${s.lv}` : r.name;
         r.label.style.transform = `translate(-50%, -100%) translate(${((this.v.x + 1) / 2) * innerWidth}px, ${((1 - this.v.y) / 2) * innerHeight}px)`;
       }
     }

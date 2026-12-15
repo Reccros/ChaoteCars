@@ -9,6 +9,8 @@ import { Explosions, boomRadius, type BoomSize } from './explosions';
 import { M } from './carmodels';
 import { Car, PITCH_MIN, PITCH_MAX, type Controls } from './car';
 import { Tower, TOWER_RANGE } from './tower';
+import { ArmyTruckAI } from './npc';
+import { XP, levelOf, levelReward } from './level';
 import { activeAmmo, ammoDef, ammoOf, weaponDef, type WeaponId } from './weapons';
 import { storeSave, type SaveData } from './save';
 import { clamp, mesh, wrapAngle } from './render';
@@ -92,6 +94,9 @@ export class Game {
   private sphereGeo = new THREE.IcosahedronGeometry(1, 1);
   private sparkGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
   private v3 = new THREE.Vector3();
+  npcs: ArmyTruckAI[] = [];
+  private npcBar: HpBar | null = null;
+  private npcLabel: HTMLDivElement | null = null;
 
   constructor(private scene: THREE.Scene, private camera: THREE.Camera, private hud: Hud, public save: SaveData) {
     this.arena = new Arena(scene);
@@ -100,6 +105,18 @@ export class Game {
     this.player.setPlates(save.plates);
     this.player.hp = this.player.maxHp;
     this.cars.push(this.player);
+    // KI-Laster: fährt herum und sammelt Kisten
+    {
+      const t = new Car('Army Truck', false, scene, 'brummbaer');
+      t.npc = true;
+      t.setWeapon('schrot');
+      this.cars.push(t);
+      this.npcs.push(new ArmyTruckAI(t));
+      this.npcBar = new HpBar(scene, 4, 0.4);
+      this.npcLabel = document.createElement('div');
+      this.npcLabel.className = 'name-tag npc';
+      document.getElementById('hud')!.appendChild(this.npcLabel);
+    }
     for (const [x, z, kind] of this.arena.towerSpots) this.towers.push(new Tower(x, z, scene, kind));
     this.booms = new Explosions(scene);
     this.swarm = new Nanobots(scene);
@@ -125,7 +142,7 @@ export class Game {
     if (this.net.connected && this.netT <= 0) {
       this.netT = 1 / 15;
       const p = this.player;
-      this.net.send({ t: 's', s: { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), vx: +p.vx.toFixed(2), vz: +p.vz.toFixed(2), vy: +p.vy.toFixed(2), veh: p.def.id, wpn: p.weapon, hp: Math.round(p.hp), maxHp: p.maxHp, alive: p.alive, aim: +p.aimAngle.toFixed(3), ap: +p.aimPitch.toFixed(3), boost: p.boosting, rep: p.repairT > 0, tb: [+p.airRoll.toFixed(2), +p.airPitch.toFixed(2), p.flipped ? 1 : 0, p.flipSide] } });
+      this.net.send({ t: 's', s: { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), vx: +p.vx.toFixed(2), vz: +p.vz.toFixed(2), vy: +p.vy.toFixed(2), veh: p.def.id, wpn: p.weapon, hp: Math.round(p.hp), maxHp: p.maxHp, alive: p.alive, aim: +p.aimAngle.toFixed(3), ap: +p.aimPitch.toFixed(3), boost: p.boosting, rep: p.repairT > 0, tb: [+p.airRoll.toFixed(2), +p.airPitch.toFixed(2), p.flipped ? 1 : 0, p.flipSide], lv: levelOf(this.save.xp).level, st: [this.sessionStats.kills, this.sessionTowers, this.sessionStats.crates, this.sessionStats.deaths] } });
     }
     this.lastHitT -= dt;
     // nicht durch Mitspieler hindurchfahren
@@ -168,6 +185,8 @@ export class Game {
       sfx.hitMetal(0.6);
     } else if (m.t === 'kill') {
       if (m.by === this.net.id) {
+        this.sessionStats.kills++;
+        this.addXp(XP.abschuss);
         this.save.silber += 25;
         storeSave(this.save);
         this.hud.reward(25, 0, 'Abschuss');
@@ -205,10 +224,17 @@ export class Game {
     this.shots = []; this.fireballs = []; this.rockets = []; this.fires = []; this.particles = [];
     for (const t of this.towers) t.setAlive(true);
     this.sessionTowers = 0;
+    this.sessionStats = { kills: 0, crates: 0, deaths: 0 };
     this.resetCrates();
     const [x, z] = this.safeSpawn();
     this.player.respawn(x, z, Math.atan2(-x, -z));
     this.player.invuln = 0;
+    for (const n of this.npcs) {
+      const sp = this.arena.spawnPoints.find(([sx, sz]) => Math.hypot(sx - x, sz - z) > 150) ?? this.arena.spawnPoints[1];
+      n.car.respawn(sp[0], sp[1], Math.atan2(-sp[0], -sp[1]));
+      n.car.invuln = 0;
+      n.crates = 0;
+    }
     this.player.repairT = 0; this.player.repairCd = 0;
   }
 
@@ -221,6 +247,9 @@ export class Game {
     } else {
       Object.assign(p.ctl, { throttle: 0, steer: 0, drift: false, turbo: false, jump: false, fire: false });
     }
+
+    const world = { solids: this.arena.solids, crates: this.crates, towers: this.towers, player: p, time: this.time };
+    for (const n of this.npcs) n.update(dt, world);
 
     for (const c of this.cars) {
       if (!c.alive) continue;
@@ -247,6 +276,7 @@ export class Game {
       }
     }
 
+    this.collideLocalCars();
     this.updateTowers(dt);
     this.updateShots(dt);
     this.updateRockets(dt);
@@ -281,7 +311,7 @@ export class Game {
       let target: Car | null = null, best = t.def.range;
       if (this.nades.isBlind(t)) { t.update(dt, false, this.time); t.cooldown -= dt; continue; } // geblendet
       for (const c of this.cars) {
-        if (!c.alive || c.invuln > 0) continue;
+        if (!c.alive || c.invuln > 0 || c.npc) continue; // der KI-Laster wird von Türmen in Ruhe gelassen
         if (this.nades.hidden(t.x, t.z, c.x, c.z)) continue; // im Rauch nicht zu sehen
         const d = Math.hypot(c.x - t.x, c.z - t.z);
         if (d < best) { best = d; target = c; }
@@ -398,6 +428,7 @@ export class Game {
       this.save.gold += t.def.gold;
       this.save.towers++;
       this.sessionTowers++;
+      this.addXp(t.kind === 'stark' ? XP.goldturm : t.kind === 'feuer' ? XP.feuerturm : XP.turm);
       storeSave(this.save);
       this.hud.reward(t.def.silber, t.def.gold, t.kind === 'stark' ? 'Goldturm zerstört' : t.kind === 'feuer' ? 'Feuerturm zerstört' : 'Turm zerstört');
       if (t.def.gold > 0) setTimeout(() => sfx.coins(), 250);
@@ -425,6 +456,33 @@ export class Game {
         // kein Eigenschaden beim Dagegenfahren (Wunsch des Nutzers)
         this.sparks(c.x - nx * c.radius, c.y + 1, c.z - nz * c.radius, 14, 0xffc94a);
         sfx.crash(this.vol(c) * Math.min(1, impact / 22));
+      }
+    }
+  }
+
+  /** Spieler und KI-Laster stoßen sich ab; Rammen macht weiterhin Schaden (nur Hindernisse und Stürze nicht) */
+  private collideLocalCars() {
+    for (let i = 0; i < this.cars.length; i++) for (let j = i + 1; j < this.cars.length; j++) {
+      const a = this.cars[i], b = this.cars[j];
+      if (!a.alive || !b.alive || Math.abs(a.y - b.y) > 2.5) continue;
+      const dx = a.x - b.x, dz = a.z - b.z, d = Math.hypot(dx, dz), min = a.radius + b.radius;
+      if (d >= min || d < 1e-4) continue;
+      const nx = dx / d, nz = dz / d, push = (min - d) / 2;
+      a.x += nx * push; a.z += nz * push; b.x -= nx * push; b.z -= nz * push;
+      const vn = (a.vx - b.vx) * nx + (a.vz - b.vz) * nz;
+      if (vn >= 0) continue;
+      // Impuls nach Masse aufteilen: der schwere Laster schiebt, der leichte fliegt
+      const ma = a.mass, mb = b.mass, jn = -1.3 * vn / (1 / ma + 1 / mb);
+      a.vx += (jn / ma) * nx; a.vz += (jn / ma) * nz; b.vx -= (jn / mb) * nx; b.vz -= (jn / mb) * nz;
+      const impact = -vn;
+      if (impact > 9) {
+        // wer schneller auf den anderen zufährt, teilt mehr aus
+        const va = -(a.vx * nx + a.vz * nz), vb = b.vx * nx + b.vz * nz;
+        const base = (impact - 7) * 1.2;
+        this.damage(b, base * a.def.ramBonus * (0.5 + Math.max(0, va) / (impact + 1)), a);
+        this.damage(a, base * b.def.ramBonus * (0.5 + Math.max(0, vb) / (impact + 1)), b);
+        this.sparks((a.x + b.x) / 2, (a.y + b.y) / 2 + 1, (a.z + b.z) / 2, 12, 0xffc94a);
+        sfx.crash(this.vol(a) * Math.min(1, impact / 22));
       }
     }
   }
@@ -569,6 +627,7 @@ export class Game {
       }
     }
     mul *= def.power;
+    if (c.npc) mul *= 0.55; // der Laster schießt schwächer als der Spieler
     c.fireCd = def.cooldown;
     c.heat += def.heat * heatMul;
     if (c.heat >= 1) { c.heat = 1; c.overheated = true; }
@@ -648,6 +707,19 @@ export class Game {
         }
       }
       if (!dead && s.owner) {
+        // Spieler gegen KI-Laster und umgekehrt
+        for (const c of this.cars) {
+          if (!c.alive || c === s.owner || !(c.npc || s.owner.npc)) continue;
+          if ((c.x - s.x) ** 2 + (c.y + 1.2 - s.y) ** 2 + (c.z - s.z) ** 2 < (c.radius + 0.4) ** 2) {
+            this.damage(c, s.dmg, s.owner);
+            this.sparks(s.x, s.y, s.z, 4, 0xffb04a);
+            sfx.hitMetal(this.vol(c) * 0.6);
+            dead = true;
+            break;
+          }
+        }
+      }
+      if (!dead && s.owner && !s.owner.npc) {
         // Spielergeschoss: trifft Türme
         for (const t of this.towers) {
           if (!t.alive || s.y < t.baseY || s.y > t.baseY + t.def.height + 2) continue;
@@ -805,6 +877,16 @@ export class Game {
       }
       this.fx({ k: 'boom', x: +x.toFixed(1), y: +y.toFixed(1), z: +z.toFixed(1), size });
     }
+    if (!hurtCars && by) {
+      // Raketen und Explosionen des Spielers treffen den KI-Laster (und umgekehrt)
+      for (const c of this.cars) {
+        if (!c.alive || c === by || !(c.npc || by.npc)) continue;
+        const d = Math.hypot(c.x - x, c.z - z);
+        if (d > radius + c.radius) continue;
+        hitSomething = true;
+        this.damage(c, dmg * 0.8 * (1 - d / (radius + c.radius)), by);
+      }
+    }
     if (hurtCars) {
       for (const c of this.cars) {
         const d = Math.hypot(c.x - x, c.z - z);
@@ -836,11 +918,39 @@ export class Game {
   }
 
   // ---------- Spieler ----------
-  damage(c: Car, amount: number) {
+  damage(c: Car, amount: number, by: Car | null = null) {
     if (!c.alive || c.invuln > 0 || amount <= 0) return;
     c.hp -= amount;
-    if (c.hp <= 0) this.kill(c);
+    if (c.npc) this.npcs.find((n) => n.car === c)?.provoked(by);
+    if (c.hp <= 0) {
+      this.kill(c);
+      if (c.npc && by?.isPlayer) {
+        this.save.silber += 40;
+        storeSave(this.save);
+        this.sessionStats.kills++;
+        this.addXp(XP.truck);
+        this.hud.reward(40, 0, 'Army Truck');
+        this.hud.fritz('Den Army Truck hast du verschrottet! +40 Silber', 3);
+      }
+    }
   }
+  /** Erfahrung gutschreiben; beim Levelaufstieg gibt es Silber (und alle 5 Level ein Gold) */
+  addXp(n: number) {
+    const before = levelOf(this.save.xp).level;
+    this.save.xp += n;
+    const after = levelOf(this.save.xp).level;
+    for (let l = before + 1; l <= after; l++) {
+      const r = levelReward(l);
+      this.save.silber += r.silber; this.save.gold += r.gold;
+      this.hud.reward(r.silber, r.gold, `Level ${l}!`);
+      this.hud.fritz(`LEVEL ${l}! Du wirst immer gefährlicher. +${r.silber} Silber${r.gold ? ' und 1 Gold' : ''}`, 3.5);
+      sfx.buy();
+    }
+    storeSave(this.save);
+  }
+
+  /** Zahlen dieser Sitzung für die Rangliste */
+  sessionStats = { kills: 0, crates: 0, deaths: 0 };
 
   // ---------- Nanobot-Reparatur ----------
   /** Taste R: Nanobot-Schwarm ausschicken. Gibt false zurück, wenn es gerade nicht geht. */
@@ -879,8 +989,9 @@ export class Game {
     c.alive = false;
     c.hp = 0;
     c.deaths++;
-    c.respawnT = 4;
+    c.respawnT = c.npc ? 25 : 4;
     c.group.visible = false;
+    if (c.isPlayer) this.sessionStats.deaths++;
     this.boom(c.x, c.y + 0.8, c.z, 'gross');
     if (c.isPlayer) {
       if (this.lastHitT > 0 && this.lastHitBy) this.net.send({ t: 'kill', by: this.lastHitBy });
@@ -966,8 +1077,23 @@ export class Game {
       const d = Math.hypot(c.x - p.x, c.z - p.z);
       if (d < nd) { nd = d; near = c; }
     }
+    // KI-Laster sammeln auch Kisten ein (ohne Silber für den Spieler)
+    for (const n of this.npcs) {
+      const c = n.car;
+      if (!c.alive) continue;
+      for (const k of this.crates) {
+        if (k.taken || Math.hypot(k.x - c.x, k.z - c.z) > 4 || c.y > heightAt(k.x, k.z) + 3.5) continue;
+        k.taken = true; k.respawn = CRATE_RESPAWN; k.mesh.visible = false;
+        n.crates++;
+        for (let i = 0; i < 10; i++) this.particle(k.x, heightAt(k.x, k.z) + 1, k.z, (Math.random() - 0.5) * 12, 4 + Math.random() * 6, (Math.random() - 0.5) * 12, 0.9, 0.3, 0xc9a06a, 0, 22, false);
+        if (this.vol(c) > 0.4) sfx.crate();
+        if (k === near) near = null;
+      }
+    }
     if (!near || !p.alive) return;
     if (nd > 3.5 || p.y > heightAt(near.x, near.z) + 3.5) return;
+    this.sessionStats.crates++;
+    this.addXp(XP.kiste);
     // Kiste zerschlagen: zufällige kleine Menge Silber
     near.taken = true;
     near.respawn = CRATE_RESPAWN;
@@ -1078,6 +1204,20 @@ export class Game {
   private towerBars = new Map<Tower, HpBar>();
   /** Lebensleisten über Türmen und Tanks */
   private updateBars() {
+    for (const n of this.npcs) {
+      const c = n.car;
+      this.npcBar?.set(c.hp / c.maxHp, c.x, c.y + 4.6, c.z, c.alive);
+      if (this.npcLabel) {
+        this.v3.set(c.x, c.y + 5.6, c.z).project(this.camera);
+        const d = Math.hypot(c.x - this.player.x, c.z - this.player.z);
+        const on = c.alive && d < 140 && this.v3.z < 1 && Math.abs(this.v3.x) < 1.1 && Math.abs(this.v3.y) < 1.1;
+        this.npcLabel.style.display = on ? 'block' : 'none';
+        if (on) {
+          this.npcLabel.textContent = n.mode === 'wehren' ? 'Army Truck (wütend!)' : 'Army Truck';
+          this.npcLabel.style.transform = `translate(-50%, -100%) translate(${((this.v3.x + 1) / 2) * innerWidth}px, ${((1 - this.v3.y) / 2) * innerHeight}px)`;
+        }
+      }
+    }
     for (const t of this.towers) {
       let b = this.towerBars.get(t);
       if (!b) { b = new HpBar(this.scene, t.radius * 1.4, 0.9); this.towerBars.set(t, b); }
@@ -1114,6 +1254,7 @@ export class Game {
     this.spawnFire(t.x, t.z, by ?? this.player);
     if (by?.isPlayer) {
       this.hud.fritz('HEILIGE BLECHDOSE! Das ganze Tanklager ist hochgegangen!', 3);
+      this.addXp(XP.tank);
       this.logDestroy('tank');
     }
   }

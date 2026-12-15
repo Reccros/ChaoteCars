@@ -45,6 +45,8 @@ export class Car {
   hp = 100; maxHp = 100;
   /** angeschraubte Panzerplatten (nur beim eigenen Auto) */
   plates: PlateStock = emptyPlates();
+  /** KI-Fahrer (Army Truck) */
+  npc = false;
   private plateGroup = new THREE.Group();
   heat = 0; overheated = false;
   turbo = 0; // Rest des laufenden Nitro-Schubs (1 = gerade gezündet, 0 = aus)

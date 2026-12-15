@@ -19,11 +19,12 @@ export interface SaveData {
   wv: number;       // Version der Waffenliste (2 = Silber- und Gold-Versionen)
   grenades: GrenadeStock; // Rauch- und Blendgranaten
   nitro: number;    // Nitro-Schübe auf Lager
+  xp: number;       // gesammelte Erfahrungspunkte (Level siehe level.ts)
   plates: PlateStock; // angeschraubte Panzerplatten (Silber = Stahl, Gold = Verbund), zusammen höchstens 10
 }
 
 const KEY = 'blechbrand-save-v1';
-const fresh = (): SaveData => ({ silber: 150, gold: 0, owned: [], equipped: null, towers: 0, vehicle: 'rostbueffel', ownedCars: ['rostbueffel'], bestLap: null, ammo: emptyAmmo(), ammoSel: 'standard', wv: 2, grenades: emptyGrenades(), nitro: 3, plates: emptyPlates() });
+const fresh = (): SaveData => ({ silber: 150, gold: 0, owned: [], equipped: null, towers: 0, vehicle: 'rostbueffel', ownedCars: ['rostbueffel'], bestLap: null, ammo: emptyAmmo(), ammoSel: 'standard', wv: 2, grenades: emptyGrenades(), nitro: 3, plates: emptyPlates(), xp: 0 });
 
 export function loadSave(): SaveData {
   try {
@@ -59,6 +60,14 @@ export function loadSave(): SaveData {
         if ((s.ownedCars as string[]).includes('senfdose')) s.silber += 500;
         s.ownedCars = s.ownedCars.filter((id) => known.has(id));
         if (!known.has(s.vehicle)) s.vehicle = 'rostbueffel';
+        storeSave(s);
+      }
+      // Brummbär fährt seit 15.12.2026 nur noch als KI-Laster: Kaufpreis zurück
+      if ((s.ownedCars as string[]).includes('brummbaer')) {
+        const b = VEHICLES.find((v) => v.id === 'brummbaer')!;
+        if (b.currency === 'gold') s.gold += b.price; else s.silber += b.price;
+        s.ownedCars = s.ownedCars.filter((id) => id !== 'brummbaer');
+        if (s.vehicle === 'brummbaer') s.vehicle = 'rostbueffel';
         storeSave(s);
       }
       // ältere Spielstände: das gerade gefahrene Auto bleibt in der Garage

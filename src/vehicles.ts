@@ -24,6 +24,8 @@ export interface VehicleDef {
   color: number;
   price: number;
   currency: 'silber' | 'gold';
+  /** nur als KI-Fahrer unterwegs, nicht im Shop */
+  npc?: boolean;
 }
 
 export const VEHICLES: VehicleDef[] = [
@@ -38,7 +40,7 @@ export const VEHICLES: VehicleDef[] = [
     maxHp: 100, maxSpeed: 38, accel: 23, grip: 7, steer: 2.7, mass: 1.4, radius: 1.8, turboCharge: 1, jump: 10.5, airJumps: 0, nitro: { power: 1.9, top: 1.45, burn: 0.33 }, ramBonus: 1.25, gears: 4, color: 0xd9a21e, price: 0, currency: 'silber',
   },
   {
-    id: 'brummbaer', name: 'Brummbär', klasse: 'Lastwagen', desc: 'Rammbock auf Rädern: schwerster Wagen, doppelter Rammschaden, schiebt alles weg. Dafür nur 3 Gänge, lahm, träge in Kurven und klebt am Boden.',
+    id: 'brummbaer', name: 'Army Truck', klasse: 'KI-Lastwagen', npc: true, desc: 'Militärlaster, der von selbst durch den Glutkessel fährt und Kisten einsammelt. Greift keine Türme an, wehrt sich aber, wenn man ihn beschießt.',
     stars: { tempo: 1, panzerung: 5, masse: 5, sprung: 1, nitro: 2 },
     maxHp: 175, maxSpeed: 29, accel: 16, grip: 8, steer: 2.0, mass: 2.7, radius: 2.1, turboCharge: 0.8, jump: 7.5, airJumps: 0, nitro: { power: 2.4, top: 1.25, burn: 0.2 }, ramBonus: 2.0, gears: 3, color: 0x5d6e3a, price: 16, currency: 'gold',
   },

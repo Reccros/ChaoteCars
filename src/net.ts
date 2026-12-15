@@ -7,6 +7,8 @@ export interface NetState {
   veh: string; wpn: string | null; hp: number; maxHp: number; alive: boolean; aim: number; ap?: number; boost: boolean; rep?: boolean;
   /** Trudeln/Überschlag: Rollen, Kippen, auf dem Dach (1/0), Seite */
   tb?: [number, number, number, number];
+  /** Level und Zahlen dieser Sitzung für die Rangliste: Abschüsse, Türme, Kisten, Tode */
+  lv?: number; st?: [number, number, number, number];
 }
 export interface Peer { id: number; name: string; s: NetState; }
 type Handler = (m: any) => void;

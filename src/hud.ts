@@ -8,6 +8,7 @@ import { AMMO, WEAPONS, WEAPON_KINDS, activeAmmo, ammoDef, ammoOf, ammoPrice, we
 import type { RemoteCar } from './remotes';
 import { NITRO_PACKS, VEHICLES } from './vehicles';
 import { Chat } from './chat';
+import { levelOf } from './level';
 import { MAX_PLATES, PLATES, plateAccelMul, plateHp, plateLoad, plateSpeedMul } from './plates';
 import { REPAIR_COOLDOWN } from './nanobots';
 
@@ -192,6 +193,47 @@ export class Hud {
     this.silber.textContent = String(save.silber);
     this.gold.textContent = String(save.gold);
     this.towers.textContent = String(sessionTowers);
+  }
+
+  // ---------- Level und Rangliste ----------
+  private lvlBox = (() => {
+    const s = document.createElement('span');
+    s.className = 'tw lvl';
+    s.innerHTML = '<i>Level</i><b>1</b><em class="xpbar"><u></u></em>';
+    $('top').appendChild(s);
+    return s;
+  })();
+  private lvlShown = '';
+  level(xp: number) {
+    const { level, into, need } = levelOf(xp);
+    const key = `${level}:${into}`;
+    if (key === this.lvlShown) return;
+    this.lvlShown = key;
+    this.lvlBox.querySelector('b')!.textContent = String(level);
+    (this.lvlBox.querySelector('u') as HTMLElement).style.width = `${Math.round((into / need) * 100)}%`;
+    this.lvlBox.title = `${into} / ${need} EP bis Level ${level + 1}`;
+  }
+
+  private rankEl = (() => {
+    const d = document.createElement('div');
+    d.id = 'ranks';
+    d.className = 'steel';
+    $('hud').appendChild(d);
+    return d;
+  })();
+  rankVisible = true;
+  /** Rangliste dieser Sitzung (Lobby): Punkte = Abschüsse ×100 + Türme ×50 + Kisten ×10 − Tode ×25 */
+  ranks(rows: { name: string; lv: number; k: number; t: number; c: number; d: number; me?: boolean; npc?: boolean }[]) {
+    this.rankEl.style.display = this.rankVisible ? 'block' : 'none';
+    if (!this.rankVisible) return;
+    const pts = (r: typeof rows[0]) => Math.max(0, r.k * 100 + r.t * 50 + r.c * 10 - r.d * 25);
+    rows.sort((a, b) => pts(b) - pts(a));
+    const esc = (s: string) => s.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]!);
+    const html = `<i>Rangliste dieser Runde <small>(Tab)</small></i><table>
+      <tr><th></th><th>Name</th><th title="Level">Lv</th><th title="Abschüsse">⚔</th><th title="Türme">♜</th><th title="Kisten">▣</th><th>Punkte</th></tr>
+      ${rows.slice(0, 10).map((r, i) => `<tr class="${r.me ? 'me' : ''}${r.npc ? ' npc' : ''}"><td>${i + 1}.</td><td>${esc(r.name)}</td><td>${r.npc ? '–' : r.lv}</td><td>${r.k}</td><td>${r.t}</td><td>${r.c}</td><td><b>${pts(r)}</b></td></tr>`).join('')}
+    </table>`;
+    if (html !== this.rankEl.innerHTML) this.rankEl.innerHTML = html;
   }
 
   private rewardsEl = $('rewards');
@@ -416,7 +458,7 @@ export class Hud {
     const bar = (label: string, n: number) => `<div class="stat"><span>${label}</span><i><b style="width:${n * 20}%"></b></i></div>`;
     let cards = '';
     if (tab === 'autos') {
-      cards = VEHICLES.map((v) => {
+      cards = VEHICLES.filter((v) => !v.npc).map((v) => {
         const owned = save.ownedCars.includes(v.id);
         const sel = save.vehicle === v.id;
         const afford = (v.currency === 'gold' ? save.gold : save.silber) >= v.price;
