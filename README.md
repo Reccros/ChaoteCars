@@ -1,4 +1,4 @@
-﻿# Blechbrand
+﻿# Chaoten Cars
 
 Browser-Autokampfspiel (eigenes Konzept, siehe [docs/konzept.md](docs/konzept.md)).
 Aktueller Stand: **Prototyp 0.4** – vier detaillierte Fahrzeuge in einer 800 x 800 m großen zerbombten Dünenwüste mit Wachtürmen, Ruinen als Deckung, Tanklagern und Kisten.

@@ -1,4 +1,4 @@
-// Blechbrand Mehrspieler-Server: liefert das gebaute Spiel aus (dist/) und verbindet
+// Chaoten Cars Mehrspieler-Server: liefert das gebaute Spiel aus (dist/) und verbindet
 // bis zu 20 Spieler über WebSocket. Keine Fremdpakete nötig, nur Node 18 oder neuer.
 //
 //   npm run build            (einmal, erzeugt dist/)
@@ -173,4 +173,4 @@ function readFrame(buf) {
 
 function log(s) { console.log(new Date().toISOString().slice(11, 19), s); }
 
-server.listen(PORT, () => log(`Blechbrand-Server läuft auf Port ${PORT} (max. ${MAX_PLAYERS} Spieler). Spiel: http://localhost:${PORT}`));
+server.listen(PORT, () => log(`Chaoten-Cars-Server läuft auf Port ${PORT} (max. ${MAX_PLAYERS} Spieler). Spiel: http://localhost:${PORT}`));

@@ -248,7 +248,7 @@ export class Hud {
   showStart() {
     this.overlay.innerHTML = `
       <div class="paper"><div class="tape"></div><div class="stamp">PROTOTYP 0.5</div>
-        <h1>BLECHBRAND</h1>
+        <h1>CHAOTEN CARS</h1>
         <h2>Glutkessel – eine zerbombte Dünenwüste voller Wachtürme</h2>
         <table class="keys">
           <tr><td>W A S D / Pfeile</td><td>Fahren und lenken</td></tr>
@@ -312,7 +312,7 @@ export class Hud {
         <div class="friends">
           <p><b>Freunde kommen mit dem Mehrspieler.</b></p>
           <p>Hier wirst du später Freunde hinzufügen, sehen wer gerade online ist und sie direkt in deine Arena einladen.
-          Dafür braucht Blechbrand noch einen Spielserver, Spielerkonten und den Mehrspielermodus. Bis dahin fährst du allein gegen die Türme.</p>
+          Dafür braucht Chaoten Cars noch einen Spielserver, Spielerkonten und den Mehrspielermodus. Bis dahin fährst du allein gegen die Türme.</p>
           <div class="friend-box"><input placeholder="Spielername eingeben" disabled><button disabled>Hinzufügen</button></div>
           <p class="muted">Noch keine Freunde.</p>
         </div>

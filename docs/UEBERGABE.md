@@ -1,9 +1,12 @@
-# Blechbrand: Übergabe für den nächsten Agenten
+# Chaoten Cars (früher „Blechbrand“): Übergabe für den nächsten Agenten
 
 Stand: 15.12.2026, Branch `claude/prototyp-glutkessel` im Repo https://github.com/tryla27/ChaoteCars
 (lokal: `C:\Users\angel\hier\blechbrand`). Diese Datei reicht, um ohne Rückfragen weiterzumachen.
 
-## 1. Was ist Blechbrand?
+## 1. Was ist Chaoten Cars?
+
+Seit 15.12.2026 heißt das Spiel auf Nutzerwunsch **Chaoten Cars** (sichtbar: Titel, Startseite, Server-Meldung, Startdateien). Intern bleiben Ordner-, Paket- und Speicher-Namen `blechbrand` (localStorage-Schlüssel `blechbrand-save-v1` usw.), damit Spielstände erhalten bleiben.
+
 
 Ein eigenes Browser-Autokampfspiel (Three.js, TypeScript, Vite) im Stil klassischer Online-Autokampfspiele:
 man fährt in einer zerbombten Dünenwüste („Glutkessel“), sammelt Kisten mit Silber, kauft Autos und Waffen,
