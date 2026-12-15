@@ -16,7 +16,7 @@ import { fileURLToPath } from 'node:url';
 const PORT = Number(process.env.PORT || 8787);
 const MAX_PLAYERS = Number(process.env.MAX_PLAYERS || 20);
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..', 'dist');
-const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon' };
+const TYPES = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.png': 'image/png', '.json': 'application/json', '.ico': 'image/x-icon', '.apk': 'application/vnd.android.package-archive' };
 
 const server = http.createServer((req, res) => {
   if (req.url === '/status') {
@@ -33,7 +33,11 @@ const server = http.createServer((req, res) => {
       if (!fs.existsSync(ROOT)) { res.writeHead(500); res.end('dist/ fehlt: erst "npm run build" ausführen'); return; }
       res.writeHead(404); res.end('nicht gefunden'); return;
     }
-    res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream' });
+    const ext = path.extname(file);
+    const head = { 'content-type': TYPES[ext] || 'application/octet-stream', 'content-length': data.length, 'cache-control': 'no-store' };
+    // App-Datei als echter Download mit Namen, damit das Handy sie zum Installieren anbietet
+    if (ext === '.apk') head['content-disposition'] = 'attachment; filename="ChaotenCars.apk"';
+    res.writeHead(200, head);
     res.end(data);
   });
 });
