@@ -14,7 +14,7 @@ export const TOWER_DEFS: Record<TowerKind, TowerDef> = {
   schwach: { hp: 160, range: 48, dmg: 6, cooldown: 1.4, shellSpeed: 46, silber: 30, gold: 0, color: 0x8a7a62, height: 15, radius: 6.6 },
   /** Feuerturm auf dem Berg: lässt ringsum Feuerkugeln regnen */
   feuer: { hp: 520, range: 120, dmg: 12, cooldown: 0.2, shellSpeed: 0, silber: 40, gold: 1, color: 0x4a3c34, height: 17, radius: 7 },
-  stark: { hp: 650, range: 72, dmg: 15, cooldown: 0.75, shellSpeed: 60, silber: 0, gold: 1, color: 0x5a5650, height: 19, radius: 8.2 },
+  stark: { hp: 650, range: 72, dmg: 15, cooldown: 0.75, shellSpeed: 110, silber: 0, gold: 1, color: 0x5a5650, height: 19, radius: 8.2 },
 };
 /** größte Reichweite, für Warnungen und Spawns */
 export const TOWER_RANGE = TOWER_DEFS.stark.range;
@@ -36,6 +36,11 @@ export class Tower {
   midY: number;
   private headMats: THREE.MeshToonMaterial[] = [];
   glow: THREE.Mesh | null = null;
+  /** rotes Visier des Goldturms */
+  visor: THREE.Mesh | null = null;
+  private visorMat: THREE.MeshBasicMaterial | null = null;
+  /** seitlicher Abstand der Rohre (Goldturm: zwei Laserrohre) */
+  barrelX: number[] = [];
 
   constructor(public x: number, public z: number, scene: THREE.Scene, public kind: TowerKind = 'schwach') {
     const d = (this.def = TOWER_DEFS[kind]);
@@ -107,17 +112,57 @@ export class Tower {
       this.head.add(glow);
       this.glow = glow;
     }
-    const barrels = kind === 'stark' ? [-0.55, 0.55] : kind === 'feuer' ? [] : [0];
+    const barrels = kind === 'stark' ? [-0.7, 0.7] : kind === 'feuer' ? [] : [0];
+    this.barrelX = barrels;
     for (const bx of barrels) {
-      const gun = mesh(new THREE.CylinderGeometry(0.3, 0.38, R * 0.9, 10), 0x2f2a25);
+      const thick = kind === 'stark' ? 1.45 : 1;
+      const gun = mesh(new THREE.CylinderGeometry(0.3 * thick, 0.38 * thick, R * 0.9, 10), 0x2f2a25);
       gun.rotation.x = Math.PI / 2;
       gun.position.set(bx, R * 0.18, R * 0.3 + R * 0.45);
       this.head.add(gun);
       this.headMats.push(gun.material as THREE.MeshToonMaterial);
+      if (kind === 'stark') {
+        // Laserrohr: Kühlringe und eine rot glühende Linse an der Spitze
+        for (const k of [0.35, 0.6, 0.85]) {
+          const fin = mesh(new THREE.CylinderGeometry(0.62, 0.62, 0.22, 10), 0x1e1a17, { edges: false });
+          fin.rotation.x = Math.PI / 2;
+          fin.position.set(bx, R * 0.18, R * 0.3 + R * 0.9 * k);
+          this.head.add(fin);
+        }
+        const lens = new THREE.Mesh(new THREE.CircleGeometry(0.34, 14), new THREE.MeshBasicMaterial({ color: 0xff2414 }));
+        lens.position.set(bx, R * 0.18, R * 0.3 + R * 0.9 + 0.01);
+        this.head.add(lens);
+      }
     }
-    const eye = mesh(new THREE.BoxGeometry(R * 0.4, 0.35, 0.2), 0xffd21a, { edges: false });
-    eye.position.set(0, R * 0.33, R * 0.36);
-    this.head.add(eye);
+    if (kind === 'stark') {
+      // rotes Visier auf Augenhöhe: leuchtendes Band rund um die Vorderseite der Kuppel
+      const vr = R * 0.45;
+      const vy = R * 0.3;
+      // Radius der Kuppel in einer Höhe, damit das Band ihrer Rundung folgt
+      const domeR = (y: number) => Math.sqrt(Math.max(0, vr * vr - y * y));
+      const band = (h: number, out: number, t0: number, tl: number) =>
+        new THREE.CylinderGeometry(domeR(vy + h / 2) + out, domeR(vy - h / 2) + out, h, 24, 1, true, t0, tl);
+      const frame = mesh(band(1.0, 0.1, -1.25, 2.5), 0x14110f, { edges: false });
+      (frame.material as THREE.Material).side = THREE.DoubleSide;
+      frame.position.y = vy;
+      this.head.add(frame);
+      this.visorMat = new THREE.MeshBasicMaterial({ color: 0xff1a0e, side: THREE.DoubleSide });
+      const visor = new THREE.Mesh(band(0.5, 0.2, -1.1, 2.2), this.visorMat);
+      visor.position.y = vy;
+      this.head.add(visor);
+      this.visor = visor;
+      // weicher roter Schein um das Visier
+      const haze = new THREE.Mesh(
+        band(1.1, 0.35, -1.2, 2.4),
+        new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
+      );
+      haze.position.y = vy;
+      this.head.add(haze);
+    } else {
+      const eye = mesh(new THREE.BoxGeometry(R * 0.4, 0.35, 0.2), 0xffd21a, { edges: false });
+      eye.position.set(0, R * 0.33, R * 0.36);
+      this.head.add(eye);
+    }
     this.headMats.push(dome.material as THREE.MeshToonMaterial);
     this.head.position.y = deckY + 1.35;
     this.group.add(this.head);
@@ -159,6 +204,15 @@ export class Tower {
     return [this.x + Math.sin(a) * l, this.z + Math.cos(a) * l];
   }
 
+  /** Mündungen beider Laserrohre (oder des einen Rohrs) in Weltkoordinaten */
+  muzzles(): [number, number][] {
+    const a = this.head.rotation.y;
+    const l = this.radius * 1.2;
+    const fx = Math.sin(a), fz = Math.cos(a), rx = Math.cos(a), rz = -Math.sin(a);
+    const xs = this.barrelX.length ? this.barrelX : [0];
+    return xs.map((bx) => [this.x + fx * l + rx * bx, this.z + fz * l + rz * bx]);
+  }
+
   setAlive(alive: boolean) {
     this.alive = alive;
     this.group.visible = alive;
@@ -172,6 +226,11 @@ export class Tower {
     for (const m of this.headMats) m.emissive.setHex(c);
     const mat = this.decal.material as THREE.MeshBasicMaterial;
     mat.opacity = alarmed ? 0.35 + Math.sin(time * 10) * 0.15 : 0.18;
+    if (this.visorMat) {
+      // Visier pulsiert ruhig, im Alarm schnell und grell
+      const k = alarmed ? 0.75 + Math.sin(time * 14) * 0.25 : 0.55 + Math.sin(time * 2) * 0.12;
+      this.visorMat.color.setRGB(0.55 + 0.45 * k, 0.03 * k, 0.02 * k);
+    }
     if (this.glow) {
       this.head.rotation.y += dt * (alarmed ? 2.5 : 0.4);
       this.glow.scale.setScalar(1 + Math.sin(time * 9) * 0.08);

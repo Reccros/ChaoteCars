@@ -15,7 +15,7 @@ import * as sfx from './sfx';
 
 export interface PlayerInput extends Controls { aimX: number; aimY: number; aimZ: number; }
 
-interface Shot { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; owner: Car | null; mesh: THREE.Mesh; visual?: boolean; }
+interface Shot { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; owner: Car | null; mesh: THREE.Object3D; visual?: boolean; laser?: boolean; }
 interface Rocket { x: number; y: number; z: number; heading: number; life: number; owner: Car; target: Tower | null; mesh: THREE.Object3D; }
 interface Lob { x0: number; z0: number; y0: number; x1: number; z1: number; y1: number; t: number; dur: number; owner: Car; mesh: THREE.Mesh; }
 interface FirePatch { x: number; z: number; r: number; life: number; owner: Car; group: THREE.Group; }
@@ -69,6 +69,14 @@ export class Game {
   private pelletMat = new THREE.MeshBasicMaterial({ color: 0xffe9a8 });
   private shellGeo = new THREE.SphereGeometry(0.45, 8, 6);
   private shellMat = new THREE.MeshBasicMaterial({ color: 0xff5a1a });
+  // Goldturm: dicke rote Laserschüsse (heller Kern, roter Mantel, weicher Schein)
+  private laserCoreGeo = new THREE.CylinderGeometry(0.2, 0.2, 3.6, 8);
+  private laserBeamGeo = new THREE.CylinderGeometry(0.42, 0.42, 4.2, 10);
+  private laserGlowGeo = new THREE.CylinderGeometry(0.85, 0.85, 4.8, 10);
+  private laserCoreMat = new THREE.MeshBasicMaterial({ color: 0xffe0d8 });
+  private laserBeamMat = new THREE.MeshBasicMaterial({ color: 0xff1a0e, transparent: true, opacity: 0.9, blending: THREE.AdditiveBlending, depthWrite: false });
+  private laserGlowMat = new THREE.MeshBasicMaterial({ color: 0xff2010, transparent: true, opacity: 0.28, blending: THREE.AdditiveBlending, depthWrite: false });
+  private lastGoldHitSfx = 0;
   private sphereGeo = new THREE.IcosahedronGeometry(1, 1);
   private sparkGeo = new THREE.BoxGeometry(0.18, 0.18, 0.18);
   private v3 = new THREE.Vector3();
@@ -250,6 +258,7 @@ export class Game {
       t.aimAt(tx, tz);
       if (t.cooldown > 0) continue;
       t.cooldown = t.def.cooldown + Math.random() * 0.3;
+      if (t.kind === 'stark') { this.fireLasers(t, tx, tz); continue; }
       const [mx, mz] = t.muzzle();
       const my = t.baseY + t.gunY;
       const ty = heightAt(tx, tz) + 1.4;
@@ -263,6 +272,28 @@ export class Game {
       this.particle(mx, my, mz, 0, 1, 0, 0.3, 0.6, 0xffb04a, 4, 0, true);
       sfx.towerShot(this.vol(null, t.x, t.z));
     }
+  }
+
+  /** Goldturm: aus beiden Rohren je ein dicker roter Laserschuss */
+  private fireLasers(t: Tower, tx: number, tz: number) {
+    const my = t.baseY + t.gunY;
+    const ty = heightAt(tx, tz) + 1.4;
+    const v = t.def.shellSpeed;
+    const up = new THREE.Vector3(0, 1, 0);
+    for (const [mx, mz] of t.muzzles()) {
+      const dx = tx - mx, dy = ty - my, dz = tz - mz;
+      const len = Math.hypot(dx, dy, dz) || 1;
+      const bolt = new THREE.Group();
+      bolt.add(new THREE.Mesh(this.laserCoreGeo, this.laserCoreMat));
+      bolt.add(new THREE.Mesh(this.laserBeamGeo, this.laserBeamMat));
+      bolt.add(new THREE.Mesh(this.laserGlowGeo, this.laserGlowMat));
+      bolt.quaternion.setFromUnitVectors(up, this.v3.set(dx / len, dy / len, dz / len));
+      bolt.position.set(mx, my, mz);
+      this.scene.add(bolt);
+      this.shots.push({ x: mx, y: my, z: mz, vx: (dx / len) * v, vy: (dy / len) * v, vz: (dz / len) * v, life: (t.def.range + 10) / v, dmg: t.def.dmg * 0.5, owner: null, mesh: bolt, laser: true });
+      this.particle(mx, my, mz, 0, 0.5, 0, 0.18, 0.9, 0xff2a1a, 5, 0, true);
+    }
+    sfx.laserShot(this.vol(null, t.x, t.z));
   }
 
   // ---------- Feuerkugeln vom Bergturm ----------
@@ -312,6 +343,10 @@ export class Game {
     if (!t.alive || amount <= 0) return;
     t.hp -= amount;
     t.flash = 0.08;
+    if (t.kind === 'stark' && t.hp > 0 && this.time - this.lastGoldHitSfx > 0.09) {
+      this.lastGoldHitSfx = this.time;
+      sfx.goldTowerHit(this.vol(null, t.x, t.z) * Math.min(1, 0.45 + amount / 20));
+    }
     if (t.hp > 0) return;
     t.setAlive(false);
     t.respawnT = TOWER_RESPAWN;
@@ -514,8 +549,8 @@ export class Game {
           if (!t.alive || s.y < t.baseY || s.y > t.baseY + t.def.height + 2) continue;
           if ((t.x - s.x) ** 2 + (t.z - s.z) ** 2 < (t.radius + 0.3) ** 2) {
             this.damageTower(t, s.dmg, s.owner);
-            this.sparks(s.x, s.y, s.z, 3, 0xfff1a0);
-            sfx.hitMetal(this.vol(null, s.x, s.z) * 0.5);
+            this.sparks(s.x, s.y, s.z, 3, t.kind === 'stark' ? 0xffd27a : 0xfff1a0);
+            if (t.kind !== 'stark') sfx.hitMetal(this.vol(null, s.x, s.z) * 0.5);
             dead = true;
             break;
           }
@@ -526,8 +561,14 @@ export class Game {
           if (!c.alive) continue;
           if ((c.x - s.x) ** 2 + (c.y + 1.2 - s.y) ** 2 + (c.z - s.z) ** 2 < (c.radius + 0.5) ** 2) {
             this.damage(c, s.dmg);
-            this.sparks(s.x, s.y, s.z, 8, 0xffb04a);
-            sfx.hitMetal(this.vol(c));
+            if (s.laser) {
+              this.sparks(s.x, s.y, s.z, 12, 0xff3a22);
+              this.particle(s.x, s.y, s.z, 0, 0.4, 0, 0.22, 1.2, 0xff2a1a, 6, 0, true);
+              sfx.laserHit(this.vol(c));
+            } else {
+              this.sparks(s.x, s.y, s.z, 8, 0xffb04a);
+              sfx.hitMetal(this.vol(c));
+            }
             dead = true;
             break;
           }
@@ -545,13 +586,20 @@ export class Game {
       if (!dead && solidAt(this.arena.solids, s.x, s.y, s.z)) {
         // Deckung fängt das Geschoss ab
         dead = true;
-        this.sparks(s.x, s.y, s.z, s.owner ? 2 : 6, 0xd8c8a8);
-        if (!s.owner) sfx.hitSand(this.vol(null, s.x, s.z));
+        this.sparks(s.x, s.y, s.z, s.owner ? 2 : 6, s.laser ? 0xff3a22 : 0xd8c8a8);
+        if (s.laser) sfx.laserImpact(this.vol(null, s.x, s.z));
+        else if (!s.owner) sfx.hitSand(this.vol(null, s.x, s.z));
       }
       if (!dead && s.y < heightAt(s.x, s.z)) {
         dead = true;
         this.particle(s.x, s.y + 0.3, s.z, 0, 2, 0, 0.5, s.owner ? 0.4 : 0.9, 0x8a7a62, 2.5, 0, true);
-        if (!s.owner && !s.visual) this.boom(s.x, s.y, s.z, 'klein', false);
+        if (s.laser) {
+          // Laser brennt einen glühenden Fleck in den Sand statt zu explodieren
+          this.sparks(s.x, s.y + 0.3, s.z, 8, 0xff3a22);
+          this.particle(s.x, s.y + 0.2, s.z, 0, 0.3, 0, 0.35, 1.4, 0xff2a1a, 3, 0, true);
+          this.particle(s.x, s.y + 0.5, s.z, 0, 1.6, 0, 1.1, 0.8, 0x5a4a44, 3, 0, true);
+          sfx.laserImpact(this.vol(null, s.x, s.z));
+        } else if (!s.owner && !s.visual) this.boom(s.x, s.y, s.z, 'klein', false);
       }
       if (dead) this.scene.remove(s.mesh);
       else { s.mesh.position.set(s.x, s.y, s.z); keep.push(s); }
