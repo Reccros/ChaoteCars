@@ -5,7 +5,7 @@ import { Game, type PlayerInput } from './game';
 import { Hud } from './hud';
 import { heightAt, rayTerrain } from './arena';
 import { loadSave, resetSave, storeSave } from './save';
-import { WEAPONS, weaponDef, type WeaponId } from './weapons';
+import { AMMO, WEAPONS, ammoDef, ammoPrice, weaponDef, type AmmoId, type WeaponId } from './weapons';
 import { vehicleDef, type VehicleId } from './vehicles';
 import { wrapAngle } from './render';
 import * as sfx from './sfx';
@@ -123,6 +123,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'Escape' && state === 'shop') toggleShop();
   else if (e.code === 'Escape' && state === 'pause' && menuPage !== 'main') openMenu('main');
   else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
+  if (e.code === 'KeyT' && state === 'play') cycleAmmo();
   const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
   if (n >= 0 && state === 'play') equip(WEAPONS[n].id, true);
 });
@@ -167,7 +168,22 @@ function equip(id: WeaponId, fromKey = false) {
   game.player.setWeapon(id);
 }
 
-let shopTab: 'autos' | 'waffen' = 'autos';
+/** Munitionssorte reihum wechseln; Sorten ohne Vorrat für die aktuelle Waffe werden übersprungen */
+function cycleAmmo() {
+  const w = game.player.weapon;
+  const i = AMMO.findIndex((a) => a.id === save.ammoSel);
+  for (let k = 1; k <= AMMO.length; k++) {
+    const a = AMMO[(i + k) % AMMO.length];
+    if (!w || save.ammo[w][a.id] > 0 || k === AMMO.length) {
+      save.ammoSel = a.id;
+      storeSave(save);
+      hud.fritz(`Munition: ${a.name}${w ? ` (${save.ammo[w][a.id]} ${weaponDef(w).unit})` : ''}`, 2);
+      return;
+    }
+  }
+}
+
+let shopTab: 'autos' | 'waffen' | 'munition' = 'autos';
 const showShop = () => hud.showShop(save, shopTab, shopThumbs());
 
 function toggleShop() {
@@ -181,7 +197,7 @@ hud.overlay.addEventListener('click', (e) => {
   if (state === 'shop') {
     if (!el) return;
     if (el.dataset.close !== undefined) { toggleShop(); return; }
-    if (el.dataset.tab) { shopTab = el.dataset.tab as 'autos' | 'waffen'; showShop(); return; }
+    if (el.dataset.tab) { shopTab = el.dataset.tab as typeof shopTab; showShop(); return; }
     const buyCar = el.dataset.buycar as VehicleId | undefined;
     if (buyCar) {
       const v = vehicleDef(buyCar);
@@ -214,10 +230,30 @@ hud.overlay.addEventListener('click', (e) => {
       if (have < w.price || save.owned.includes(buy)) return;
       if (w.currency === 'gold') save.gold -= w.price; else save.silber -= w.price;
       save.owned.push(buy);
+      save.ammo[buy].standard += w.starter;
       storeSave(save);
       equip(buy);
       sfx.buy();
       hud.fritz(`${w.name} gekauft und montiert! Zeig den Türmen, wer hier der Chef ist!`, 3);
+      showShop();
+      return;
+    }
+    if (el.dataset.ammosel) {
+      save.ammoSel = el.dataset.ammosel as AmmoId;
+      storeSave(save);
+      showShop();
+      return;
+    }
+    if (el.dataset.buyammo) {
+      const [wid, aid] = el.dataset.buyammo.split(':') as [WeaponId, AmmoId];
+      const w = weaponDef(wid), a = ammoDef(aid), price = ammoPrice(w, aid);
+      const have = a.currency === 'gold' ? save.gold : save.silber;
+      if (have < price || !save.owned.includes(wid)) return;
+      if (a.currency === 'gold') save.gold -= price; else save.silber -= price;
+      save.ammo[wid][aid] += w.pack;
+      storeSave(save);
+      sfx.buy();
+      hud.fritz(`${w.pack} ${w.unit} ${a.short} für die ${w.name} eingeladen!`, 2.5);
       showShop();
       return;
     }
@@ -388,7 +424,7 @@ function frame(now: number) {
   sun.target.position.copy(camLook);
   sky.position.copy(camera.position);
 
-  hud.bars(p);
+  hud.bars(p, save);
   hud.wallet(save, game.sessionTowers, game.cratesLeft, game.crates.length);
   hud.online(game.net.connected, game.remotes.list.size + 1, game.net.max, game.net.full);
   hud.update(dt);

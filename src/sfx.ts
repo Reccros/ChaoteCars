@@ -304,6 +304,12 @@ export function buy() {
   metal(0.9, 1800, 0.5, 0.15);
 }
 
+/** Leeres Klicken: keine Munition mehr */
+export function dryFire() {
+  if (!ctx) return;
+  metal(0.35, 2600, 0.06);
+}
+
 export function horn() {
   if (!ctx) return;
   const d = distortion(3);

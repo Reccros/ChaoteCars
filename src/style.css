@@ -27,6 +27,8 @@ body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user
 #heat { background: #e8892b; }
 #heat.hot { background: #d62b1f; animation: blink 0.25s steps(2) infinite; }
 #turbo { background: #1fc8c0; }
+.special b.empty { color: #d62b1f; }
+.special b.elite { color: #b8860b; }
 .special b { font-family: Impact, 'Arial Black', sans-serif; font-size: 15px; color: #2f7a2a; }
 @keyframes blink { 50% { opacity: 0.4; } }
 
@@ -153,3 +155,21 @@ body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user
 .namerow { margin: 10px 0 4px; font-weight: 700; }
 .namerow input { font: inherit; padding: 4px 8px; border: 2px solid #5a4632; border-radius: 4px; background: #fff8ea; width: 170px; }
 .namerow .hint { display: block; font-weight: 400; font-size: 12px; opacity: 0.75; margin-top: 3px; }
+
+/* ---------- Munition im Shop ---------- */
+.shoppage .ammo-intro { grid-column: 1 / -1; font-size: 15px; color: #cdbb9c; line-height: 1.5; }
+.shoppage .ammo-sel { margin-top: 8px; display: flex; align-items: center; gap: 8px; }
+.shoppage .ammo-sel button { padding: 4px 14px; font-size: 14px; background: #3a2c20; color: #b79a74; box-shadow: none; border-color: #6b5440; }
+.shoppage .ammo-sel button.on { background: #e2a33a; color: #1e140c; border-color: #1e140c; }
+.shoppage .ammo-row { display: grid; grid-template-columns: 1fr auto; grid-template-areas: 'name name' 'have btn'; align-items: center; gap: 4px 8px; padding: 7px 0; border-top: 1px dashed #5a4636; }
+.shoppage .ammo-row .aname { grid-area: name; }
+.shoppage .ammo-row button { grid-area: btn; }
+.shoppage .ammo-row .aname { font-weight: bold; color: #f1e4c8; }
+.shoppage .ammo-row .aname small { margin-left: 6px; font-weight: normal; font-size: 12px; color: #b79a74; }
+.shoppage .ammo-row.panzer .aname { color: #d8e4f0; }
+.shoppage .ammo-row.elite .aname { color: #f2c23a; }
+.shoppage .ammo-row .have { grid-area: have; font-family: Impact, sans-serif; font-size: 20px; color: #e2a33a; }
+.shoppage .ammo-row .have::after { content: ' auf Lager'; font: 12px 'Trebuchet MS', sans-serif; color: #b79a74; }
+.shoppage .ammo-row button { padding: 5px 10px; font-size: 13px; white-space: nowrap; }
+.shoppage .ammo-row button .coin { color: inherit; }
+.shoppage .muted { color: #9a8a74; }

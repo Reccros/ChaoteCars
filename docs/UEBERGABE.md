@@ -71,7 +71,7 @@ Andere Serveradresse: `?server=ws://host:port` an die Spieladresse hängen.
 | `tower.ts` | Massive Betontürme, Arten `schwach` (Mitte, 30 Silber), `stark` (außen, 1 Gold), `feuer` (Gipfel, Feuerkugeln ringsum, 40 Silber + 1 Gold) |
 | `car.ts` / `carmodels.ts` | Fahrphysik, Waffenmodelle; realistische Fahrzeugmodelle (Builder mit Schalen, Scheiben, Rädern) |
 | `vehicles.ts` | 7 Autos: Rostbüffel (Start), Sandfloh, Zischer, Brummbär (4 Gold), Wüstenwolf (Militär-4x4), Dünenhai (Buggy), Senfdose (gelber SUV) |
-| `weapons.ts` | Waffen (Schrot, Funken, Öl, Raketen) mit Preisen |
+| `weapons.ts` | Waffen (Schrot, Funken, Öl, Raketen) mit Preisen; Munition: Sorten `standard`/`panzer` (Silber, Schaden ×1/×1,4) und `elite` (Gold, ×1,9, −25 % Hitze), Paketgrößen je Waffe, `activeAmmo` (gewählte Sorte, sonst nächste mit Vorrat) |
 | `explosions.ts` | Explosionen in 4 Größen (klein/mittel/gross/riesig) |
 | `sfx.ts` | Alle Geräusche synthetisch (Motor mit Gängen, Explosionen, Treffer …), `setActive` pausiert Ton ohne Fokus |
 | `net.ts` / `remotes.ts` | Mehrspieler-Client; Mitspieler-Autos, Lebensleiste, Namensschild nur bei freier Sicht (Sichtlinie gegen Gelände, Deckung, Türme) |
@@ -88,7 +88,8 @@ Tanklager, Motorsound mit langen Gängen, +30 % Tempo, runde Reifen, Esc-Menü (
 Freunde-Platzhalter, Verlassen), Abenddämmerung mit langen Schatten, drei neue Autos, Berge mit Serpentinenstraße
 (3× höher, 2× breiter) und Feuertürmen, Motor aus im Stand und Ton-Pause ohne Fokus, schwebende Teile behoben,
 massive 3× größere Türme (schwach innen/stark außen), Rakete +30 % und Schriftzug nur bei Treffer, Hänge 50 % besser
-befahrbar, HP-Leisten, Mehrspieler bis 20 Spieler mit Namen nur bei Sichtlinie.
+befahrbar, HP-Leisten, Mehrspieler bis 20 Spieler mit Namen nur bei Sichtlinie, Munition mit Shop-Reiter „Munition“
+(Standard/Panzerbrechend für Silber, Elite für Gold, Taste T wechselt die Sorte, Waffenkauf enthält Startmunition).
 
 ## 7. Offene Punkte und Ideen
 
