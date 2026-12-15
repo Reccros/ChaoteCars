@@ -204,6 +204,7 @@ export class Car {
     for (const w of this.wheels) w.steer.traverse((o) => skip.add(o));
     this.turret.traverse((o) => skip.add(o));
     const targets: THREE.Mesh[] = [];
+    const paintTargets: THREE.Mesh[] = [];
     const inv = this.body.matrixWorld.clone().invert();
     const box = new THREE.Box3(), tmp = new THREE.Box3(), rel = new THREE.Matrix4();
     this.body.traverse((o) => {
@@ -217,6 +218,8 @@ export class Car {
       // dünne Teile (Rohre, Schnorchel, Antennen) taugen nicht als Fläche
       const sz = tmp.getSize(new THREE.Vector3()), dims = [sz.x, sz.y, sz.z].sort((a, b) => a - b);
       if (dims[1] > 0.35) targets.push(m);
+      // Platten nur auf lackiertes Blech (nicht auf Stoßstange, Ersatzrad oder Rahmen darunter)
+      if (dims[1] > 0.35 && paintMats.has((m.userData.origMat ?? m.material) as THREE.Material)) paintTargets.push(m);
     });
     if (box.isEmpty()) return;
     const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
@@ -227,11 +230,11 @@ export class Car {
     const o = new THREE.Vector3(), d = new THREE.Vector3();
     const nm = new THREE.Matrix3();
     /** Strahl im Auto-Raum, gibt Punkt und Flächennormale im Auto-Raum zurück */
-    const cast = (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number) => {
+    const cast = (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, list = targets) => {
       o.set(ox, oy, oz).applyMatrix4(this.body.matrixWorld);
       d.set(dx, dy, dz).transformDirection(this.body.matrixWorld);
       ray.set(o, d);
-      const hit = ray.intersectObjects(targets, false)[0];
+      const hit = ray.intersectObjects(list, false)[0];
       if (!hit || !hit.face) return null;
       const p = this.body.worldToLocal(hit.point.clone());
       nm.getNormalMatrix(rel.multiplyMatrices(inv, hit.object.matrixWorld));
@@ -242,12 +245,16 @@ export class Car {
     this.body.add(this.plateGroup);
 
     // Platten: [Ursprung x, y, z, Richtung x, z, Breite, Höhe]
-    const side = (s: number, k: number): number[] => [cx + s * (hw + 3), yMid, cz + k * hl, -s, 0, Math.min(1.0, hl * 0.5), 0.5];
-    const end = (s: number, x: number): number[] => [cx + x * hw, yLow, cz + s * (hl + 3), 0, -s, Math.min(0.62, hw * 0.55), 0.38];
+    // Größe passend zum Blech: Seitenplatten gut ein Drittel der Wagenlänge, Front-/Heckplatten ein gutes Viertel der Breite
+    const side = (s: number, k: number): number[] => [cx + s * (hw + 3), yMid, cz + k * hl, -s, 0, Math.min(1.2, hl * 0.36), 0.55];
+    const end = (s: number, x: number): number[] => [cx + x * hw * 0.8, yMid, cz + s * (hl + 3), 0, -s, Math.min(0.75, hw * 0.5), 0.45];
     const slots = [side(-1, 0), side(1, 0), side(-1, -0.42), side(1, -0.42), end(1, -0.35), end(1, 0.35), end(-1, -0.35), end(-1, 0.35), side(-1, 0.42), side(1, 0.42)];
     kinds.forEach((kind, i) => {
       const [ox, oy, oz, dx, dz, w, h] = slots[i];
-      const hit = cast(ox, oy, oz, dx, 0, dz);
+      // erst auf dem Lack suchen, dann etwas höher, dann auf irgendeinem Blechteil
+      const hit = cast(ox, oy, oz, dx, 0, dz, paintTargets.length ? paintTargets : targets)
+        ?? cast(ox, oy + (box.max.y - box.min.y) * 0.15, oz, dx, 0, dz, paintTargets.length ? paintTargets : targets)
+        ?? cast(ox, oy, oz, dx, 0, dz);
       const n = new THREE.Vector3(), p = new THREE.Vector3();
       if (hit) {
         n.copy(hit.n); n.y *= 0.3; n.normalize(); // fast senkrecht, damit die Platte nicht aufs Dach kippt
@@ -644,7 +651,8 @@ export class Car {
       // Auf den Bergstraßen klebt das Auto stärker am Boden: dort soll es nicht an jeder Kuppe abheben
       const road = onMountainRoad(this.x, this.z);
       const hold = G * clamp(1.6 - spd / 40, 0.7, 1.2) * dt * dt * (road ? 4 : 1);
-      const nv = clamp(implied, -30, 25);
+      // Stufen im Boden (Kanten, Rampenenden, steile Hänge) dürfen kein riesiges Aufwärtstempo erzeugen
+      const nv = clamp(implied, -30, 12);
       // Schanzen: wer schnell eine Welle hochfährt, hebt oben an der Kuppe ab, statt am Boden zu kleben
       const crestA = G * clamp((40 - spd) / 40, 0.02, 1);
       const crest = !road && this.crestCd <= 0 && spd > 24 && this.vy > 1.3 && (nv - this.vy) / dt < -crestA;
@@ -652,6 +660,8 @@ export class Car {
         this.grounded = false;
         // Die eingefederte Federung entspannt sich an der Kuppe und schiebt das Auto zusätzlich hoch
         this.vy += Math.max(0, -this.suspOff) * 8 + clamp((spd - 24) * 0.06, 0, 1.8);
+        // kein Gummiband-Sprung: Abhebetempo nach oben begrenzt
+        this.vy = Math.min(this.vy, 11);
         this.vy -= G * dt;
         this.y += this.vy * dt;
       } else {
