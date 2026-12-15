@@ -51,7 +51,7 @@ for name, size in (('mipmap-mdpi', 48), ('mipmap-hdpi', 72), ('mipmap-xhdpi', 96
 flat = os.path.join(OUT, 'res.zip')
 run(tool('aapt2'), 'compile', '--dir', res, '-o', flat)
 assets = os.path.join(OUT, 'assets')
-shutil.copytree(os.path.join(ROOT, 'dist'), os.path.join(assets, 'www'))
+shutil.copytree(os.path.join(ROOT, 'dist'), os.path.join(assets, 'www'), ignore=shutil.ignore_patterns('*.apk'))
 unsigned = os.path.join(OUT, 'app-unsigned.apk')
 run(tool('aapt2'), 'link', '-o', unsigned, '-I', ANDROID_JAR, '--manifest', os.path.join(HERE, 'AndroidManifest.xml'),
     '-A', assets, flat, '--min-sdk-version', '24', '--target-sdk-version', '34', '--auto-add-overlay')
@@ -59,7 +59,7 @@ run(tool('aapt2'), 'link', '-o', unsigned, '-I', ANDROID_JAR, '--manifest', os.p
 # 3) Java übersetzen und in Dalvik-Code umwandeln
 classes = os.path.join(OUT, 'classes'); os.makedirs(classes)
 srcs = glob.glob(os.path.join(HERE, 'src', '**', '*.java'), recursive=True)
-run(os.path.join(JDK, 'bin', 'javac'), '--release', '11', '-cp', ANDROID_JAR, '-d', classes, '-nowarn', *srcs)
+run(os.path.join(JDK, 'bin', 'javac'), '--release', '8', '-g:none', '-cp', ANDROID_JAR, '-d', classes, '-nowarn', *srcs)
 dexdir = os.path.join(OUT, 'dex'); os.makedirs(dexdir)
 cls = glob.glob(os.path.join(classes, '**', '*.class'), recursive=True)
 run(os.path.join(JDK, 'bin', 'java'), '-cp', os.path.join(BT, 'lib', 'd8.jar'), 'com.android.tools.r8.D8',
@@ -76,4 +76,6 @@ if not os.path.exists(ks):
         '-alias', 'chaoten', '-keyalg', 'RSA', '-keysize', '2048', '-validity', '10000', '-dname', 'CN=Chaoten Cars')
 run(os.path.join(JDK, 'bin', 'java'), '-jar', os.path.join(BT, 'lib', 'apksigner.jar'), 'sign', '--ks', ks,
     '--ks-pass', 'pass:chaoten', '--key-pass', 'pass:chaoten', '--out', APK, aligned)
+# zum Herunterladen aufs Handy auch über den Spielserver anbieten: http://<PC>:8787/ChaotenCars.apk
+shutil.copy(APK, os.path.join(ROOT, 'dist', 'ChaotenCars.apk'))
 print('FERTIG:', APK, os.path.getsize(APK) // 1024, 'KB')

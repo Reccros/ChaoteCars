@@ -5,12 +5,8 @@ import android.os.Bundle;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
-import android.webkit.WebResourceRequest;
-import android.webkit.WebResourceResponse;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
-import android.webkit.WebViewClient;
-import java.io.InputStream;
 
 /** Chaoten Cars als App: das gebaute Spiel liegt in assets/www und wird unter http://app.local/ ausgeliefert. */
 public class MainActivity extends Activity {
@@ -28,33 +24,10 @@ public class MainActivity extends Activity {
     s.setDomStorageEnabled(true);
     s.setMediaPlaybackRequiresUserGesture(false);
     s.setUserAgentString(s.getUserAgentString() + " ChaotenCarsApp");
-    web.setWebViewClient(new WebViewClient() {
-      @Override
-      public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
-        if (!"app.local".equals(req.getUrl().getHost())) return null;
-        String path = req.getUrl().getPath();
-        if (path == null || path.equals("/") || path.isEmpty()) path = "/index.html";
-        try {
-          InputStream in = getAssets().open("www" + path);
-          return new WebResourceResponse(mime(path), "utf-8", in);
-        } catch (Exception e) {
-          return new WebResourceResponse("text/plain", "utf-8", 404, "Not Found", null, null);
-        }
-      }
-    });
+    web.setWebViewClient(new AssetClient(getAssets()));
     if (state != null) web.restoreState(state);
     else web.loadUrl("http://app.local/index.html");
     hideBars();
-  }
-
-  private static String mime(String p) {
-    if (p.endsWith(".html")) return "text/html";
-    if (p.endsWith(".js")) return "text/javascript";
-    if (p.endsWith(".css")) return "text/css";
-    if (p.endsWith(".png")) return "image/png";
-    if (p.endsWith(".svg")) return "image/svg+xml";
-    if (p.endsWith(".json")) return "application/json";
-    return "application/octet-stream";
   }
 
   @SuppressWarnings("deprecation")
