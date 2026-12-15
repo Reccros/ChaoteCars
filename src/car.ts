@@ -31,6 +31,28 @@ export const nitroTime = (d: VehicleDef) => 0.5 / d.nitro.burn;
 export const GUN_PIVOT = 0.55;
 /** Alle Autos werden um diesen Faktor größer dargestellt (Modelle sind in 1:1 gebaut) */
 export const CAR_SCALE = 1.4;
+let goldCache: THREE.MeshStandardMaterial | null = null;
+/** Poliertes Gold mit feiner Gravur (Rankenmuster) als Rauheit und Bump */
+function goldMat(): THREE.MeshStandardMaterial {
+  if (goldCache) return goldCache;
+  const c = document.createElement('canvas');
+  c.width = c.height = 256;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#808080'; g.fillRect(0, 0, 256, 256);
+  g.strokeStyle = '#303030'; g.lineWidth = 2;
+  for (let k = 0; k < 10; k++) {
+    const y = k * 26 + 13;
+    g.beginPath();
+    for (let x = 0; x <= 256; x += 4) g.lineTo(x, y + Math.sin(x * 0.1 + k) * 7);
+    g.stroke();
+    for (let x = 16; x < 256; x += 32) { g.beginPath(); g.arc(x, y + Math.sin(x * 0.1 + k) * 7 - 6, 5, 0, Math.PI * 1.5); g.stroke(); }
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.repeat.set(2, 2);
+  goldCache = new THREE.MeshStandardMaterial({ color: 0xe2b23a, metalness: 1, roughness: 0.22, roughnessMap: t, bumpMap: t, bumpScale: 0.6, emissive: 0x2a1c00 });
+  return goldCache;
+}
 export const PITCH_MIN = -0.6;  // etwa 35° nach unten
 export const PITCH_MAX = 1.25;  // etwa 72° nach oben
 const JUMP_CD = 0.2; // Mindestpause zwischen zwei Sprüngen
@@ -381,10 +403,51 @@ export class Car {
       }
       add(new THREE.BoxGeometry(0.1, 0.2, 0.2), M.dark(), 0, 0.85, 0.5);
     }
-    // Gold-Version: alles außer den dunklen Teilen glänzt golden
+    // Gold-Version: poliertes, graviertes Gold mit brünierten Stahlteilen und zusätzlichen Details
     if (weaponDef(id).tier === 'gold') {
-      const gold = new THREE.MeshStandardMaterial({ color: 0xd9a82a, metalness: 0.85, roughness: 0.28, emissive: 0x3a2800 });
+      const gold = goldMat();
       g.traverse((o) => { if (o instanceof THREE.Mesh && o.material !== M.dark()) o.material = gold; });
+      const blued = new THREE.MeshStandardMaterial({ color: 0x1c1f24, metalness: 0.9, roughness: 0.35 });
+      const lens = new THREE.MeshStandardMaterial({ color: 0x3a6a8a, metalness: 0.2, roughness: 0.05, emissive: 0x0a1a24 });
+      const ring = (r: number, x: number, y: number, z: number, m: THREE.Material = blued) => add(new THREE.CylinderGeometry(r, r, 0.06, 16), m, x, y, z, 'z');
+      if (kind === 'schrot') {
+        for (const sx of [-0.12, 0.12]) {
+          for (const zz of [0.25, 0.6, 0.95, 1.25]) ring(0.105, sx, 0.55, zz);
+          // Mündungsbremse mit Schlitzen
+          add(new THREE.CylinderGeometry(0.12, 0.12, 0.22, 12), blued, sx, 0.55, 1.58, 'z');
+          for (const yy of [-0.06, 0.06]) add(new THREE.BoxGeometry(0.26, 0.025, 0.1), gold, sx, 0.55 + yy, 1.58);
+        }
+        // belüftete Laufschiene oben, Hitzeschild, Trommelmagazin, Leuchtpunktvisier
+        add(new THREE.BoxGeometry(0.08, 0.04, 1.3), blued, 0, 0.68, 0.8);
+        for (let i = 0; i < 7; i++) add(new THREE.BoxGeometry(0.06, 0.06, 0.03), gold, 0, 0.65, 0.25 + i * 0.18);
+        add(new THREE.CylinderGeometry(0.26, 0.26, 0.2, 18), gold, 0, 0.3, 0.15).rotation.z = Math.PI / 2;
+        add(new THREE.CylinderGeometry(0.12, 0.12, 0.22, 12), blued, 0, 0.3, 0.15).rotation.z = Math.PI / 2;
+        add(new THREE.BoxGeometry(0.14, 0.12, 0.22), blued, 0, 0.8, 0.1);
+        add(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 12), lens, 0, 0.82, 0.22, 'z');
+      } else if (kind === 'buechse') {
+        // kanellierter Lauf, große Mündungsbremse, Zielfernrohr mit Linsen, Zweibein
+        for (let i = 0; i < 8; i++) ring(0.085, 0, 0.55, 0.25 + i * 0.2);
+        add(new THREE.BoxGeometry(0.26, 0.2, 0.34), blued, 0, 0.55, 2.0);
+        for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.04, 0.12, 0.24), gold, sx * 0.14, 0.55, 2.0);
+        add(new THREE.CylinderGeometry(0.09, 0.09, 0.9, 16), blued, 0, 0.86, 0.1, 'z');
+        for (const zz of [-0.35, 0.55]) add(new THREE.CylinderGeometry(0.12, 0.1, 0.18, 16), gold, 0, 0.86, zz, 'z');
+        add(new THREE.CylinderGeometry(0.1, 0.1, 0.02, 16), lens, 0, 0.86, 0.65, 'z');
+        add(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 8), gold, 0, 0.72, 0.1);
+        for (const sx of [-1, 1]) {
+          const leg = add(new THREE.CylinderGeometry(0.025, 0.025, 0.55, 8), blued, sx * 0.12, 0.33, 1.35);
+          leg.rotation.z = sx * 0.4; leg.rotation.x = 0.5;
+        }
+      } else {
+        // Raketenwerfer: Rohrkappen, Führungsschienen, Zielsensor mit Linse, Kabel
+        for (const sx of [-0.25, 0.25]) {
+          for (const zz of [-0.35, 0.3, 0.95]) add(new THREE.BoxGeometry(0.46, 0.46, 0.06), blued, sx, 0.62, zz);
+          add(new THREE.BoxGeometry(0.03, 0.03, 1.36), blued, sx + 0.22, 0.85, 0.3);
+        }
+        add(new THREE.BoxGeometry(0.3, 0.24, 0.38), blued, 0, 0.98, 0.25);
+        add(new THREE.CylinderGeometry(0.08, 0.08, 0.03, 16), lens, 0, 0.98, 0.45, 'z');
+        add(new THREE.BoxGeometry(0.06, 0.06, 0.6), gold, 0, 0.78, -0.25);
+        for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(0.02, 0.02, 0.8, 6), blued, sx * 0.48, 0.5, 0.0, 'z');
+      }
     }
     g.position.y = GUN_PIVOT;
     this.gun = g;
