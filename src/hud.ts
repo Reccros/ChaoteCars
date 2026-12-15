@@ -3,6 +3,7 @@ import type { Settings } from './settings';
 import type { Car } from './car';
 import type { Tower } from './tower';
 import type { SaveData } from './save';
+import { GRENADES } from './grenades';
 import { AMMO, WEAPONS, WEAPON_KINDS, activeAmmo, ammoDef, ammoOf, ammoPrice, weaponDef } from './weapons';
 import type { RemoteCar } from './remotes';
 import { VEHICLES } from './vehicles';
@@ -76,6 +77,7 @@ export class Hud {
       if (a) { t = `${ammoDef(a).short}: ${ammoOf(save.ammo, car.weapon)[a]}`; cls = a === 'elite' ? 'elite' : ''; }
       else { t = 'leer! (B = Shop)'; cls = 'empty'; }
     }
+    t += ` | Rauch ${save.grenades.rauch} · Blend ${save.grenades.blend}`;
     if (t + cls !== this.ammoTxt) { this.ammoTxt = t + cls; this.ammo.textContent = t; this.ammo.className = cls; }
   }
 
@@ -256,6 +258,7 @@ export class Hud {
           <tr><td>Linke Maustaste</td><td>Schießen (gekaufte Waffe)</td></tr>
           <tr><td>1 – 4</td><td>Gekaufte Waffe wechseln</td></tr>
           <tr><td>T</td><td>Munition wechseln: Silber oder Gold</td></tr>
+          <tr><td>G · Q</td><td>Rauchgranate · Blendgranate werfen (dorthin, wo die Maus zielt)</td></tr>
           <tr><td>Leertaste</td><td>Springen (Höhe je nach Auto, Sandfloh: Doppelsprung)</td></tr>
           <tr><td>F</td><td>Nitro · Driften lädt es auf</td></tr>
           <tr><td>Shift</td><td>Handbremse / Drift</td></tr>
@@ -361,6 +364,14 @@ export class Hud {
           <div class="body"><h4>${w.name} <small>${w.unit} · für Silber- und Gold-Version</small></h4>
             ${owned ? '' : '<p class="muted">Erst die Waffe kaufen, dann gibt es Munition dafür.</p>'}
             ${rows}</div></div>`;
+      }).join('');
+      cards += `<h3 class="nade-head">GRANATEN</h3>` + GRENADES.map((g) => {
+        const afford = (g.currency === 'gold' ? save.gold : save.silber) >= g.price;
+        return `<div class="card nade-card ${g.id}">
+          <div class="nade-pic"><i></i></div>
+          <div class="body"><h4>${g.name} <small>Taste ${g.key}</small></h4><p>${g.desc}</p>
+            <div class="buy"><span class="price"><span class="have">${save.grenades[g.id]}</span> auf Lager</span>
+            <button data-buynade="${g.id}" ${afford ? '' : 'disabled'}>+${g.pack} · ${coin(g.currency, g.price)}</button></div></div></div>`;
       }).join('');
     } else {
       cards = WEAPONS.map((w, i) => {

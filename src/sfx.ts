@@ -392,6 +392,29 @@ export function buy() {
   metal(0.9, 1800, 0.5, 0.15);
 }
 
+/** Granate: Abzug des Splints und Wurf-Wusch */
+export function grenadeThrow(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  metal(0.5 * vol, 2100, 0.07);
+  noiseSrc(0.35, 0.08).connect(filter('bandpass', 500, 1400, 0.3, 1.2, 0.08)).connect(env(0.35 * vol, 0.08, 0.25, 0.08));
+}
+
+/** Rauchgranate: Plopp und langes Zischen */
+export function smokeHiss(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  tone('sine', 160, 70, 0.12, env(0.5 * vol, 0.002, 0.12));
+  noiseSrc(3.2).connect(filter('highpass', 2400, 1200, 3, 0.8)).connect(env(0.3 * vol, 0.15, 3.0, 0, 0.3));
+  noiseSrc(2.5).connect(filter('bandpass', 900, 500, 2.5, 0.9)).connect(env(0.2 * vol, 0.2, 2.2));
+}
+
+/** Blendgranate: harter, trockener Knall mit hellem Klingeln */
+export function flashBang(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  noiseSrc(0.4).connect(filter('lowpass', 9000, 600, 0.35, 0.7)).connect(env(1.1 * vol, 0.001, 0.35, 0, 0.5));
+  tone('sine', 110, 40, 0.3, env(0.9 * vol, 0.001, 0.3));
+  tone('sine', 3800, 3700, 2.2, env(0.05 * vol, 0.05, 2.2, 0.1));
+}
+
 /** Leeres Klicken: keine Munition mehr */
 export function dryFire() {
   if (!ctx) return;

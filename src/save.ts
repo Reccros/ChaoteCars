@@ -1,4 +1,5 @@
 import { AMMO, WEAPONS, emptyAmmo, weaponDef, type AmmoId, type AmmoStock, type WeaponId, type WeaponKind } from './weapons';
+import { emptyGrenades, type GrenadeStock } from './grenades';
 import { VEHICLES, type VehicleId } from './vehicles';
 
 // Spielstand (Währungen und gekaufte Waffen) bleibt im Browser gespeichert.
@@ -15,10 +16,11 @@ export interface SaveData {
   ammo: AmmoStock;  // Munitionsvorrat je Waffe und Sorte
   ammoSel: AmmoId;  // gewählte Munitionssorte
   wv: number;       // Version der Waffenliste (2 = Silber- und Gold-Versionen)
+  grenades: GrenadeStock; // Rauch- und Blendgranaten
 }
 
 const KEY = 'blechbrand-save-v1';
-const fresh = (): SaveData => ({ silber: 150, gold: 0, owned: [], equipped: null, towers: 0, vehicle: 'rostbueffel', ownedCars: ['rostbueffel'], bestLap: null, ammo: emptyAmmo(), ammoSel: 'standard', wv: 2 });
+const fresh = (): SaveData => ({ silber: 150, gold: 0, owned: [], equipped: null, towers: 0, vehicle: 'rostbueffel', ownedCars: ['rostbueffel'], bestLap: null, ammo: emptyAmmo(), ammoSel: 'standard', wv: 2, grenades: emptyGrenades() });
 
 export function loadSave(): SaveData {
   try {
@@ -45,6 +47,7 @@ export function loadSave(): SaveData {
       }
       if (!old) for (const id of s.owned) ammo[weaponDef(id).kind].standard = weaponDef(id).starter;
       s.ammo = ammo;
+      s.grenades = { ...emptyGrenades(), ...parsed.grenades };
       if (!AMMO.some((a) => a.id === s.ammoSel)) s.ammoSel = 'standard';
       // entfernte Autos (Senfdose am 15.12.2026): Kaufpreis zurück, auf den Rostbüffel wechseln
       const known = new Set<string>(VEHICLES.map((v) => v.id));

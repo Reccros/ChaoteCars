@@ -5,6 +5,7 @@ import { Game, type PlayerInput } from './game';
 import { Hud } from './hud';
 import { heightAt, rayTerrain } from './arena';
 import { loadSave, resetSave, storeSave } from './save';
+import { grenadeDef, type GrenadeId } from './grenades';
 import { AMMO, WEAPONS, ammoDef, ammoOf, ammoPrice, weaponDef, type AmmoId, type WeaponId } from './weapons';
 import { vehicleDef, type VehicleId } from './vehicles';
 import { clamp, wrapAngle } from './render';
@@ -134,6 +135,8 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'Escape' && state === 'pause' && menuPage !== 'main') openMenu('main');
   else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
   if (e.code === 'KeyT' && state === 'play') cycleAmmo();
+  if (e.code === 'KeyG' && state === 'play') game.throwGrenade('rauch');
+  if (e.code === 'KeyQ' && state === 'play') game.throwGrenade('blend');
   const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
   if (n >= 0 && state === 'play') equip(WEAPONS[n].id, true);
 });
@@ -259,6 +262,18 @@ hud.overlay.addEventListener('click', (e) => {
     if (el.dataset.ammosel) {
       save.ammoSel = el.dataset.ammosel as AmmoId;
       storeSave(save);
+      showShop();
+      return;
+    }
+    if (el.dataset.buynade) {
+      const g = grenadeDef(el.dataset.buynade as GrenadeId);
+      const have = g.currency === 'gold' ? save.gold : save.silber;
+      if (have < g.price) return;
+      if (g.currency === 'gold') save.gold -= g.price; else save.silber -= g.price;
+      save.grenades[g.id] += g.pack;
+      storeSave(save);
+      sfx.buy();
+      hud.fritz(`${g.pack} ${g.name}n eingepackt! Werfen mit ${g.key}.`, 2.5);
       showShop();
       return;
     }

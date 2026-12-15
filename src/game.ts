@@ -1,5 +1,6 @@
 import { Net } from './net';
 import { Remotes } from './remotes';
+import { Grenades, grenadeDef, BLIND_RADIUS, BLIND_TIME, THROW_RANGE, type GrenadeId } from './grenades';
 import { Nanobots, REPAIR_TIME, REPAIR_SHARE, REPAIR_COOLDOWN } from './nanobots';
 import { HpBar } from './hpbar';
 import * as THREE from 'three';
@@ -57,6 +58,8 @@ const LOG_TEXT = {
 };
 
 export class Game {
+  nades: Grenades;
+  private nadeCd = 0;
   arena: Arena;
   cars: Car[] = [];
   player: Car;
@@ -98,6 +101,7 @@ export class Game {
     for (const [x, z, kind] of this.arena.towerSpots) this.towers.push(new Tower(x, z, scene, kind));
     this.booms = new Explosions(scene);
     this.swarm = new Nanobots(scene);
+    this.nades = new Grenades(scene);
     this.buildCrates();
     this.buildTanks();
     this.remotes = new Remotes(scene, this.net, this.arena.solids, () => this.towers);
@@ -175,6 +179,7 @@ export class Game {
     else if (m.t === 'fx') {
       const f = m.fx;
       if (f.k === 'boom') this.boom(f.x, f.y, f.z, f.size, false);
+      else if (f.k === 'nade' && (f.g === 'rauch' || f.g === 'blend')) this.nades.throw(f.g, f.x, f.y, f.z, f.tx, f.tz, false);
       else if (f.k === 'shots') {
         for (const v of f.v as number[][]) {
           const mm = new THREE.Mesh(this.pelletGeo, this.pelletMat);
@@ -193,6 +198,7 @@ export class Game {
     for (const f of this.fires) this.scene.remove(f.group);
     for (const p of this.particles) this.killParticle(p);
     this.booms.clear();
+    this.nades.clear();
     for (const t of this.tanks) this.setTank(t, true);
     this.shots = []; this.fireballs = []; this.rockets = []; this.fires = []; this.particles = [];
     for (const t of this.towers) t.setAlive(true);
@@ -247,6 +253,8 @@ export class Game {
     this.updateParticles(dt);
     this.updateTanks(dt);
     this.updateRepair(dt);
+    this.nadeCd -= dt;
+    this.nades.update(dt, (k, x, y, z, mine) => this.grenadeLanded(k, x, y, z, mine));
     this.updateBars();
     this.netTick(dt);
     this.booms.update(dt);
@@ -267,8 +275,10 @@ export class Game {
       }
       // Greift immer den nächsten Spieler in Reichweite an
       let target: Car | null = null, best = t.def.range;
+      if (this.nades.isBlind(t)) { t.update(dt, false, this.time); t.cooldown -= dt; continue; } // geblendet
       for (const c of this.cars) {
         if (!c.alive || c.invuln > 0) continue;
+        if (this.nades.hidden(t.x, t.z, c.x, c.z)) continue; // im Rauch nicht zu sehen
         const d = Math.hypot(c.x - t.x, c.z - t.z);
         if (d < best) { best = d; target = c; }
       }
@@ -475,6 +485,46 @@ export class Game {
   }
 
   // ---------- Waffen ----------
+  // ---------- Granaten ----------
+  /** Wirft eine Granate dorthin, wo die Maus zielt (höchstens THROW_RANGE weit) */
+  throwGrenade(kind: GrenadeId) {
+    const p = this.player, def = grenadeDef(kind);
+    if (!p.alive || this.nadeCd > 0) return;
+    if (this.save.grenades[kind] <= 0) { this.hud.fritz(`Keine ${def.name}n mehr! Nachkaufen im Shop (B).`, 2.5); sfx.dryFire(); return; }
+    this.save.grenades[kind]--;
+    storeSave(this.save);
+    this.nadeCd = 0.9;
+    let dx = p.aimX - p.x, dz = p.aimZ - p.z;
+    const d = Math.hypot(dx, dz);
+    if (d < 6) { dx = p.fx * 12; dz = p.fz * 12; }            // zu nah: einfach nach vorn werfen
+    else if (d > THROW_RANGE) { dx *= THROW_RANGE / d; dz *= THROW_RANGE / d; }
+    const x0 = p.x, y0 = p.y + 2.2, z0 = p.z, tx = p.x + dx, tz = p.z + dz;
+    this.nades.throw(kind, x0, y0, z0, tx, tz, true);
+    sfx.grenadeThrow(this.vol(p));
+    this.fx({ k: 'nade', g: kind, x: +x0.toFixed(1), y: +y0.toFixed(1), z: +z0.toFixed(1), tx: +tx.toFixed(1), tz: +tz.toFixed(1) });
+    this.hud.fritz(`${def.name} fliegt! Noch ${this.save.grenades[kind]}.`, 1.6);
+  }
+
+  private grenadeLanded(kind: GrenadeId, x: number, y: number, z: number, mine: boolean) {
+    const v = this.vol(null, x, z);
+    if (kind === 'rauch') {
+      this.nades.spawnSmoke(x, z);
+      sfx.smokeHiss(v);
+      return;
+    }
+    this.nades.spawnFlash(x, y, z);
+    sfx.flashBang(v);
+    let blinded = 0;
+    for (const t of this.towers) {
+      if (t.alive && Math.hypot(t.x - x, t.z - z) < BLIND_RADIUS + t.radius) { this.nades.setBlind(t, BLIND_TIME); blinded++; }
+    }
+    if (mine && blinded) this.hud.fritz(blinded === 1 ? 'Der Turm ist geblendet! Jetzt drauf!' : `${blinded} Türme geblendet! Jetzt drauf!`, 2.5);
+    // Blendung des eigenen Bildschirms: fremde Granaten voll, eigene nur, wenn man direkt daneben steht
+    const p = this.player, d = Math.hypot(p.x - x, p.z - z);
+    if (p.alive && !mine && d < 28) this.nades.blindScreen(1.2 + 3 * (1 - d / 28));
+    else if (p.alive && mine && d < 8) this.nades.blindScreen(1);
+  }
+
   private muzzleOf(c: Car): [number, number, number] {
     const a = c.aimAngle, p = c.aimPitch;
     const tx = c.x + c.fx * c.turretZ, tz = c.z + c.fz * c.turretZ;
