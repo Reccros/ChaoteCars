@@ -106,7 +106,7 @@ export const MOUNTAINS: Mountain[] = [
     legs: [205, 75, 180, 95],
   },
 ];
-const ROAD_HALF = 5;
+const ROAD_HALF = 8.5; // breit genug für die großen Autos (früher 5)
 /** Steilheit der Böschungen neben der Straße (Höhe je Meter) */
 const BANK_SLOPE = 1.6;
 /** Auflösung der vorberechneten Berghöhen (Meter) */
@@ -147,7 +147,7 @@ function radiusFor(m: Mountain, phi: number, f: number): number {
 }
 
 /** Halber Abstand der beiden Äste einer Kehre */
-const HAIRPIN = 11;
+const HAIRPIN = 15; // mehr Abstand zwischen den Ästen, weil die Straße breiter ist
 
 /** Straße als dicht abgetastete Kurve: x, z, Höhe */
 function buildRoad(m: Mountain): number[][] {

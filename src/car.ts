@@ -104,6 +104,7 @@ export class Car {
   /** Überschlagen: liegt auf dem Dach, flipT = Sekunden bis zum Zurücksetzen */
   flipped = false;
   flipT = 0;
+  private stuckT = 0;
   flippedNow = false; // gerade aufs Dach gefallen (für Sound), wird vom Spiel zurückgesetzt
   flipSide = 1;
   private visRoll = 0; private visPitch = 0;
@@ -714,6 +715,16 @@ export class Car {
       }
     }
     this.wasGrounded = this.grounded;
+    // Festgefahren (Loch, Spalt, zwischen Trümmern): wer 2,5 s Gas gibt und nicht vorankommt, wird herausgehoben
+    if (!this.flipped && this.alive && c.throttle !== 0 && this.speed < 1.2) {
+      this.stuckT += dt;
+      if (this.stuckT > 2.5) {
+        this.stuckT = 0;
+        this.y += 2.5 * CAR_H; this.vy = 7; this.grounded = false;
+        const dir = c.throttle > 0 ? -1 : 1; // zurück, wo man herkam
+        this.vx = Math.sin(this.heading) * 6 * dir; this.vz = Math.cos(this.heading) * 6 * dir;
+      }
+    } else this.stuckT = Math.max(0, this.stuckT - dt * 2);
 
     this.crestCd -= dt;
     this.fireCd -= dt;
