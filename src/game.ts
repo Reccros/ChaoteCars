@@ -4,7 +4,7 @@ import { Grenades, grenadeDef, BLIND_RADIUS, BLIND_TIME, THROW_RANGE, type Grena
 import { Nanobots, REPAIR_TIME, REPAIR_SHARE, REPAIR_COOLDOWN } from './nanobots';
 import { HpBar } from './hpbar';
 import * as THREE from 'three';
-import { Arena, circleSolid, groundUnder, heightAt, solidAt, toLocal, type Solid } from './arena';
+import { Arena, circleSolid, groundAt, groundUnder, heightAt, solidAt, toLocal, type Solid } from './arena';
 import { Explosions, boomRadius, type BoomSize } from './explosions';
 import { M } from './carmodels';
 import { Car, PITCH_MIN, PITCH_MAX, type Controls } from './car';
@@ -26,7 +26,7 @@ export type LockTarget = { kind: 'tower'; t: Tower } | { kind: 'npc'; c: Car } |
 const LOCK_TIME = 0.7, LOCK_RANGE = 260;
 interface Rocket { x: number; y: number; z: number; heading: number; pitch: number; life: number; owner: Car; target: Tower | null; lock?: LockTarget; ty: number; fuse: number; mesh: THREE.Object3D; mul: number; turn: number; big: boolean; }
 interface FirePatch { x: number; z: number; r: number; life: number; owner: Car; group: THREE.Group; mul: number; }
-interface Crate { x: number; z: number; mesh: THREE.Group; taken: boolean; respawn: number; }
+interface Crate { x: number; z: number; y: number; mesh: THREE.Group; taken: boolean; respawn: number; }
 interface FuelTank { x: number; z: number; y: number; hp: number; alive: boolean; respawn: number; group: THREE.Group; solid: Solid; bar?: HpBar; }
 interface Particle { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; grow: number; gravity: number; fade: boolean; }
 
@@ -773,7 +773,7 @@ export class Game {
       const rp = clamp(Math.atan2(c.aimY - my, Math.max(dist, 1)), PITCH_MIN, PITCH_MAX);
       const ty = target ? clamp(c.aimY, target.baseY + 1, target.baseY + target.def.height) : 0;
       // Zielt man auf den Boden, zündet die Rakete genau am Zielpunkt statt darüber hinwegzufliegen
-      const onGround = c.aimY - heightAt(c.aimX, c.aimZ) < 2.5;
+      const onGround = c.aimY - groundAt(c.aimX, c.aimZ, c.aimY + 0.5) < 2.5;
       const lock = c.isPlayer && this.lock ? this.lock : undefined;
       const fuse = !target && !lock && onGround ? Math.hypot(dist, c.aimY - my) : Infinity;
       const g = new THREE.Group();
@@ -875,7 +875,7 @@ export class Game {
         if (s.laser) sfx.laserImpact(this.vol(null, s.x, s.z));
         else if (!s.owner) sfx.hitSand(this.vol(null, s.x, s.z));
       }
-      if (!dead && s.y < heightAt(s.x, s.z)) {
+      if (!dead && s.y < groundAt(s.x, s.z, s.y)) {
         dead = true;
         this.particle(s.x, s.y + 0.3, s.z, 0, 2, 0, 0.5, s.owner ? 0.4 : 0.9, 0x8a7a62, 2.5, 0, true);
         if (s.laser) {
@@ -994,7 +994,7 @@ export class Game {
       r.mesh.position.set(r.x, r.y, r.z);
       r.mesh.rotation.set(-r.pitch, r.heading, 0);
       if (Math.random() < 0.9) this.particle(r.x, r.y, r.z, 0, 0.5, 0, 0.7, 0.35, 0xbdb3a6, 1.6, 0, true);
-      let hit = r.life <= 0 || r.fuse <= 0 || r.y < heightAt(r.x, r.z) || solidAt(this.arena.solids, r.x, r.y, r.z) !== null;
+      let hit = r.life <= 0 || r.fuse <= 0 || r.y < groundAt(r.x, r.z, r.y) || solidAt(this.arena.solids, r.x, r.y, r.z) !== null;
       if (!hit) {
         for (const tw of this.towers) {
           if (tw.alive && r.y >= tw.baseY && r.y <= tw.baseY + tw.def.height + 2 && (tw.x - r.x) ** 2 + (tw.z - r.z) ** 2 < (tw.radius + 0.6) ** 2) { hit = true; break; }
@@ -1228,7 +1228,8 @@ export class Game {
   private buildCrates() {
     const wood = 0xc9a06a, dark = 0x8f6a42;
     const S = CRATE_SIZE, h = S / 2;
-    for (const [x, z] of this.arena.cratePoints) {
+    const pts: [number, number, number | null][] = [...this.arena.cratePoints.map(([x, z]) => [x, z, null] as [number, number, null]), ...this.arena.underCrates];
+    for (const [x, z, uy] of pts) {
       const g = new THREE.Group();
       const box = mesh(new THREE.BoxGeometry(S, S, S), wood);
       box.position.y = h;
@@ -1244,10 +1245,11 @@ export class Game {
         }
         g.add(holder);
       }
-      g.position.set(x, groundUnder(x, z, S, S), z);
+      const y = uy ?? groundUnder(x, z, S, S);
+      g.position.set(x, y, z);
       g.rotation.y = Math.random() * 3;
       this.scene.add(g);
-      this.crates.push({ x, z, mesh: g, taken: false, respawn: 0 });
+      this.crates.push({ x, z, y, mesh: g, taken: false, respawn: 0 });
     }
   }
 
@@ -1274,16 +1276,16 @@ export class Game {
       const c = n.car;
       if (!c.alive) continue;
       for (const k of this.crates) {
-        if (k.taken || Math.hypot(k.x - c.x, k.z - c.z) > 4 || c.y > heightAt(k.x, k.z) + 3.5) continue;
+        if (k.taken || Math.hypot(k.x - c.x, k.z - c.z) > 4 || Math.abs(c.y - k.y) > 3.5) continue;
         k.taken = true; k.respawn = CRATE_RESPAWN; k.mesh.visible = false;
         n.crates++;
-        for (let i = 0; i < 10; i++) this.particle(k.x, heightAt(k.x, k.z) + 1, k.z, (Math.random() - 0.5) * 12, 4 + Math.random() * 6, (Math.random() - 0.5) * 12, 0.9, 0.3, 0xc9a06a, 0, 22, false);
+        for (let i = 0; i < 10; i++) this.particle(k.x, k.y + 1, k.z, (Math.random() - 0.5) * 12, 4 + Math.random() * 6, (Math.random() - 0.5) * 12, 0.9, 0.3, 0xc9a06a, 0, 22, false);
         if (this.vol(c) > 0.4) sfx.crate();
         if (k === near) near = null;
       }
     }
     if (!near || !p.alive) return;
-    if (nd > 3.5 || p.y > heightAt(near.x, near.z) + 3.5) return;
+    if (nd > 3.5 || Math.abs(p.y - near.y) > 3.5) return;
     this.sessionStats.crates++;
     this.addXp(XP.kiste);
     // Kiste zerschlagen: zufällige kleine Menge Silber
@@ -1291,14 +1293,14 @@ export class Game {
     near.respawn = CRATE_RESPAWN;
     near.mesh.visible = false;
     for (let i = 0; i < 14; i++) {
-      this.particle(near.x, heightAt(near.x, near.z) + 1, near.z, (Math.random() - 0.5) * 12, 4 + Math.random() * 6, (Math.random() - 0.5) * 12, 0.9, 0.3, 0xc9a06a, 0, 22, false);
+      this.particle(near.x, near.y + 1, near.z, (Math.random() - 0.5) * 12, 4 + Math.random() * 6, (Math.random() - 0.5) * 12, 0.9, 0.3, 0xc9a06a, 0, 22, false);
     }
     const silber = CRATE_MIN + Math.floor(Math.random() * (CRATE_MAX - CRATE_MIN + 1));
     this.save.silber += silber;
     storeSave(this.save);
     sfx.crate();
     setTimeout(() => sfx.coins(), 120);
-    this.popAt(near.x, heightAt(near.x, near.z) + 3, near.z, `+${silber} Silber`, true);
+    this.popAt(near.x, near.y + 3, near.z, `+${silber} Silber`, true);
     this.hud.reward(silber, 0, 'Kiste');
   }
 

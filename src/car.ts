@@ -3,7 +3,7 @@ import { MAX_PLATES, emptyPlates, plateAccelMul, plateHp, plateLoad, plateSpeedM
 import { buildPlate } from './items3d';
 import { decalCanvas, emptyTune, tuneMul, type Tune } from './tuning';
 import { clamp, mesh, toon } from './render';
-import { HALF, MAX_SLOPE, gradAt, heightAt } from './arena';
+import { HALF, MAX_SLOPE, ceilAt, gradGround, groundAt, nearUnder } from './arena';
 import { weaponDef, type WeaponId } from './weapons';
 import { M, goldPaint, paintMats, buildBrummbaer, buildDuenenhai, buildKirschbock, buildKeilblitz, buildFrostkiste, buildFeuerfohlen, buildBergbulle, buildWuestenwolf, buildRostbueffel, buildSandfloh, buildZischer, type WheelRig } from './carmodels';
 import { gearTops, vehicleDef, type VehicleDef, type VehicleId } from './vehicles';
@@ -377,7 +377,7 @@ export class Car {
   }
 
   placeAt(x: number, z: number, heading: number) {
-    this.x = x; this.z = z; this.y = heightAt(x, z);
+    this.x = x; this.z = z; this.y = groundAt(x, z, (this.y || 0) + 1);
     this.vx = this.vz = this.vy = 0;
     this.heading = heading;
     this.grounded = true;
@@ -453,7 +453,7 @@ export class Car {
       this.vx = nfx * fwd + nfz * lat;
       this.vz = nfz * fwd - nfx * lat;
       // Hangabtrieb: bergab wird man schneller, bergauf langsamer
-      const [gx, gz] = gradAt(this.x, this.z);
+      const [gx, gz] = gradGround(this.x, this.z, this.y + 1);
       this.vx -= gx * G * 0.75 * dt;
       this.vz -= gz * G * 0.75 * dt;
     } else {
@@ -478,11 +478,22 @@ export class Car {
     }
     this.latSpeed = lat;
 
+    const ox = this.x, oz = this.z;
     this.x += this.vx * dt;
     this.z += this.vz * dt;
+    // Unterwelt: Tunnelwände und Grabenwände sind fest (der Boden dahinter liegt viel höher)
+    if (nearUnder(ox, oz) || nearUnder(this.x, this.z)) {
+      const yy = this.y + 1;
+      const wall = (x: number, z: number) => groundAt(x, z, yy) > this.y + 1.3;
+      if (wall(this.x, this.z) && !wall(ox, oz)) {
+        if (!wall(this.x, oz)) { this.z = oz; this.vz *= -0.15; }
+        else if (!wall(ox, this.z)) { this.x = ox; this.vx *= -0.15; }
+        else { this.x = ox; this.z = oz; this.vx *= -0.15; this.vz *= -0.15; }
+      }
+    }
     // Randberge: zu steil zum Hochfahren, das Auto rutscht zurück
     {
-      const [sx, sz] = gradAt(this.x, this.z);
+      const [sx, sz] = gradGround(this.x, this.z, this.y + 1);
       const slope = Math.hypot(sx, sz);
       const maxSlope = MAX_SLOPE * this.tm.slope;
       if (slope > maxSlope) {
@@ -517,7 +528,7 @@ export class Car {
     this.jumpHeld = c.jump;
 
     // Höhe: dem Gelände folgen, über Kuppen abheben
-    const gh = heightAt(this.x, this.z);
+    const gh = groundAt(this.x, this.z, this.y + 1);
     if (this.grounded) {
       const implied = (gh - this.y) / dt;
       const ballistic = this.y + (this.vy - G * dt) * dt;
@@ -552,9 +563,14 @@ export class Car {
       }
     }
 
+    // Tunneldecke: oben anstoßen
+    {
+      const ceil = ceilAt(this.x, this.z, this.y + 1);
+      if (this.y + 1.9 > ceil) { this.y = ceil - 1.9; if (this.vy > 0) this.vy = 0; }
+    }
     // Abheben: Seitwärtsrutschen und Hangneigung bringen das Auto ins Rollen, schnelles Abheben kippt die Nase
     if (this.wasGrounded && !this.grounded && !this.flipped) {
-      const [gx, gz] = gradAt(this.x, this.z);
+      const [gx, gz] = gradGround(this.x, this.z, this.y + 1);
       const side = gx * this.fz - gz * this.fx; // Seitenneigung des Hangs
       // seitliches Kippen beim Abheben stark gedämpft (kleine Hügel werfen nicht mehr um), Nase kippt leichter: Saltos gehen eher
       this.airRollVel += clamp(lat * 0.05 + side * this.speed * 0.07, -2, 2);
@@ -614,7 +630,7 @@ export class Car {
   syncVisual(time: number, dt: number) {
     this.group.position.set(this.x, this.y, this.z);
     // Fahrzeug an den Hang anlegen
-    const [gx, gz] = gradAt(this.x, this.z);
+    const [gx, gz] = gradGround(this.x, this.z, this.y + 1);
     const n = this.grounded ? new THREE.Vector3(-gx, 1, -gz).normalize() : this.up.set(0, 1, 0);
     const f = new THREE.Vector3(this.fx, 0, this.fz);
     f.addScaledVector(n, -f.dot(n)).normalize();

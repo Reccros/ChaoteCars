@@ -3,7 +3,8 @@ import * as THREE from 'three';
 import { Game, type PlayerInput } from './game';
 import { Hud, type MenuPage, type ShopTab } from './hud';
 import { DECAL_PRICE, PAINT_PRICE, TUNE_PRICE, emptyTune, ownedLevel, type DecalId, type TunePart } from './tuning';
-import { OLD_ROAD_HALF, ringQuery, canalAt, gradAt, heightAt, oldRoadX, rayTerrain, roadAt, streetAt, zoneAt, CITY, REFINERY } from './arena';
+import { underLamps } from './underground';
+import { OLD_ROAD_HALF, ringQuery, ceilAt, groundAt, canalAt, gradAt, heightAt, oldRoadX, rayTerrain, roadAt, streetAt, zoneAt, CITY, REFINERY } from './arena';
 import { loadSave, resetSave, storeSave } from './save';
 import { grenadeDef, type GrenadeId } from './grenades';
 import { AMMO, WEAPONS, ammoDef, ammoOf, ammoPrice, weaponDef, type AmmoId, type WeaponId } from './weapons';
@@ -824,6 +825,35 @@ let camYaw = 0;
 let camTilt = 0; // 0..1: wie weit die Kamera fürs vertikale Zielen nach oben schaut
 const camPos = new THREE.Vector3(0, 60, 60);
 const camLook = new THREE.Vector3();
+// Unterwelt: draußen wird es dunkel, die Lampen in der Nähe leuchten (feste Zahl an Lichtern, die mitwandern)
+const UNDER_LIGHTS = 5;
+const underPool = Array.from({ length: UNDER_LIGHTS }, () => { const l = new THREE.PointLight(0xfff2d0, 0, 28, 2); scene.add(l); return l; });
+const fogDay = new THREE.Color(haze), fogUnder = new THREE.Color(0x120f0c);
+let underK = 0;
+function underLight(dt: number) {
+  const inside = ceilAt(camPos.x, camPos.z, camPos.y) < Infinity;
+  underK += ((inside ? 1 : 0) - underK) * (1 - Math.exp(-2.5 * dt));
+  const k = underK;
+  sun.intensity = 3.2 * (1 - 0.95 * k);
+  hemi.intensity = 0.45 * (1 - 0.75 * k);
+  rim.intensity = 0.35 * (1 - 0.85 * k);
+  scene.environmentIntensity = 0.9 * (1 - 0.8 * k);
+  const fog = scene.fog as THREE.Fog;
+  fog.color.copy(fogDay).lerp(fogUnder, k);
+  fog.near = 90 - 60 * k; fog.far = SIGHT_FAR[settings.sight] * (1 - k) + 140 * k;
+  game.arena.setUnder(k);
+  // die nächsten Lampen bekommen ein echtes Licht
+  const near = underLamps
+    .map((l) => ({ l, d: (l.x - camPos.x) ** 2 + (l.y - camPos.y) ** 2 + (l.z - camPos.z) ** 2 }))
+    .filter((e) => e.d < 70 * 70).sort((a, b) => a.d - b.d);
+  for (let i = 0; i < UNDER_LIGHTS; i++) {
+    const L = underPool[i], e = near[i];
+    if (!e) { L.intensity = 0; continue; }
+    L.position.set(e.l.x, e.l.y, e.l.z);
+    L.color.setHex(e.l.color);
+    L.intensity = (e.l.color === 0xff3a24 ? 30 : 55) * (0.35 + 0.65 * k);
+  }
+}
 const tmpV = new THREE.Vector3();
 let last = performance.now();
 let rankT = 0;
@@ -864,9 +894,14 @@ function frame(now: number) {
     const back = (10 + p.radius * 2.6) * cd, up = (4.8 + p.radius * 1.3) * (1 - camTilt * 0.6) * (0.6 + cd * 0.4);
     // Liegt hinter dem Auto eine Felswand (Hangstraße, Kurve im Einschnitt), rückt die Kamera näher heran
     let bk = back;
-    for (let i = 0; i < 6 && heightAt(p.x + bx * bk, p.z + bz * bk) + 2.5 > p.y + up + 2.5; i++) bk *= 0.7;
+    // (unter der Erde zählt der Tunnelboden: Tunnelwände holen die Kamera ebenso heran)
+    const py1 = p.y + 1;
+    for (let i = 0; i < 8 && groundAt(p.x + bx * bk, p.z + bz * bk, py1) + 2.5 > p.y + up + 2.5; i++) bk *= 0.7;
     const cx = p.x + bx * bk, cz = p.z + bz * bk;
-    let cy = Math.max(p.y + up, heightAt(cx, cz) + 2.5);
+    let cy = Math.max(p.y + up, groundAt(cx, cz, py1) + 2.5);
+    // Unterwelt: Kamera unter der Tunneldecke halten
+    const ceil = Math.min(ceilAt(p.x, p.z, py1), ceilAt(cx, cz, py1));
+    if (ceil < Infinity) cy = Math.min(cy, ceil - 0.7);
     // im Tunnel der Bergstraße bleibt die Kamera unter der Decke
     if (ringQuery(p.x, p.z).tunnel) { const cq = ringQuery(cx, cz); if (cq.d < 8) cy = Math.min(cy, cq.e + 5.5); }
     camPos.lerp(tmpV.set(cx, cy, cz), 1 - Math.exp(-10 * dt));
@@ -896,6 +931,7 @@ function frame(now: number) {
     camera.position.z += (Math.random() - 0.5) * sh * 0.9;
   }
   if (devCam) { camera.position.set(devCam[0], devCam[1], devCam[2]); camera.lookAt(devCam[3], devCam[4], devCam[5]); }
+  underLight(dt);
   sun.position.copy(camLook).addScaledVector(SUN_DIR, 400);
   sun.target.position.copy(camLook);
   sky.position.copy(camera.position);

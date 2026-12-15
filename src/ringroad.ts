@@ -99,7 +99,23 @@ export function buildRing(ground: (x: number, z: number) => number) {
   ready = true; // vor dem Rechnen setzen: ground() darf hier nicht wieder hineinlaufen
   lines = []; grid = new Map();
   const ring = profile(ringPath(), ground, true);
-  ring.forEach((p) => (p.tunnel = p.tunnel && true));
+  // Tunnel nur dort, wo der Berg die Röhre oben und an beiden Seiten ganz umschließt
+  const N = ring.length;
+  ring.forEach((p, i) => {
+    if (!p.tunnel) return;
+    const q = ring[(i + 1) % N], o = ring[(i - 1 + N) % N];
+    const tx = q.x - o.x, tz = q.z - o.z, tl = Math.hypot(tx, tz) || 1;
+    const nx = tz / tl, nz = -tx / tl;
+    for (let d = -RING_HALF * 1.6 - 6; d <= RING_HALF * 1.6 + 6; d += 2) {
+      if (ground(p.x + nx * d, p.z + nz * d) - p.e < 13) { p.tunnel = false; return; }
+    }
+  });
+  // kurze Stücke weglassen: ein Tunnel ist mindestens 24 m lang
+  for (let i = 0; i < N; i++) {
+    if (!ring[i].tunnel || ring[(i - 1 + N) % N].tunnel) continue;
+    let j = i; while (ring[(j + 1) % N].tunnel && j - i < N) j++;
+    if (j - i + 1 < 6) for (let k = i; k <= j; k++) ring[k % N].tunnel = false;
+  }
   lines.push(ring);
   // Auffahrten von der Spielfläche: aus Richtung Kartenmitte gerade auf die Ringstraße
   const ramps: [number, number, number, number][] = [

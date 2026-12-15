@@ -702,78 +702,77 @@ function camo(): THREE.CanvasTexture {
 }
 
 export function buildWuestenwolf(root: THREE.Group): ModelResult {
-  // Offener, kantiger Militär-Jeep: flache Wanne, lange gerade Haube, umklappbarer Scheibenrahmen,
-  // Überrollbügel mit Waffensockel, Reserverad mittig am Heck. Eigenes Design.
   const b = new Builder(root);
   const paint = mat('camo', () => Wx(new THREE.MeshStandardMaterial({ color: 0xffffff, map: camo(), roughness: 0.85, metalness: 0.15 }), 0.2, 0.1));
-  const W = 2.4, wr = 0.62, wy = 0.62, fz = 1.65, rz = -1.55;
-  // Wanne: kastig, vorn die gerade Haube, hinten offen bis auf Bordwandhöhe
-  b.shell({ round: 0.2,
-    z0: -2.3, z1: 2.45, bottom: 0.7, width: W, m: paint, bevel: 0.04,
-    arches: [[fz, wy, wr + 0.16], [rz, wy, wr + 0.16]],
-    top: [[2.45, 1.05], [2.45, 1.48], [2.35, 1.55], [0.75, 1.58], [0.7, 1.5], [-2.3, 1.5]],
+  const W = 2.55, wr = 0.62, wy = 0.62, fz = 1.75, rz = -1.65;
+  // breite, flache Wanne mit schräger Haube und kantigem Heck
+  b.shell({ round: 0.5,
+    z0: -2.45, z1: 2.4, bottom: 0.7, width: W, m: paint, bevel: 0.05,
+    arches: [[fz, wy, wr + 0.14], [rz, wy, wr + 0.14]],
+    top: [[2.55, 0.9], [2.55, 1.32], [2.3, 1.42], [0.75, 1.62], [0.55, 1.62], [-2.45, 1.55]],
   });
-  b.liner(fz, wy, wr + 0.16, W - 0.1); b.liner(rz, wy, wr + 0.16, W - 0.1);
-  // kantige, flache Kotflügel über den Rädern
-  for (const s of [-1, 1]) for (const z of [fz, rz]) b.box(0.42, 0.06, 1.55, paint, s * (W / 2 + 0.05), 1.42, z);
-  // Innenraum: Boden, zwei Sitze vorn, Sitzbank hinten, Lenkrad
-  b.box(W - 0.3, 0.05, 3.0, M.dark(), 0, 1.0, -0.75);
+  b.liner(fz, wy, wr + 0.14, W - 0.1); b.liner(rz, wy, wr + 0.14, W - 0.1);
+  // Aufbau: flaches Dach, durchgehend bis ans Heck, steile Frontscheibe in zwei Teilen
+  b.shell({ round: 0.5, z0: -2.45, z1: 0.75, bottom: 1.55, width: W - 0.2, m: paint, bevel: 0.05, top: [[0.62, 2.42], [-2.45, 2.42]] });
+  for (const s of [-1, 1]) b.pane(0.74, 1.66, 0.63, 2.34, (W - 0.6) / 2, 0.06).position.x = s * (W - 0.6) / 4 + s * 0.04;
+  b.box(0.08, 0.75, 0.06, paint, 0, 2.0, 0.73);
+  b.sideGlass([[-1.05, 1.82], [0.52, 1.82], [0.55, 2.3], [-1.05, 2.3]], W - 0.16);
+  b.sideGlass([[-2.25, 1.9], [-1.3, 1.9], [-1.3, 2.3], [-2.25, 2.3]], W - 0.16);
+  // Türen mit Fugen und Griffen, Türsäulen
   for (const s of [-1, 1]) {
-    b.box(0.6, 0.18, 0.6, M.liner(), s * 0.55, 1.15, 0.05);
-    b.box(0.6, 0.65, 0.14, M.liner(), s * 0.55, 1.5, -0.3);
+    const x = s * ((W - 0.2) / 2 + 0.005);
+    for (const z of [0.58, -0.25, -1.1, -2.35]) b.box(0.01, 0.8, 0.03, M.liner(), x, 1.95, z);
+    b.box(0.03, 0.05, 0.16, M.dark(), x + s * 0.01, 1.75, 0.1);
+    b.box(0.03, 0.05, 0.16, M.dark(), x + s * 0.01, 1.75, -0.75);
+    b.mirror(s * (W / 2 + 0.05), 2.0, 0.55, M.dark());
+    // Trittstufe und Abschlepphaken
+    b.box(0.25, 0.06, 1.3, M.dark(), s * (W / 2 + 0.02), 0.72, -0.3);
   }
-  b.box(W - 0.5, 0.18, 0.6, M.liner(), 0, 1.15, -1.55);
-  b.box(W - 0.5, 0.55, 0.14, M.liner(), 0, 1.45, -1.9);
-  b.add(new THREE.TorusGeometry(0.2, 0.03, 6, 18), M.dark(), -0.55, 1.75, 0.5).rotation.x = -0.9;
-  b.box(0.06, 0.06, 0.4, M.dark(), -0.55, 1.62, 0.65).rotation.x = -0.9;
-  // Scheibenrahmen: aufgestellt, schmale Scheibe, Scharniere an der Haube
-  for (const s of [-1, 1]) b.tube([s * (W / 2 - 0.12), 1.58, 0.78], [s * (W / 2 - 0.12), 2.35, 0.62], 0.05, paint);
-  b.tube([-(W / 2 - 0.12), 2.35, 0.62], [W / 2 - 0.12, 2.35, 0.62], 0.05, paint);
-  b.pane(0.78, 1.62, 0.64, 2.3, (W - 0.4) / 2, 0.05);
-  // Überrollbügel hinter den Vordersitzen, darauf der Waffensockel
+  // Dachluke mit Ring
+  b.add(new THREE.TorusGeometry(0.55, 0.06, 8, 24), M.dark(), 0, 2.47, -0.35).rotation.x = Math.PI / 2;
+  // Front: Schlitzgrill, versenkte Scheinwerfer, Rammbalken, Seilwinde
+  b.box(1.4, 0.38, 0.05, M.plastic(), 0, 1.12, 2.58);
+  for (let i = 0; i < 7; i++) b.box(0.06, 0.34, 0.06, paint, -0.6 + i * 0.2, 1.12, 2.6);
   for (const s of [-1, 1]) {
-    b.tube([s * (W / 2 - 0.12), 1.5, -0.55], [s * (W / 2 - 0.15), 2.45, -0.6], 0.07, M.dark());
-    b.tube([s * (W / 2 - 0.15), 2.45, -0.6], [s * (W / 2 - 0.2), 1.5, -2.1], 0.06, M.dark());
+    b.box(0.3, 0.2, 0.06, M.dark(), s * 0.95, 1.12, 2.57);
+    b.cyl(0.08, 0.07, M.head(), s * 0.88, 1.12, 2.6, 'z', 14);
+    b.cyl(0.08, 0.07, M.head(), s * 1.04, 1.12, 2.6, 'z', 14);
+    b.box(0.12, 0.08, 0.05, M.amber(), s * 0.95, 0.96, 2.6);
+    b.cyl(0.06, 0.25, M.dark(), s * 0.75, 0.78, 2.66, 'z', 8);
   }
-  b.tube([-(W / 2 - 0.15), 2.45, -0.6], [W / 2 - 0.15, 2.45, -0.6], 0.07, M.dark());
-  b.box(0.7, 0.08, 0.7, M.dark(), 0, 2.48, -0.6);
-  // Haube: Scharniere, Verschlüsse, Lufthutze; Front: senkrechte Gitterstäbe und runde Scheinwerfer
-  for (const s of [-1, 1]) {
-    b.box(0.06, 0.06, 0.18, M.dark(), s * 0.85, 1.58, 2.2);
-    b.box(0.05, 0.14, 0.05, M.dark(), s * (W / 2 + 0.01), 1.38, 2.1);
-    b.mirror(s * (W / 2 + 0.1), 1.9, 0.72, M.dark());
-  }
-  b.box(1.5, 0.42, 0.05, M.plastic(), 0, 1.22, 2.47);
-  for (let i = 0; i < 9; i++) b.box(0.06, 0.4, 0.07, paint, -0.64 + i * 0.16, 1.22, 2.49);
-  for (const s of [-1, 1]) {
-    b.cyl(0.15, 0.08, M.dark(), s * 0.92, 1.25, 2.47, 'z', 16);
-    b.cyl(0.12, 0.08, M.head(), s * 0.92, 1.25, 2.5, 'z', 16);
-    b.box(0.1, 0.07, 0.05, M.amber(), s * 0.92, 1.0, 2.49);
-  }
-  b.box(2.2, 0.2, 0.22, M.dark(), 0, 0.82, 2.55);
-  for (const s of [-1, 1]) b.box(0.08, 0.2, 0.12, M.steel(), s * 0.6, 0.82, 2.7);
-  // Heck: glatte Rückwand, Reserverad mittig, Kanister links, Leuchten, Stoßstange
-  for (const s of [-1, 1]) b.box(0.2, 0.16, 0.05, M.tail(), s * 0.95, 1.2, -2.32);
-  const spX = 0, spY = 1.25, spZ = -2.62, spR = 0.5;
-  b.box(0.5, 0.1, 0.12, M.dark(), spX, spY + 0.3, -2.36);
-  b.cyl(0.09, 0.25, M.dark(), spX, spY, -2.45, 'z', 10);
-  b.spare(spX, spY, spZ, spR, 0.32, 'z');
-  b.cyl(0.18, 0.06, M.dark(), spX, spY, spZ - 0.14, 'z', 16);
+  b.box(2.3, 0.22, 0.2, M.dark(), 0, 0.78, 2.6);
+  b.cyl(0.14, 0.7, M.steel(), 0, 0.9, 2.72, 'x', 12);
+  // Dachrippen und Dachgepäckträger auf dem langen Dach
+  for (const z of [-1.2, -1.6, -2.0]) b.box(W - 0.35, 0.04, 0.06, M.dark(), 0, 2.45, z);
+  for (const s of [-1, 1]) b.box(0.05, 0.1, 1.2, M.dark(), s * (W / 2 - 0.25), 2.48, -1.65);
+  // Heck: Hecktür mit Fugen, Fenster, Griff, Leuchten
+  b.box(0.03, 0.85, 0.02, M.liner(), 0.95, 1.95, -2.48);
+  b.box(0.03, 0.85, 0.02, M.liner(), -0.95, 1.95, -2.48);
+  b.box(1.9, 0.03, 0.02, M.liner(), 0, 2.37, -2.48);
+  for (const s of [-1, 1]) b.box(0.45, 0.32, 0.03, M.glass(), s * 0.7, 2.12, -2.485);
+  for (const s of [-1, 1]) b.box(0.22, 0.18, 0.05, M.tail(), s * 1.0, 1.25, -2.48);
+  // Ersatzrad an der Hecktür: Halterung, Reifen mit Felge, Radmuttern und Schutzhaube
+  const spX = 0, spY = 1.7, spZ = -2.78, spR = 0.52;
+  b.box(0.12, 0.7, 0.12, M.dark(), spX, spY, -2.52);
+  b.box(0.5, 0.1, 0.1, M.dark(), spX, spY + 0.25, -2.52);
+  b.cyl(0.09, 0.3, M.dark(), spX, spY, -2.62, 'z', 10);
+  b.spare(spX, spY, spZ, spR, 0.34, 'z');
+  b.cyl(0.18, 0.06, M.dark(), spX, spY, spZ - 0.15, 'z', 16);
   for (let i = 0; i < 6; i++) {
     const a = (i / 6) * Math.PI * 2;
-    b.cyl(0.025, 0.05, M.steel(), spX + Math.cos(a) * 0.22, spY + Math.sin(a) * 0.22, spZ - 0.14, 'z', 6);
+    b.cyl(0.025, 0.05, M.steel(), spX + Math.cos(a) * 0.22, spY + Math.sin(a) * 0.22, spZ - 0.15, 'z', 6);
   }
-  b.jerrycan(-0.85, 1.75, -1.95, 0x3e4a2a);
-  b.jerrycan(0.85, 1.75, -1.95, 0x3e4a2a);
-  b.box(2.2, 0.18, 0.18, M.dark(), 0, 0.8, -2.36);
-  // Antenne am Überrollbügel
-  b.tube([1.0, 2.45, -0.65], [1.07, 4.2, -0.8], 0.012, M.dark());
-  // Räder: grobe Geländereifen, einfache Stahlfelgen
+  for (const s of [-1, 1]) b.jerrycan(s * 1.33, 1.25, -1.9, 0x3e4a2a, Math.PI / 2);
+  b.box(2.3, 0.18, 0.18, M.dark(), 0, 0.78, -2.5);
+  // Antennen an den hinteren Dachecken
+  for (const s of [-1, 1]) b.tube([s * 1.0, 2.42, -2.3], [s * 1.07, 4.3, -2.4], 0.012, M.dark());
+  // Räder: breite Geländereifen, Beadlock-Felgen
   for (const s of [-1, 1]) {
-    b.wheel(s * 1.08, wy, fz, wr, 0.46, { front: true, offroad: true, spokes: 6, rim: M.dark() });
-    b.wheel(s * 1.08, wy, rz, wr, 0.46, { front: false, offroad: true, spokes: 6, rim: M.dark() });
+    b.wheel(s * 1.12, wy, fz, wr, 0.48, { front: true, offroad: true, spokes: 8, rim: M.dark() });
+    b.wheel(s * 1.12, wy, rz, wr, 0.48, { front: false, offroad: true, spokes: 8, rim: M.dark() });
+    b.box(0.45, 0.35, 0.03, M.plastic(), s * 1.12, 0.45, rz - wr - 0.15);
   }
-  return { wheels: b.wheels, turretZ: -0.6, turretY: 2.52 };
+  return { wheels: b.wheels, turretZ: -0.35, turretY: 2.48 };
 }
 
 // ---------- Dünenhai: schwarzer Top-Buggy mit Rohrrahmen und Langhub-Federung ----------

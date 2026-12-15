@@ -53,54 +53,73 @@ export class Tower {
     this.baseY = Math.min(low, heightAt(x, z)) - 0.2;
     const top = heightAt(x, z) - this.baseY; // Fuß reicht vom tiefsten Punkt bis über den Boden
     const concrete = d.color, dark = 0x3e3a35;
-    // massiver Sockel, tief im Boden
-    const plinth = mesh(new THREE.CylinderGeometry(R * 1.15, R * 1.25, 3 + top, 12), dark);
+    // kantiger Bunkerturm aus gestuften Betonblöcken
+    const plinth = mesh(new THREE.BoxGeometry(R * 2.2, 3 + top, R * 2.2), dark);
     plinth.position.y = (3 + top) / 2 - 1.5;
     this.group.add(plinth);
-    // massiver, leicht verjüngter Betonschaft
+    // Schaft: drei Blöcke, nach oben schmaler, jeder Absatz mit dunkler Kante
     const shaftH = H - 3;
-    const shaft = mesh(new THREE.CylinderGeometry(R * 0.72, R * 0.95, shaftH, 12), concrete);
-    shaft.position.y = top + 1.5 + shaftH / 2 - 0.5;
-    this.group.add(shaft);
-    // Bänder, Schießscharten und Stützpfeiler sitzen direkt am Schaft
-    const bandY = [0.3, 0.62].map((k) => shaft.position.y - shaftH / 2 + shaftH * k);
-    for (const y of bandY) {
-      const r = R * (0.95 - (0.23 * (y - (shaft.position.y - shaftH / 2))) / shaftH);
-      const band = mesh(new THREE.CylinderGeometry(r + 0.25, r + 0.25, 0.6, 12), dark);
-      band.position.y = y;
-      this.group.add(band);
-    }
-    for (let i = 0; i < 6; i++) {
-      const a = (i / 6) * Math.PI * 2;
-      const buttress = mesh(new THREE.BoxGeometry(1.2, shaftH * 0.55, R * 0.5), concrete);
-      buttress.position.set(Math.cos(a) * R * 0.86, top + 1 + shaftH * 0.27, Math.sin(a) * R * 0.86);
-      buttress.rotation.y = -a + Math.PI / 2;
-      this.group.add(buttress);
-      const slit = mesh(new THREE.BoxGeometry(0.5, 1.3, 0.3), 0x15120f, { edges: false, cast: false });
-      const ra = a + Math.PI / 6, rr = R * 0.8;
-      slit.position.set(Math.cos(ra) * rr, shaft.position.y + shaftH * 0.2, Math.sin(ra) * rr);
-      slit.rotation.y = -ra + Math.PI / 2;
-      this.group.add(slit);
-    }
-    // Plattform mit Zinnen
-    const deckY = shaft.position.y + shaftH / 2;
-    const deck = mesh(new THREE.CylinderGeometry(R * 0.95, R * 0.78, 1.2, 12), dark);
+    const y0 = top + 1;
+    const tiers = [[0.98, 0.42], [0.82, 0.33], [0.7, 0.25]] as const;
+    let ty = y0;
+    let tierTop = { w: R, y: y0 };
+    tiers.forEach(([wk, hk], ti) => {
+      const w = R * 2 * wk, h = shaftH * hk;
+      const b = mesh(new THREE.BoxGeometry(w, h, w), concrete);
+      b.position.y = ty + h / 2;
+      this.group.add(b);
+      const lip = mesh(new THREE.BoxGeometry(w + 0.5, 0.45, w + 0.5), dark);
+      lip.position.y = ty + h - 0.2;
+      this.group.add(lip);
+      // Schießscharten auf allen vier Seiten
+      for (let k = 0; k < 4; k++) {
+        const a = (k / 4) * Math.PI * 2;
+        for (const off of ti === 0 ? [-w * 0.25, w * 0.25] : [0]) {
+          const slit = mesh(new THREE.BoxGeometry(ti === 2 ? 1.6 : 0.5, ti === 2 ? 0.45 : 1.2, 0.3), 0x15120f, { edges: false, cast: false });
+          slit.position.set(Math.sin(a) * (w / 2 + 0.02) + Math.cos(a) * off, ty + h * 0.55, Math.cos(a) * (w / 2 + 0.02) - Math.sin(a) * off);
+          slit.rotation.y = a;
+          this.group.add(slit);
+        }
+      }
+      // Eckpfeiler am unteren Block
+      if (ti === 0) for (const [cx, cz] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+        const c = mesh(new THREE.BoxGeometry(1.3, h * 0.85, 1.3), dark);
+        c.position.set(cx * (w / 2), ty + h * 0.42, cz * (w / 2));
+        this.group.add(c);
+      }
+      ty += h;
+      tierTop = { w, y: ty };
+    });
+    // Plattform mit eckigen Zinnen
+    const deckY = tierTop.y - 0.6;
+    const dw = R * 1.75;
+    const deck = mesh(new THREE.BoxGeometry(dw, 1.2, dw), dark);
     deck.position.y = deckY + 0.3;
     this.group.add(deck);
-    for (let i = 0; i < 12; i++) {
+    for (let i = -2; i <= 2; i++) for (const [sx, sz] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
       if (i % 2) continue;
-      const a = (i / 12) * Math.PI * 2;
-      const m = mesh(new THREE.BoxGeometry(1.4, 1.1, 0.7), concrete);
-      m.position.set(Math.cos(a) * R * 0.88, deckY + 1.45, Math.sin(a) * R * 0.88);
-      m.rotation.y = -a + Math.PI / 2;
+      const m = mesh(new THREE.BoxGeometry(sx ? 0.7 : 1.3, 1.1, sx ? 1.3 : 0.7), concrete);
+      m.position.set(sx * (dw / 2 - 0.35) + (sx ? 0 : i * dw * 0.2), deckY + 1.45, sz * (dw / 2 - 0.35) + (sz ? 0 : i * dw * 0.2));
       this.group.add(m);
     }
-    // Geschützkopf: Panzerkuppel auf Drehkranz, Doppelrohr bei starken Türmen
-    const ring = mesh(new THREE.CylinderGeometry(R * 0.5, R * 0.5, 0.5, 16), 0x2f2a25);
+    // Geschützkopf: eckiger Panzerkasten mit schräger Front auf Drehkranz
+    const ring = mesh(new THREE.BoxGeometry(R * 1, 0.5, R * 1), 0x2f2a25);
     ring.position.y = deckY + 1.1;
     this.group.add(ring);
-    const dome = mesh(new THREE.SphereGeometry(R * 0.45, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), toonUnique(kind === 'stark' ? 0x7a1e14 : kind === 'feuer' ? 0x2a2420 : 0xb5401c));
+    const hw = R * 0.42, hh = R * 0.42;
+    const domeGeo = new THREE.BoxGeometry(hw * 2, hh, hw * 2.1);
+    {
+      // Oberkante vorn nach hinten ziehen: schräge Panzerfront
+      const pp = domeGeo.attributes.position as THREE.BufferAttribute;
+      for (let i = 0; i < pp.count; i++) if (pp.getY(i) > 0 && pp.getZ(i) > 0) pp.setZ(i, pp.getZ(i) - hh * 0.5);
+      domeGeo.translate(0, hh / 2, 0);
+      domeGeo.computeVertexNormals();
+    }
+    const dome = mesh(domeGeo, toonUnique(kind === 'stark' ? 0x7a1e14 : kind === 'feuer' ? 0x2a2420 : 0xb5401c));
     this.head.add(dome);
+    const hatch = mesh(new THREE.BoxGeometry(hw * 0.8, 0.3, hw * 0.8), 0x2f2a25);
+    hatch.position.set(0, hh + 0.15, -hw * 0.3);
+    this.head.add(hatch);
     if (kind === 'feuer') {
       // glühende Feuerschale statt Rohr
       const bowl = mesh(new THREE.CylinderGeometry(R * 0.38, R * 0.2, 1.2, 14), 0x2f2a25);
@@ -135,32 +154,23 @@ export class Tower {
       }
     }
     if (kind === 'stark') {
-      // rotes Visier auf Augenhöhe: leuchtendes Band rund um die Vorderseite der Kuppel
-      const vr = R * 0.45;
+      // rotes Visier: leuchtende Leiste quer über die Front des Panzerkastens
       const vy = R * 0.3;
-      // Radius der Kuppel in einer Höhe, damit das Band ihrer Rundung folgt
-      const domeR = (y: number) => Math.sqrt(Math.max(0, vr * vr - y * y));
-      const band = (h: number, out: number, t0: number, tl: number) =>
-        new THREE.CylinderGeometry(domeR(vy + h / 2) + out, domeR(vy - h / 2) + out, h, 24, 1, true, t0, tl);
-      const frame = mesh(band(1.0, 0.1, -1.25, 2.5), toonUnique(0x14110f), { edges: false });
-      (frame.material as THREE.Material).side = THREE.DoubleSide;
-      frame.position.y = vy;
+      const frame = mesh(new THREE.BoxGeometry(R * 0.86, 0.9, 0.2), toonUnique(0x14110f), { edges: false });
+      frame.position.set(0, vy, R * 0.42 * 1.05 + 0.02);
       this.head.add(frame);
-      this.visorMat = new THREE.MeshBasicMaterial({ color: 0xff1a0e, side: THREE.DoubleSide });
-      const visor = new THREE.Mesh(band(0.5, 0.2, -1.1, 2.2), this.visorMat);
-      visor.position.y = vy;
+      this.visorMat = new THREE.MeshBasicMaterial({ color: 0xff1a0e });
+      const visor = new THREE.Mesh(new THREE.BoxGeometry(R * 0.78, 0.42, 0.12), this.visorMat);
+      visor.position.set(0, vy, R * 0.42 * 1.05 + 0.1);
       this.head.add(visor);
       this.visor = visor;
-      // weicher roter Schein um das Visier
-      const haze = new THREE.Mesh(
-        band(1.1, 0.35, -1.2, 2.4),
-        new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false, side: THREE.DoubleSide }),
-      );
-      haze.position.y = vy;
+      const haze = new THREE.Mesh(new THREE.BoxGeometry(R * 0.95, 0.9, 0.3),
+        new THREE.MeshBasicMaterial({ color: 0xff2a1a, transparent: true, opacity: 0.22, blending: THREE.AdditiveBlending, depthWrite: false }));
+      haze.position.set(0, vy, R * 0.42 * 1.05 + 0.15);
       this.head.add(haze);
     } else {
       const eye = mesh(new THREE.BoxGeometry(R * 0.4, 0.35, 0.2), new THREE.MeshStandardMaterial({ color: 0xffd21a, emissive: 0xffb81a, emissiveIntensity: 2.2 }), { edges: false });
-      eye.position.set(0, R * 0.33, R * 0.36);
+      eye.position.set(0, R * 0.3, R * 0.42 * 1.05 - R * 0.42 * 0.25 + 0.05);
       this.head.add(eye);
     }
     this.headMats.push(dome.material as THREE.MeshStandardMaterial);

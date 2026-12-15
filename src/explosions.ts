@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { heightAt } from './arena';
+import { groundAt } from './arena';
 
 // Realistische Explosionen in vier Größen. Je größer, desto stärker geht sie auf:
 // Lichtblitz, Feuerball, der sich ausdehnt und zu Rauch abkühlt, Druckwelle am Boden,
@@ -101,7 +101,7 @@ export class Explosions {
   spawn(x: number, y: number, z: number, size: BoomSize, playerDist: number) {
     const c = CFG[size];
     const R = c.r;
-    const ground = heightAt(x, z);
+    const ground = groundAt(x, z, y + 1);
     const by = Math.max(y, ground);
     const near = Math.max(0, 1 - playerDist / (R * 14 + 20));
     this.shake = Math.min(2.5, this.shake + c.shake * near);
@@ -147,7 +147,7 @@ export class Explosions {
       const a = (i / c.dust) * Math.PI * 2 + Math.random() * 0.3;
       const sp = R * (3 + Math.random() * 2);
       const px = x + Math.cos(a) * R * 0.5, pz = z + Math.sin(a) * R * 0.5;
-      this.add('dust', px, heightAt(px, pz) + R * 0.15, pz, Math.cos(a) * sp, R * 0.15, Math.sin(a) * sp,
+      this.add('dust', px, groundAt(px, pz, by + 1) + R * 0.15, pz, Math.cos(a) * sp, R * 0.15, Math.sin(a) * sp,
         0.04, c.smokeLife * 0.55, R * 0.4, R * 1.1, 2.6, 0, 0.7);
     }
     // glühende Funken
@@ -220,7 +220,7 @@ export class Explosions {
       if (p.kind === 'ember') p.vy -= 18 * dt;
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt;
       if (p.kind === 'ember' || p.kind === 'dust') {
-        const g = heightAt(p.x, p.z) + 0.1;
+        const g = groundAt(p.x, p.z, p.y + 1) + 0.1;
         if (p.y < g) { p.y = g; p.vy = Math.abs(p.vy) * 0.25; }
       }
       p.sprite.position.set(p.x, p.y, p.z);
@@ -256,7 +256,7 @@ export class Explosions {
       const m = c.mesh;
       m.position.x += c.vx * dt; m.position.y += c.vy * dt; m.position.z += c.vz * dt;
       m.rotation.x += c.rx * dt; m.rotation.z += c.rz * dt;
-      const g = heightAt(m.position.x, m.position.z) + m.scale.y * 0.5;
+      const g = groundAt(m.position.x, m.position.z, m.position.y + 1) + m.scale.y * 0.5;
       if (m.position.y < g) {
         m.position.y = g;
         c.vy = Math.abs(c.vy) * 0.3; c.vx *= 0.55; c.vz *= 0.55; c.rx *= 0.5; c.rz *= 0.5;

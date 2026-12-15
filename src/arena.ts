@@ -3,6 +3,7 @@ import * as THREE from 'three';
 import { clamp, mesh, sandTextures, seeded, weathered } from './render';
 import { buildCity, buildOldRoad, buildRefinery, type RuinCtx } from './ruins';
 import { RING_HALF, applyRing, buildRing, ringLines, ringQuery, ringRoadAt } from './ringroad';
+import { applyUnder, buildUnder, buildUnderMeshes, inPortal, nearUnder, portalInfo, portalSeam, underAt, underCrates } from './underground';
 
 // Karte "Glutkessel": eine verwüstete Wüste nach dem Krieg.
 // Weite, sanft rollende Dünen, ein paar Bombenkrater, ein zerstörtes Windrad in der Ebene.
@@ -308,8 +309,10 @@ export const CANAL_DEPTH = 5.5, CANAL_BED = 7, CANAL_TOP = 23; // flache Böschu
 export const canalZ = (x: number) => 175 + 20 * Math.sin(x * 0.005);
 /** 1 im Kanal (Sohle und Böschung), 0 außerhalb */
 export function canalAt(wx: number, wz: number): number {
-  return 1 - smooth(CANAL_BED, CANAL_TOP, Math.abs(wz - canalZ(wx)));
+  return (1 - smooth(CANAL_BED, CANAL_TOP, Math.abs(wz - canalZ(wx)))) * canalFade(wx);
 }
+/** Der Kanal läuft vor den Randbergen als Rampe aus (1 = voll, 0 = zu Ende) */
+export const canalFade = (wx: number) => 1 - smooth(RIM_START - 75, RIM_START - 25, Math.abs(wx));
 /**
  * Sprungschanzen am Kanalrand: x, Seite (-1 = Nordufer, Schanze zeigt nach Süden; 1 = Südufer, zeigt nach Norden).
  * Die Rampe steigt über RAMP_LEN Meter auf RAMP_H und endet genau an der Kanalkante.
@@ -340,8 +343,32 @@ export function roadAt(wx: number, wz: number): number {
 
 /** Geländehöhe an einer Stelle (Meter), mit der Bergstraße rund um die Karte */
 export function heightAt(wx: number, wz: number): number {
-  return applyRing(wx, wz, baseHeightAt(wx, wz));
+  return applyUnder(wx, wz, applyRing(wx, wz, baseHeightAt(wx, wz)));
 }
+/** Gelände ohne die Gräben der Unterwelt-Einfahrten (die Oberfläche, wie sie ohne Unterwelt wäre) */
+export const surfaceAt = (wx: number, wz: number) => applyRing(wx, wz, baseHeightAt(wx, wz));
+
+/**
+ * Boden unter einem Punkt in Höhe y: unter der Erde (unterhalb der Tunneldecke) der Tunnelboden, sonst das Gelände.
+ * Für alles, was in die Unterwelt fahren oder fliegen kann (Autos, Schüsse, Raketen).
+ */
+export function groundAt(x: number, z: number, y: number): number {
+  const u = underAt(x, z, 1);
+  if (u && y < u.ceil - 0.2) return u.floor;
+  return heightAt(x, z);
+}
+/** Neigung des Bodens unter einem Punkt in Höhe y */
+export function gradGround(x: number, z: number, y: number): [number, number] {
+  const u = underAt(x, z, 1);
+  if (u && y < u.ceil - 0.2) return [u.gx, u.gz];
+  return gradAt(x, z);
+}
+/** Tunneldecke über einem Punkt in Höhe y (Infinity unter freiem Himmel) */
+export function ceilAt(x: number, z: number, y: number): number {
+  const u = underAt(x, z, 1);
+  return u && y < u.ceil - 0.2 ? u.ceil : Infinity;
+}
+export { nearUnder, underAt };
 
 /** Geländehöhe ohne Ringstraße */
 export function baseHeightAt(wx: number, wz: number): number {
@@ -479,9 +506,17 @@ const WIND_LEN = Math.hypot(3.2, -1.4);
 export class Arena {
   group = new THREE.Group();
   solids: Solid[] = [];
+  /** Kisten in der Unterwelt: x, z, Bodenhöhe */
+  underCrates: [number, number, number][] = [];
   private smokes: Smoke[] = [];
   private ash!: THREE.Points;
   private dust: { s: THREE.Sprite; base: number; ph: number; speed: number }[] = [];
+  /** 0 = draußen, 1 = unter der Erde: Asche und Staubschwaden ausblenden */
+  setUnder(k: number) {
+    const v = k < 0.5;
+    if (this.ash) this.ash.visible = v;
+    for (const d of this.dust) d.s.visible = v;
+  }
   private rotor = new THREE.Group();
 
   /** Mitte: schwache Türme (Silber), außen: starke Festungstürme (Gold) */
@@ -508,6 +543,8 @@ export class Arena {
     .concat([[PLANE.x, PLANE.z]]); // eine normale Kiste mitten im Flugzeugwrack
   constructor(scene: THREE.Scene) {
     buildRing(baseHeightAt);
+    buildUnder(surfaceAt, canalZ, CANAL_BED);
+    this.underCrates = underCrates.map(([x, z, y]) => [x, z, y] as [number, number, number]);
     this.buildTerrain();
     this.buildRingTunnels();
     this.buildWindTurbine(68 * S, -44 * S);
@@ -517,6 +554,7 @@ export class Arena {
     this.buildPlaneWreck();
     this.buildRamps();
     this.buildCanalLining();
+    buildUnderMeshes(this.group, heightAt, surfaceAt, this.solids);
     this.buildAsh();
     scene.add(this.group);
   }
@@ -611,7 +649,10 @@ export class Arena {
     shade(geo);
     // Unter den Bergen ein Loch lassen: dort liegen feinere Flicken, damit die Straße saubere Kanten hat
     const pos = geo.attributes.position as THREE.BufferAttribute;
-    const inside = (i: number) => MOUNTAINS.some((m) => Math.abs(pos.getX(i) - m.x) < m.R + 10 && Math.abs(pos.getZ(i) - m.z) < m.R + 10);
+    // ebenso an den Einfahrten in die Unterwelt (Graben mit scharfen Kanten)
+    const portals = portalInfo().map((p) => ({ x0: p.x - p.hw - 12, x1: p.x + p.hw + 12, z0: p.z0 - 8, z1: p.z1 + 8 }));
+    const inside = (i: number) => MOUNTAINS.some((m) => Math.abs(pos.getX(i) - m.x) < m.R + 10 && Math.abs(pos.getZ(i) - m.z) < m.R + 10) ||
+      portals.some((b) => pos.getX(i) > b.x0 + 3 && pos.getX(i) < b.x1 - 3 && pos.getZ(i) > b.z0 + 3 && pos.getZ(i) < b.z1 - 3);
     const idx = geo.index!.array;
     const keep: number[] = [];
     for (let i = 0; i < idx.length; i += 3) {
@@ -623,6 +664,26 @@ export class Arena {
     terrain.receiveShadow = true;
     this.group.add(terrain);
 
+    for (const b of portals) {
+      const w = b.x1 - b.x0, d = b.z1 - b.z0;
+      const pg = new THREE.PlaneGeometry(w, d, Math.round(w / 0.6), Math.round(d / 0.6));
+      pg.rotateX(-Math.PI / 2);
+      pg.translate((b.x0 + b.x1) / 2, 0, (b.z0 + b.z1) / 2);
+      shade(pg);
+      // die Kante zwischen offenem Graben und Gelände über dem Tunnel weglassen: dort steht das Portal
+      const pp = pg.attributes.position as THREE.BufferAttribute;
+      const pi = pg.index!.array, keepP: number[] = [];
+      for (let i = 0; i < pi.length; i += 3) {
+        const v = [pi[i], pi[i + 1], pi[i + 2]];
+        if (portalSeam(v.map((k) => pp.getX(k)), v.map((k) => pp.getZ(k)))) continue;
+        keepP.push(v[0], v[1], v[2]);
+      }
+      pg.setIndex(keepP);
+      const patch = new THREE.Mesh(pg, mat);
+      patch.receiveShadow = true;
+      patch.castShadow = true;
+      this.group.add(patch);
+    }
     for (const m of MOUNTAINS) {
       const ps = (m.R + 14) * 2;
       const pg = new THREE.PlaneGeometry(ps, ps, Math.round(ps / 0.8), Math.round(ps / 0.8));
@@ -741,6 +802,7 @@ export class Arena {
       if (Math.abs(x - oldRoadX(z)) < OLD_ROAD_HALF + 12 + pad) return false; // alte Straße bleibt frei
       if (Math.abs(z - canalZ(x)) < CANAL_TOP + RAMP_LEN + 6 + pad) return false; // Kanal und Schanzen frei
       if (ringQuery(x, z).d < RING_HALF + 12 + pad) return false; // Auffahrten zur Bergstraße
+      if (inPortal(x, z, 14 + pad)) return false; // Einfahrten in die Unterwelt
       if (Math.hypot(x - PLANE.x, z - PLANE.z) < 42 + pad) return false; // Flugzeugwrack
       for (const [px, pz] of placed) if (Math.hypot(x - px, z - pz) < 18 + pad) return false;
       return true;
@@ -984,9 +1046,10 @@ export class Arena {
     }
     for (let c = 0; c + 1 < col; c++) {
       const xa = -lim + c * stepX;
-      if (mountainAt(xa, canalZ(xa)) > 0.3) continue; // in den Randbergen endet die Auskleidung
+      if (canalFade(xa) < 0.995 || canalFade(xa + stepX) < 0.995) continue; // vor den Randbergen endet die Auskleidung
       for (let j = 0; j + 1 < nd; j++) {
         const a = c * nd + j, b = a + nd;
+        if (inPortal(xa + 1, canalZ(xa) - CANAL_TOP + j + 0.5, 2.5)) continue; // Einfahrt in die Unterwelt: eigener Boden
         idx.push(a, a + 1, b, b, a + 1, b + 1);
       }
     }
@@ -1009,9 +1072,10 @@ export class Arena {
       }
       for (let c = 0; c + 1 < n; c++) {
         const xa = -lim + c * stepX;
-        if (mountainAt(xa, canalZ(xa)) > 0.3) continue;
+        if (canalFade(xa) < 0.995 || canalFade(xa + stepX) < 0.995) continue;
         // Rampen schneiden die Kante nicht: dort liegt die Schanze
         if (RAMPS.some(([rx, s]) => s === side && Math.abs(xa - rx) < RAMP_HALF + 2)) continue;
+        if (inPortal(xa + 1, canalZ(xa) + side * CANAL_TOP, 3)) continue;
         const a = c * 4, b = a + 4;
         for (let f = 0; f < 3; f++) ki.push(a + f, b + f, a + f + 1, a + f + 1, b + f, b + f + 1);
       }
@@ -1309,11 +1373,12 @@ export function rayTerrain(origin: THREE.Vector3, dir: THREE.Vector3, out: THREE
   let prev = 0;
   for (let t = 1; t < 600; t += 1.5) {
     const x = origin.x + dir.x * t, y = origin.y + dir.y * t, z = origin.z + dir.z * t;
-    if (y < heightAt(x, z)) {
+    if (y < groundAt(x, z, y)) {
       let lo = prev, hi = t;
       for (let k = 0; k < 12; k++) {
         const m = (lo + hi) / 2;
-        if (origin.y + dir.y * m < heightAt(origin.x + dir.x * m, origin.z + dir.z * m)) hi = m; else lo = m;
+        const my = origin.y + dir.y * m;
+        if (my < groundAt(origin.x + dir.x * m, origin.z + dir.z * m, my)) hi = m; else lo = m;
       }
       out.copy(dir).multiplyScalar(hi).add(origin);
       return true;
