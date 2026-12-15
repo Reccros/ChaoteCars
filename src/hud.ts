@@ -459,7 +459,7 @@ export class Hud {
           <tr><td>Steuerkreuz</td><td>Waffe (◀ ▶) · Granaten (▲ ▼)</td></tr>
           <tr><td>Start · Back</td><td>Menü · Shop</td></tr>
         </table></details>`}
-        <div class="tip">Du startest mit der <b>Sandbüchse</b>. Rostige Tanklager gehen mit einer riesigen Explosion hoch!</div>
+        <div class="tip">Du startest mit der <b>Standart Knarre</b>. Rostige Tanklager gehen mit einer riesigen Explosion hoch!</div>
         <div class="namerow">Dein Name: <input id="pname" maxlength="16" placeholder="Fahrer" value="${(localStorage.getItem('sonnenhain.spielername') || localStorage.getItem('blechbrand-name') || '').replace(/["<>&]/g, '')}"> <span class="hint">Mitspieler sehen ihn über deinem Auto, wenn sie dich sehen können.</span></div>
         ${isApp() ? `<div class="namerow">Server (PC): <input id="psrv" maxlength="40" value="${appServer().replace(/"/g, '')}"> <span class="hint">Adresse deines PCs im WLAN, z. B. 192.168.178.24:8787</span></div>` : ''}
         <div class="go">${isTouchDevice() ? "Antippen zum Losfahren!" : "Klicken zum Losfahren! (Controller: A)"}</div>

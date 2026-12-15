@@ -87,6 +87,9 @@ const LOG_TEXT = {
   schrott: 'wurde verschrottet.',
 };
 
+/** Knarre: Flugzeit des Schusses (0,75 s × 2,5 = 150 % mehr Reichweite) */
+const RIFLE_LIFE = 1.875;
+
 export class Game {
   nades: Grenades;
   private nadeCd = 0;
@@ -780,12 +783,12 @@ export class Game {
         const m = new THREE.Mesh(this.pelletGeo, this.ammoMat(tint));
         m.position.set(mx, my, mz);
         this.scene.add(m);
-        this.shots.push({ x: mx, y: my, z: mz, vx: Math.sin(sa) * cp * sp + c.vx * 0.3, vy: (sp0 + (Math.random() - 0.5) * (rifle ? 0.004 : 0.08)) * sp, vz: Math.cos(sa) * cp * sp + c.vz * 0.3, life: rifle ? 0.75 : 0.36, dmg: 7 * mul, owner: c, mesh: m });
+        this.shots.push({ x: mx, y: my, z: mz, vx: Math.sin(sa) * cp * sp + c.vx * 0.3, vy: (sp0 + (Math.random() - 0.5) * (rifle ? 0.004 : 0.08)) * sp, vz: Math.cos(sa) * cp * sp + c.vz * 0.3, life: rifle ? RIFLE_LIFE : 0.36, dmg: 7 * mul, owner: c, mesh: m });
       }
       this.particle(mx, my, mz, Math.sin(a) * 4, 1, Math.cos(a) * 4, 0.12, 0.9, 0xfff1a0, 6, 0, true);
       this.particle(mx, my, mz, Math.sin(a) * 3, 1.5, Math.cos(a) * 3, 0.8, 0.7, 0x8a8075, 2.5, 0, true);
       if (rifle) sfx.rifle(v); else sfx.shotgun(v);
-      if (c.isPlayer) this.fx({ k: 'shots', x: +mx.toFixed(2), y: +my.toFixed(2), z: +mz.toFixed(2), life: rifle ? 0.75 : 0.36, v: this.shots.slice(-def.pellets).map((q) => [+q.vx.toFixed(1), +q.vy.toFixed(1), +q.vz.toFixed(1)]) });
+      if (c.isPlayer) this.fx({ k: 'shots', x: +mx.toFixed(2), y: +my.toFixed(2), z: +mz.toFixed(2), life: rifle ? RIFLE_LIFE : 0.36, v: this.shots.slice(-def.pellets).map((q) => [+q.vx.toFixed(1), +q.vy.toFixed(1), +q.vz.toFixed(1)]) });
     } else {
       // Die Rakete fliegt genau auf den Zielpunkt unter dem Fadenkreuz.
       // Nur wenn das Fadenkreuz auf (oder dicht an) einem Turm liegt, verfolgt sie diesen Turm.

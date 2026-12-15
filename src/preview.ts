@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
-import { Car } from './car';
+import { CAR_SCALE, Car } from './car';
 import { VEHICLES, type VehicleId } from './vehicles';
 import { WEAPONS, type WeaponId } from './weapons';
 import { buildFlashGrenade, buildMine, buildNitroBottle, buildPlate, buildRocketAmmo, buildRounds, buildShells, buildSmokeGrenade } from './items3d';
@@ -70,7 +70,7 @@ export function warmThumbs(onProgress?: () => void) {
     const bb = new THREE.Box3().setFromObject(car.body);
     const len = Math.max(0.72, Math.max(bb.max.z - bb.min.z, (bb.max.x - bb.min.x) * 1.8) / 6.2);
     camera.position.set(7.2 * len, 3.4 * len, 7.6 * len);
-    camera.lookAt(0, 0.9, 0);
+    camera.lookAt(0, (bb.min.y + bb.max.y) * 0.45, 0);
     thumbs.cars[v.id] = await shot();
   });
   for (const w of WEAPONS) jobs.push(async () => {
@@ -86,8 +86,10 @@ export function warmThumbs(onProgress?: () => void) {
     const t = new THREE.Vector3();
     car.turret.getWorldPosition(t);
     floor.position.y = t.y - 0.05;
-    camera.position.set(t.x + 2.3, t.y + 1.15, t.z + 1.4);
-    camera.lookAt(t.x, t.y + 0.45, t.z + 0.4);
+    // Abstand wächst mit der Autogröße (die Waffe sitzt auf der skalierten Karosserie)
+    const k = CAR_SCALE * 1.5;
+    camera.position.set(t.x + 2.3 * k, t.y + 1.15 * k, t.z + 1.4 * k);
+    camera.lookAt(t.x, t.y + 0.45 * CAR_SCALE, t.z + 0.4 * CAR_SCALE);
     thumbs.weapons[w.id] = await shot();
     for (const ch of car.body.children) ch.visible = true;
   });
