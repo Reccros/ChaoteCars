@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CITY, CITY_PITCH, REFINERY, STREET_HALF, circleSolid, groundUnder, heightAt, type Solid } from './arena';
-import { mesh, seeded } from './render';
+import { CITY, CITY_PITCH, MOUNTAINS, OLD_ROAD_HALF, REFINERY, RIM_START, STREET_HALF, circleSolid, craterDepth, groundUnder, heightAt, mountainAt, oldRoadX, type Solid } from './arena';
+import { mesh, seeded, toon } from './render';
 
 // Zwei Orte nach dem Krieg, komplett im Code gebaut:
 // - "Aschgrau": eine graue Stadt aus zerbombten Wohnblocks, Skeletten, eingestürzten Häusern und Wracks.
@@ -383,18 +383,7 @@ function streetStuff(ctx: RuinCtx, b: Batch, rnd: () => number) {
     const [x, z] = at(s, (rnd() - 0.5) * len, (rnd() - 0.5) * STREET_HALF * 1.4);
     if (!freeOf(ctx, x, z, 5)) continue;
     const rot = (s.along === 'z' ? 0 : Math.PI / 2) + (rnd() - 0.5) * 1.4 + (rnd() < 0.5 ? Math.PI : 0);
-    const y = groundUnder(x, z, 2, 4.4, rot);
-    const tilt = rnd() < 0.15 ? 0.5 : 0; // auf der Seite oder schräg
-    const f = frameAt(x, y, z, rot, 0, tilt);
-    const body = [0x2b2724, 0x4a3226, 0x5a524a, 0x3d3a35][Math.floor(rnd() * 4)];
-    b.box(body, f, 1.9, 0.75, 4.4, 0, 0.55, 0);
-    b.box(body, f, 1.7, 0.6, 2.1, 0, 1.2, -0.2, 0, 0, 0);
-    b.box(DARK, f, 1.72, 0.42, 1.6, 0, 1.22, -0.2, 0, 0, 0, false);
-    for (const [wx, wz] of [[-0.95, 1.4], [0.95, 1.4], [-0.95, -1.4], [0.95, -1.4]]) {
-      if (rnd() < 0.3) continue; // Felge fehlt
-      b.cyl(0x1c1a18, f, 0.34, 0.34, 0.25, wx, 0.25, wz, 0, 0, Math.PI / 2, 8, false);
-    }
-    ctx.solids.push({ kind: 'box', x, z, r: 0, hw: 1.0, hd: 2.2, rot, y: y - 0.5, h: 2 });
+    burntCar(ctx, b, rnd, x, z, rot);
   }
 
   // Ein ausgebrannter Linienbus quer über der Kreuzung
@@ -760,4 +749,281 @@ export function buildRefinery(ctx: RuinCtx): THREE.Object3D {
 
   b.flush(ctx.group);
   return flame;
+}
+
+/** Ausgebranntes Auto als Deckung */
+function burntCar(ctx: RuinCtx, b: Batch, rnd: () => number, x: number, z: number, rot: number) {
+  const y = groundUnder(x, z, 2, 4.4, rot);
+  const tilt = rnd() < 0.15 ? 0.5 : 0; // schräg in den Graben gerutscht
+  const f = frameAt(x, y, z, rot, 0, tilt);
+  const body = [0x2b2724, 0x4a3226, 0x5a524a, 0x3d3a35][Math.floor(rnd() * 4)];
+  b.box(body, f, 1.9, 0.75, 4.4, 0, 0.55, 0);
+  b.box(body, f, 1.7, 0.6, 2.1, 0, 1.2, -0.2);
+  b.box(DARK, f, 1.72, 0.42, 1.6, 0, 1.22, -0.2, 0, 0, 0, false);
+  for (const [wx, wz] of [[-0.95, 1.4], [0.95, 1.4], [-0.95, -1.4], [0.95, -1.4]]) {
+    if (rnd() < 0.3) continue; // Felge fehlt
+    b.cyl(0x1c1a18, f, 0.34, 0.34, 0.25, wx, 0.25, wz, 0, 0, Math.PI / 2, 8, false);
+  }
+  ctx.solids.push({ kind: 'box', x, z, r: 0, hw: 1.0, hd: 2.2, rot, y: y - 0.5, h: 2 });
+}
+
+// ---------------------------------------------------------------- Alte Fernstraße
+
+/** Asphalt-Textur: Risse, Flickstellen, Schlaglöcher (durchsichtig), verblasste Mittellinie, Sandverwehungen */
+function asphaltTexture(): THREE.CanvasTexture {
+  const W = 256, H = 2048; // 13 m breit, 80 m lang
+  const c = document.createElement('canvas');
+  c.width = W; c.height = H;
+  const g = c.getContext('2d')!;
+  const rnd = seeded(66);
+  const px = W / 13, pm = H / 80; // Pixel je Meter quer/längs
+  // Fahrbahn mit ausgefransten Rändern
+  g.fillStyle = '#403f42';
+  g.beginPath();
+  const edge = (y: number, s: number) => 0.4 * px + Math.abs(Math.sin(y * 0.013 + s) * 0.9 + Math.sin(y * 0.051 + s * 2) * 0.5) * px;
+  g.moveTo(edge(0, 0), 0);
+  for (let y = 0; y <= H; y += 16) g.lineTo(edge(y, 0) + rnd() * 6, y);
+  for (let y = H; y >= 0; y -= 16) g.lineTo(W - edge(y, 3) - rnd() * 6, y);
+  g.closePath();
+  g.fill();
+  // Körnung
+  for (let i = 0; i < 9000; i++) {
+    g.fillStyle = rnd() < 0.5 ? 'rgba(255,255,255,0.06)' : 'rgba(0,0,0,0.12)';
+    g.fillRect(rnd() * W, rnd() * H, 1 + rnd() * 2, 1 + rnd() * 2);
+  }
+  g.globalCompositeOperation = 'source-atop';
+  // Flickstellen in anderem Grau
+  for (let i = 0; i < 18; i++) {
+    g.fillStyle = rnd() < 0.5 ? '#4b4a4c' : '#333235';
+    g.fillRect(rnd() * W * 0.8, rnd() * H, (1 + rnd() * 4) * px, (1.5 + rnd() * 5) * pm);
+  }
+  // verblasste Rand- und Mittellinien, stückweise abgeplatzt
+  g.fillStyle = 'rgba(200,192,170,0.55)';
+  for (let y = 0; y < H; y += 9 * pm) {
+    if (rnd() < 0.25) continue;
+    g.fillRect(W / 2 - 3, y, 6, 3 * pm * (0.4 + rnd() * 0.6));
+  }
+  for (const xx of [1.6 * px, W - 1.6 * px - 4]) {
+    for (let y = 0; y < H; y += 24) if (rnd() < 0.6) g.fillRect(xx, y, 4, 24);
+  }
+  // Risse: lange Längsrisse und Netzrisse
+  g.strokeStyle = 'rgba(15,14,13,0.85)';
+  for (let i = 0; i < 70; i++) {
+    g.lineWidth = 1 + rnd() * 2;
+    let x = rnd() * W, y = rnd() * H;
+    g.beginPath(); g.moveTo(x, y);
+    const len = 6 + rnd() * 20, dir = rnd() < 0.6 ? 0 : 1;
+    for (let k = 0; k < len; k++) {
+      x += dir ? (rnd() - 0.5) * 30 : (rnd() - 0.5) * 10;
+      y += dir ? (rnd() - 0.5) * 12 : 8 + rnd() * 14;
+      g.lineTo(x, y);
+    }
+    g.stroke();
+  }
+  for (let i = 0; i < 16; i++) {
+    const cx = rnd() * W, cy = rnd() * H, r = (1 + rnd() * 2.5) * px;
+    g.lineWidth = 1;
+    for (let k = 0; k < 14; k++) {
+      g.beginPath();
+      g.moveTo(cx + (rnd() - 0.5) * r * 2, cy + (rnd() - 0.5) * r * 2);
+      g.lineTo(cx + (rnd() - 0.5) * r * 2, cy + (rnd() - 0.5) * r * 2);
+      g.stroke();
+    }
+  }
+  // Sand, der über die Straße geweht ist
+  for (let i = 0; i < 26; i++) {
+    const y = rnd() * H, x = rnd() < 0.5 ? 0 : W;
+    const grd = g.createRadialGradient(x, y, 0, x, y, (2 + rnd() * 5) * px);
+    grd.addColorStop(0, 'rgba(182,163,133,0.9)');
+    grd.addColorStop(1, 'rgba(182,163,133,0)');
+    g.fillStyle = grd;
+    g.fillRect(0, y - 8 * pm, W, 16 * pm);
+  }
+  // Schlaglöcher: herausgebrochen, darunter sieht man den Sand
+  g.globalCompositeOperation = 'destination-out';
+  for (let i = 0; i < 30; i++) {
+    const cx = rnd() * W, cy = rnd() * H, r = (0.3 + rnd() * 1.1) * px;
+    g.beginPath();
+    for (let k = 0; k < 9; k++) {
+      const a = (k / 9) * Math.PI * 2, rr = r * (0.6 + rnd() * 0.6);
+      g.lineTo(cx + Math.cos(a) * rr, cy + Math.sin(a) * rr * 1.3);
+    }
+    g.closePath();
+    g.fill();
+  }
+  // Ränder bröckeln stärker
+  for (let i = 0; i < 160; i++) {
+    const side = rnd() < 0.5 ? 0 : W;
+    const cy = rnd() * H, r = (0.3 + rnd() * 1) * px;
+    g.beginPath();
+    g.arc(side + (side ? -1 : 1) * rnd() * px * 1.5, cy, r, 0, 7);
+    g.fill();
+  }
+  const t = new THREE.CanvasTexture(c);
+  t.wrapS = THREE.ClampToEdgeWrapping;
+  t.wrapT = THREE.RepeatWrapping;
+  t.colorSpace = THREE.SRGBColorSpace;
+  t.anisotropy = 8;
+  return t;
+}
+
+/**
+ * Alte Fernstraße von Nord nach Süd: ein dünnes Asphaltband, das auf dem Gelände liegt.
+ * Wo Bomben eingeschlagen sind, fehlt sie. Am Rand liegen Asphaltbrocken, Leitplankenreste,
+ * verbogene Schilder und Wracks, in der Mitte die Reste einer eingestürzten Brücke.
+ */
+export function buildOldRoad(ctx: RuinCtx) {
+  const b = new Batch();
+  const rnd = seeded(1961);
+  const W = OLD_ROAD_HALF * 2;
+  const zEnd = RIM_START + 20, step = 2, across = 8;
+  const blocked = (x: number, z: number) =>
+    mountainAt(x, z) > 0.35 || craterDepth(x, z) < -1.1 || MOUNTAINS.some((m) => Math.hypot(x - m.x, z - m.z) < m.R + 8);
+
+  // --- Asphaltband
+  const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+  const rows = Math.floor((zEnd * 2) / step) + 1;
+  for (let r = 0; r < rows; r++) {
+    const z = -zEnd + r * step;
+    const cx = oldRoadX(z);
+    for (let a = 0; a <= across; a++) {
+      const u = a / across;
+      const x = cx + (u - 0.5) * W;
+      pos.push(x, heightAt(x, z) + 0.12, z);
+      uv.push(u, z / 80);
+    }
+  }
+  for (let r = 0; r < rows - 1; r++) {
+    const z = -zEnd + (r + 0.5) * step, cx = oldRoadX(z);
+    // Lücke, wo ein Krater die Straße zerrissen hat oder Berge im Weg sind
+    if (blocked(cx - W / 2, z) || blocked(cx, z) || blocked(cx + W / 2, z)) continue;
+    for (let a = 0; a < across; a++) {
+      const i0 = r * (across + 1) + a, i1 = i0 + 1, i2 = i0 + across + 1, i3 = i2 + 1;
+      idx.push(i0, i2, i1, i1, i2, i3);
+    }
+  }
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+  geo.setIndex(idx);
+  geo.computeVertexNormals();
+  const mat = toon(0xffffff, asphaltTexture());
+  mat.alphaTest = 0.5;
+  mat.polygonOffset = true;
+  mat.polygonOffsetFactor = -2;
+  mat.polygonOffsetUnits = -2;
+  const road = new THREE.Mesh(geo, mat);
+  road.receiveShadow = true;
+  ctx.group.add(road);
+
+  const onRoad = (z: number) => !blocked(oldRoadX(z), z);
+
+  // --- Herausgebrochene Asphaltschollen an den Rändern und an den Kraterkanten
+  let prevOk = true;
+  for (let z = -zEnd; z < zEnd; z += 1.5) {
+    const ok = onRoad(z);
+    const cx = oldRoadX(z);
+    const atGap = ok !== prevOk;
+    prevOk = ok;
+    if (!ok) continue;
+    const n = atGap ? 6 : rnd() < 0.22 ? 1 : 0;
+    for (let k = 0; k < n; k++) {
+      const side = atGap ? (rnd() - 0.5) * W : (rnd() < 0.5 ? -1 : 1) * (OLD_ROAD_HALF + 0.3 + rnd() * 1.6);
+      const x = cx + side, zz = z + (rnd() - 0.5) * 2;
+      const f = frameAt(x, heightAt(x, zz) + 0.1, zz, rnd() * 3);
+      b.box(0x3f3e41, f, 0.6 + rnd() * 1.6, 0.18, 0.5 + rnd() * 1.4, 0, 0, 0, (rnd() - 0.5) * 0.7, 0, (rnd() - 0.5) * 0.7);
+    }
+  }
+
+  // --- Leitplankenreste auf der Ostseite, in Abschnitten, teils verbogen oder umgerissen
+  for (let z0 = -zEnd + 30; z0 < zEnd - 30; z0 += 70 + rnd() * 60) {
+    const run = 24 + rnd() * 40;
+    for (let z = z0; z < z0 + run; z += 4) {
+      const x = oldRoadX(z + 2) + OLD_ROAD_HALF + 1.2;
+      if (!onRoad(z + 2) || !freeOf(ctx, x, z + 2, 4)) continue;
+      const roll = rnd();
+      if (roll < 0.15) continue;
+      const y = heightAt(x, z + 2);
+      const f = frameAt(x, y, z + 2);
+      if (roll < 0.3) {
+        // umgerissen, liegt im Sand
+        b.box(0x8a8c8f, f, 0.1, 0.35, 4, 0.8, 0.15, 0, 0, 0.4, Math.PI / 2 - 0.2);
+        continue;
+      }
+      const lean = roll < 0.5 ? 0.4 + rnd() * 0.4 : 0;
+      b.box(0x5a5856, f, 0.15, 1, 0.15, 0, 0.4, -2, 0, 0, lean);
+      b.box(0x8a8c8f, f, 0.1, 0.35, 4.05, lean * 0.4, 0.75 - lean * 0.3, 0, 0, 0, lean);
+      if (!lean) ctx.solids.push({ kind: 'box', x, z: z + 2, r: 0, hw: 0.15, hd: 2, rot: 0, y: y - 0.5, h: 1.4 });
+    }
+  }
+
+  // --- Verbogene Schilder ohne Schrift (verblasst, Farbe abgeplatzt)
+  for (let i = 0; i < 9; i++) {
+    const z = -zEnd + 60 + (i + rnd() * 0.6) * ((zEnd * 2 - 120) / 9);
+    if (!onRoad(z)) continue;
+    const side = rnd() < 0.5 ? -1 : 1;
+    const x = oldRoadX(z) + side * (OLD_ROAD_HALF + 2.2);
+    if (!freeOf(ctx, x, z, 3)) continue;
+    const lean = (rnd() - 0.5) * 0.9;
+    const f = frameAt(x, heightAt(x, z), z, side > 0 ? -Math.PI / 2 : Math.PI / 2, 0, lean);
+    b.box(0x5a5856, f, 0.12, 3, 0.12, 0, 1.5, 0);
+    const shape = rnd();
+    if (shape < 0.4) b.box(0x7a2a1e, f, 1.1, 1.1, 0.06, 0, 3, 0.08, 0, 0, Math.PI / 4); // Raute
+    else if (shape < 0.7) b.cyl(0x2f4a5a, f, 0.6, 0.6, 0.06, 0, 3, 0.08, Math.PI / 2, 0, 0, 14);
+    else b.box(0x8a8c8f, f, 1.8, 1, 0.06, 0, 3, 0.08);
+    b.box(0x4a3a30, f, 0.5, 0.4, 0.07, 0.2, 3.1, 0.1, 0, 0, 0.4, false); // Rostfleck
+  }
+
+  // --- Liegengebliebene Wracks auf der Fahrbahn
+  for (let i = 0; i < 9; i++) {
+    const z = (rnd() - 0.5) * (zEnd * 2 - 80);
+    if (!onRoad(z)) continue;
+    const x = oldRoadX(z) + (rnd() - 0.5) * W * 0.7;
+    if (!freeOf(ctx, x, z, 6)) continue;
+    burntCar(ctx, b, rnd, x, z, (rnd() < 0.5 ? 0 : Math.PI) + (rnd() - 0.5) * 1.2);
+  }
+
+  // --- Eingestürzte Autobahnbrücke quer über der Straße: die Mitte ist heruntergefallen
+  {
+    const z = -150, cx = oldRoadX(z);
+    if (freeOf(ctx, cx, z, 30)) {
+      const g = (x: number) => heightAt(x, z);
+      const deckY = g(cx) + 7.5;
+      const f0 = frameAt(cx, 0, z);
+      const pillar = (x: number) => {
+        for (const dz of [-3, 3]) {
+          const y = g(cx + x);
+          const ph = deckY - y + 1;
+          b.box(0x8a8c8f, f0, 1.3, ph, 1.3, x, y - 1 + ph / 2, dz);
+          ctx.solids.push(circleSolid(cx + x, z + dz, 0.9, deckY - y));
+        }
+        b.box(0x7d8084, f0, 2, 1, 8.5, x, deckY + 0.2, 0); // Querträger
+      };
+      for (const x of [-30, -12, 12, 30]) pillar(x);
+      // Brückenteile außen liegen noch auf, enden in Bruchkanten mit Bewehrung
+      for (const s of [-1, 1]) {
+        b.box(0x9c9fa2, f0, 22, 1.1, 10, s * 25, deckY + 1.2, 0, 0, 0, s * -0.02);
+        b.box(0x5f6266, f0, 22, 0.8, 0.4, s * 25, deckY + 2.1, -4.8);
+        b.box(0x5f6266, f0, 18, 0.8, 0.4, s * 27, deckY + 2.1, 4.8);
+        for (let k = 0; k < 7; k++) {
+          const bl = 1.5 + rnd() * 2.5;
+          b.box(REBAR, f0, 0.12, bl, 0.12, s * (14 - 0.2), deckY + 1 - bl * 0.3, -4 + k * 1.3, (rnd() - 0.5) * 0.6, 0, s * (0.9 + rnd() * 0.5), false);
+        }
+      }
+      // heruntergefallenes Mittelstück: ein Ende auf dem Boden, das andere noch am Pfeiler, eine Spur bleibt frei
+      const fx = cx - 5;
+      const fallen = frameAt(fx, g(fx) + 2.6, z + 1.5, 0.12, 0, 0.32);
+      b.box(0x9c9fa2, fallen, 16, 1.1, 7, 0, 0, 0);
+      b.box(SOOT, fallen, 6, 1.12, 3, 3, 0, 1, 0, 0, 0, false);
+      ctx.solids.push({ kind: 'box', x: fx - 2, z: z + 1.5, r: 0, hw: 6, hd: 3.6, rot: 0.12, y: g(fx) - 0.5, h: 4.5 });
+      b.heap(RUBBLE, f0, 6, 1.4, 4, -9, g(cx - 9) - 0.3, 5);
+      b.heap(RUBBLE, f0, 4, 1, 3, 6, g(cx + 6) - 0.3, -4);
+      for (let k = 0; k < 16; k++) {
+        const x = (rnd() - 0.5) * 24, dz = (rnd() - 0.5) * 14;
+        b.box(0x9c9fa2, f0, 0.6 + rnd() * 1.5, 0.3 + rnd() * 0.5, 0.6 + rnd() * 1.2, x, g(cx + x) + 0.1, dz, rnd(), rnd() * 3, rnd());
+      }
+    }
+  }
+
+  b.flush(ctx.group);
 }

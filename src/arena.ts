@@ -1,7 +1,7 @@
 import type { TowerKind } from './tower';
 import * as THREE from 'three';
 import { chalkTexture, clamp, mesh, seeded, toon } from './render';
-import { buildCity, buildRefinery, type RuinCtx } from './ruins';
+import { buildCity, buildOldRoad, buildRefinery, type RuinCtx } from './ruins';
 
 // Karte "Glutkessel": eine verwüstete Wüste nach dem Krieg.
 // Weite, sanft rollende Dünen, ein paar Bombenkrater, ein zerstörtes Windrad in der Ebene.
@@ -61,6 +61,19 @@ export function streetAt(x: number, z: number): number {
   const ox = Math.abs(lx - Math.round(lx / CITY_PITCH) * CITY_PITCH);
   const oz = Math.abs(lz - Math.round(lz / CITY_PITCH) * CITY_PITCH);
   return 1 - smooth(STREET_HALF - 1, STREET_HALF + 0.5, Math.min(ox, oz));
+}
+
+/**
+ * Alte Fernstraße: läuft fast gerade von Nord nach Süd durch die Kartenmitte,
+ * leicht geschwungen, von Kratern zerrissen.
+ */
+export const OLD_ROAD_HALF = 6.5;
+export function oldRoadX(z: number): number {
+  return 18 + 22 * Math.sin(z * 0.0045 + 0.6) + 8 * Math.sin(z * 0.013);
+}
+/** Kratertiefe (negativ) an einer Weltposition, für Lücken in der Straße */
+export function craterDepth(wx: number, wz: number): number {
+  return craterAt(wx / S, wz / S);
 }
 
 /**
@@ -446,6 +459,7 @@ export class Arena {
       for (const [cx, cz] of this.cratePoints) if (Math.hypot(x - cx, z - cz) < 6 + pad) return false;
       if (Math.hypot(x - 68 * S, z + 44 * S) < 30 + pad) return false; // Windrad
       for (const zn of ZONES) if (zoneAt(zn, x, z) > 0.01) return false; // Stadt und Raffinerie haben eigene Ruinen
+      if (Math.abs(x - oldRoadX(z)) < OLD_ROAD_HALF + 12 + pad) return false; // alte Straße bleibt frei
       for (const [px, pz] of placed) if (Math.hypot(x - px, z - pz) < 18 + pad) return false;
       return true;
     };
@@ -595,6 +609,7 @@ export class Arena {
       smoke: (x, z, y) => this.addSmokeColumn(x, z, y, seeded(Math.round(x * 7 + z))),
     };
     buildCity(ctx);
+    buildOldRoad(ctx);
     this.flame = buildRefinery(ctx);
   }
 
