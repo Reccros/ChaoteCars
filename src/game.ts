@@ -148,6 +148,7 @@ export class Game {
       if (m.by === this.net.id) {
         this.save.silber += 25;
         storeSave(this.save);
+        this.hud.reward(25, 0, 'Abschuss');
         this.hud.fritz(`Du hast ${m.victimName} erledigt! +25 Silber`, 3);
       } else if (m.victim !== this.net.id) this.hud.fritz(`${m.byName} hat ${m.victimName} erledigt.`, 2.5);
     } else if (m.t === 'chat') this.hud.fritz(m.text, 2.5);
@@ -357,6 +358,8 @@ export class Game {
       this.save.towers++;
       this.sessionTowers++;
       storeSave(this.save);
+      this.hud.reward(t.def.silber, t.def.gold, t.kind === 'stark' ? 'Goldturm zerstört' : t.kind === 'feuer' ? 'Feuerturm zerstört' : 'Turm zerstört');
+      if (t.def.gold > 0) setTimeout(() => sfx.coins(), 250);
       this.popAt(t.x, t.baseY + t.def.height + 3, t.z, [t.def.silber ? `+${t.def.silber} Silber` : '', t.def.gold ? `+${t.def.gold} Gold` : ''].filter(Boolean).join('  '), true);
       this.hud.fritz(FRITZ_TOWER[Math.floor(Math.random() * FRITZ_TOWER.length)]);
     }
@@ -846,6 +849,7 @@ export class Game {
     sfx.crate();
     setTimeout(() => sfx.coins(), 120);
     this.popAt(near.x, heightAt(near.x, near.z) + 3, near.z, `+${silber} Silber`, true);
+    this.hud.reward(silber, 0, 'Kiste');
   }
 
   // ---------- Partikel ----------
