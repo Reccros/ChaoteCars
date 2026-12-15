@@ -21,7 +21,10 @@ import * as sfx from './sfx';
 export interface PlayerInput extends Controls { aimX: number; aimY: number; aimZ: number; }
 
 interface Shot { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; owner: Car | null; mesh: THREE.Object3D; visual?: boolean; laser?: boolean; }
-interface Rocket { x: number; y: number; z: number; heading: number; pitch: number; life: number; owner: Car; target: Tower | null; ty: number; fuse: number; mesh: THREE.Object3D; mul: number; turn: number; big: boolean; }
+/** Raketen-Zielerfassung: Turm, KI-Laster oder Mitspieler */
+export type LockTarget = { kind: 'tower'; t: Tower } | { kind: 'npc'; c: Car } | { kind: 'remote'; id: number };
+const LOCK_TIME = 0.7, LOCK_RANGE = 260;
+interface Rocket { x: number; y: number; z: number; heading: number; pitch: number; life: number; owner: Car; target: Tower | null; lock?: LockTarget; ty: number; fuse: number; mesh: THREE.Object3D; mul: number; turn: number; big: boolean; }
 interface FirePatch { x: number; z: number; r: number; life: number; owner: Car; group: THREE.Group; mul: number; }
 interface Crate { x: number; z: number; mesh: THREE.Group; taken: boolean; respawn: number; }
 interface FuelTank { x: number; z: number; y: number; hp: number; alive: boolean; respawn: number; group: THREE.Group; solid: Solid; bar?: HpBar; }
@@ -74,6 +77,11 @@ export class Game {
   towers: Tower[] = [];
   shots: Shot[] = [];
   rockets: Rocket[] = [];
+  /** erfasstes Ziel für Raketen, Kandidat unter dem Fadenkreuz und Fortschritt der Erfassung (0..1) */
+  lock: LockTarget | null = null;
+  private lockCand: LockTarget | null = null;
+  lockProg = 0;
+  private lockBeepT = 0;
   fires: FirePatch[] = [];
   particles: Particle[] = [];
   time = 0;
@@ -290,6 +298,7 @@ export class Game {
     this.collideLocalCars();
     this.updateTowers(dt);
     this.updateShots(dt);
+    this.updateLock(dt);
     this.updateRockets(dt);
     this.updateFireballs(dt);
     this.updateFires(dt);
@@ -763,7 +772,8 @@ export class Game {
       const ty = target ? clamp(c.aimY, target.baseY + 1, target.baseY + target.def.height) : 0;
       // Zielt man auf den Boden, zündet die Rakete genau am Zielpunkt statt darüber hinwegzufliegen
       const onGround = c.aimY - heightAt(c.aimX, c.aimZ) < 2.5;
-      const fuse = !target && onGround ? Math.hypot(dist, c.aimY - my) : Infinity;
+      const lock = c.isPlayer && this.lock ? this.lock : undefined;
+      const fuse = !target && !lock && onGround ? Math.hypot(dist, c.aimY - my) : Infinity;
       const g = new THREE.Group();
       const body = mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.6, 8), def.tier === 'gold' ? 0xd4a72c : 0x3f6b3a);
       body.rotation.x = Math.PI / 2;
@@ -775,7 +785,7 @@ export class Game {
       g.position.set(mx, my, mz);
       this.scene.add(g);
       g.rotation.order = 'YXZ';
-      this.rockets.push({ x: mx, y: my, z: mz, heading: rh, pitch: rp, life: 3.2, owner: c, target, ty, fuse, mesh: g, mul, turn: def.tier === 'gold' ? 5.5 : 4, big: def.tier === 'gold' });
+      this.rockets.push({ x: mx, y: my, z: mz, heading: rh, pitch: rp, life: lock ? 5 : 3.2, owner: c, target: lock ? null : target, lock, ty, fuse, mesh: g, mul, turn: def.tier === 'gold' ? 5.5 : 4, big: def.tier === 'gold' });
       sfx.rocket(v);
     }
   }
@@ -880,12 +890,94 @@ export class Game {
     this.shots = keep;
   }
 
+  /** Position eines Ziels (Mitte), oder null, wenn es nicht mehr lebt */
+  lockPos(l: LockTarget): { x: number; y: number; z: number } | null {
+    if (l.kind === 'tower') return l.t.alive ? { x: l.t.x, y: l.t.baseY + l.t.midY, z: l.t.z } : null;
+    if (l.kind === 'npc') return l.c.alive ? { x: l.c.x, y: l.c.y + 1.2, z: l.c.z } : null;
+    const r = this.remotes.list.get(l.id);
+    return r && r.s.alive ? { x: r.car.x, y: r.car.y + 1.2, z: r.car.z } : null;
+  }
+  private sameLock(a: LockTarget | null, b: LockTarget | null) {
+    if (!a || !b || a.kind !== b.kind) return false;
+    return a.kind === 'tower' ? a.t === (b as typeof a).t : a.kind === 'npc' ? a.c === (b as typeof a).c : a.id === (b as typeof a).id;
+  }
+  /** Freie Sicht vom Spieler zum Ziel: kein Hügel, keine Deckung, kein anderer Turm dazwischen */
+  private canSee(to: { x: number; y: number; z: number }, l: LockTarget) {
+    const p = this.player, fy = p.y + 1.6;
+    const dx = to.x - p.x, dy = to.y - fy, dz = to.z - p.z, d = Math.hypot(dx, dz);
+    const n = Math.max(4, Math.ceil(d / 2));
+    for (let i = 1; i < n - 1; i++) {
+      const k = i / n, x = p.x + dx * k, y = fy + dy * k, z = p.z + dz * k;
+      if (y < heightAt(x, z) + 0.2) return false;
+      const s = solidAt(this.arena.solids, x, y, z);
+      if (s && !(l.kind === 'tower' && Math.hypot(s.x - l.t.x, s.z - l.t.z) < l.t.radius + 3)) return false;
+      for (const tw of this.towers) if (tw.alive && !(l.kind === 'tower' && tw === l.t) && y < tw.baseY + tw.def.height && (tw.x - x) ** 2 + (tw.z - z) ** 2 < tw.radius ** 2) return false;
+    }
+    return true;
+  }
+  /** Raketen-Zielerfassung: Fadenkreuz kurz auf einem Gegner halten, dann ist er erfasst, bis er außer Sicht ist */
+  private updateLock(dt: number) {
+    const p = this.player;
+    if (!p.alive || !p.weapon || weaponDef(p.weapon as WeaponId).kind !== 'rakete') { this.lock = null; this.lockCand = null; this.lockProg = 0; return; }
+    // erfasstes Ziel prüfen
+    if (this.lock) {
+      const q = this.lockPos(this.lock);
+      if (!q || Math.hypot(q.x - p.x, q.z - p.z) > LOCK_RANGE || !this.canSee(q, this.lock)) {
+        this.lock = null;
+        sfx.lockLost();
+        this.hud.fritz(q ? 'Ziel außer Sicht, Erfassung verloren.' : 'Ziel erledigt.', 1.8);
+      }
+    }
+    // Kandidat unter dem Fadenkreuz
+    let cand: LockTarget | null = null, best = 1e9;
+    const ax = p.aimX, ay = p.aimY, az = p.aimZ;
+    for (const t of this.towers) {
+      if (!t.alive) continue;
+      const dh = Math.hypot(t.x - ax, t.z - az) - t.radius;
+      if (dh > 4 || ay < t.baseY - 4 || ay > t.baseY + t.def.height + 4) continue;
+      if (dh < best) { best = dh; cand = { kind: 'tower', t }; }
+    }
+    for (const n of this.npcs) {
+      const c = n.car; if (!c.alive) continue;
+      const dd = Math.hypot(c.x - ax, c.z - az) - c.radius;
+      if (dd < 4 && Math.abs(ay - (c.y + 1)) < 5 && dd < best) { best = dd; cand = { kind: 'npc', c }; }
+    }
+    for (const r of this.remotes.list.values()) {
+      if (!r.s.alive) continue;
+      const c = r.car, dd = Math.hypot(c.x - ax, c.z - az) - c.radius;
+      if (dd < 4 && Math.abs(ay - (c.y + 1)) < 5 && dd < best) { best = dd; cand = { kind: 'remote', id: r.id }; }
+    }
+    if (cand) { const q = this.lockPos(cand); if (!q || Math.hypot(q.x - p.x, q.z - p.z) > LOCK_RANGE || !this.canSee(q, cand)) cand = null; }
+    if (!cand || this.sameLock(cand, this.lock)) { this.lockCand = null; this.lockProg = Math.max(0, this.lockProg - dt * 3); return; }
+    if (!this.sameLock(cand, this.lockCand)) { this.lockCand = cand; this.lockProg = 0; }
+    this.lockProg += dt / LOCK_TIME;
+    this.lockBeepT -= dt;
+    if (this.lockBeepT <= 0 && this.lockProg < 1) { this.lockBeepT = 0.14; sfx.lockBeep(this.lockProg); }
+    if (this.lockProg >= 1) {
+      this.lock = cand; this.lockCand = null; this.lockProg = 0;
+      sfx.lockOn();
+    }
+  }
+  /** Für die Anzeige: erfasstes Ziel bzw. Ziel in Erfassung */
+  lockInfo(): { x: number; y: number; z: number; prog: number; locked: boolean } | null {
+    const l = this.lock ?? this.lockCand;
+    if (!l) return null;
+    const q = this.lockPos(l);
+    return q ? { ...q, prog: this.lock ? 1 : this.lockProg, locked: !!this.lock } : null;
+  }
+
   private updateRockets(dt: number) {
     const keep: Rocket[] = [];
     for (const r of this.rockets) {
       r.life -= dt;
       const t = r.target && r.target.alive ? r.target : null;
-      if (t) {
+      const lq = r.lock ? this.lockPos(r.lock) : null;
+      if (lq) {
+        // erfasstes Ziel verfolgen, solange es lebt
+        r.heading += clamp(wrapAngle(Math.atan2(lq.x - r.x, lq.z - r.z) - r.heading), -r.turn * dt, r.turn * dt);
+        const want = Math.atan2(lq.y - r.y, Math.hypot(lq.x - r.x, lq.z - r.z));
+        r.pitch += clamp(want - r.pitch, -r.turn * dt, r.turn * dt);
+      } else if (t) {
         // Zielsuche: seitlich und in der Höhe auf den Turm einschwenken
         r.heading += clamp(wrapAngle(Math.atan2(t.x - r.x, t.z - r.z) - r.heading), -r.turn * dt, r.turn * dt);
         const want = Math.atan2(r.ty - r.y, Math.hypot(t.x - r.x, t.z - r.z));
@@ -907,6 +999,7 @@ export class Game {
         }
         if (this.tankAt(r.x, r.y, r.z)) hit = true;
         if (r.owner.isPlayer && this.remotes.at(r.x, r.y, r.z, 0.8)) hit = true;
+        for (const n of this.npcs) if (n.car !== r.owner && n.car.alive && r.y > n.car.y - 0.5 && r.y < n.car.y + 3 && (n.car.x - r.x) ** 2 + (n.car.z - r.z) ** 2 < (n.car.radius + 0.6) ** 2) hit = true;
       }
       if (hit) {
         this.scene.remove(r.mesh);

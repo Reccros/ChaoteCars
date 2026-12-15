@@ -758,6 +758,22 @@ let rpm = IDLE;
 /** Sekunden ohne Gas im Stand: danach geht der Motor aus, bis wieder Gas gegeben wird */
 let idleT = 0;
 const ENGINE_OFF_AFTER = 4;
+const lockEl = document.getElementById('lockmark') as HTMLDivElement;
+const lockV = new THREE.Vector3();
+/** Klammern um das Raketenziel: gelb und enger werdend beim Erfassen, rot wenn erfasst */
+function drawLock() {
+  const li = state === 'play' ? game.lockInfo() : null;
+  if (!li) { lockEl.style.display = 'none'; return; }
+  lockV.set(li.x, li.y, li.z).project(camera);
+  if (lockV.z > 1) { lockEl.style.display = 'none'; return; }
+  const w = innerWidth, h = innerHeight;
+  const size = li.locked ? 64 : 120 - 56 * li.prog;
+  lockEl.style.display = 'block';
+  lockEl.style.width = lockEl.style.height = `${size}px`;
+  lockEl.style.transform = `translate(${(lockV.x * 0.5 + 0.5) * w - size / 2}px, ${(-lockV.y * 0.5 + 0.5) * h - size / 2}px)`;
+  lockEl.classList.toggle('locked', li.locked);
+}
+
 function engineSound(dt: number) {
   const p = game.player;
   const sp = Math.abs(p.fwdSpeed);
@@ -826,6 +842,7 @@ function frame(now: number) {
     hud.center(!p.alive ? `Verschrottet! Zurück in ${Math.ceil(p.respawnT)}…` : p.flipped ? `Auf dem Dach! Zurückgesetzt in ${Math.ceil(p.flipT)}…` : '');
   }
   engineSound(dt);
+  drawLock();
   {
     const amb = game.arena.ambientAt(p.x, p.z);
     sfx.ambient(dt, { ...amb, height: p.y, active: state === 'play' });

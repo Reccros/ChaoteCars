@@ -549,13 +549,16 @@ export class Car {
     if (this.wasGrounded && !this.grounded && !this.flipped) {
       const [gx, gz] = gradAt(this.x, this.z);
       const side = gx * this.fz - gz * this.fx; // Seitenneigung des Hangs
-      this.airRollVel += clamp(lat * 0.14 + side * this.speed * 0.25, -5, 5);
-      this.airPitchVel += clamp(this.speed * 0.008, 0, 0.45);
+      // seitliches Kippen beim Abheben stark gedämpft (kleine Hügel werfen nicht mehr um), Nase kippt leichter: Saltos gehen eher
+      this.airRollVel += clamp(lat * 0.05 + side * this.speed * 0.07, -2, 2);
+      this.airPitchVel += clamp(this.speed * 0.014, 0, 0.9);
     }
     if (!this.grounded && !this.flipped) {
       this.airRoll += this.airRollVel * dt;
       this.airPitch += this.airPitchVel * dt;
-      this.airRollVel *= Math.exp(-0.3 * dt);
+      // in der Luft richtet sich das Auto seitlich von selbst wieder auf
+      this.airRollVel -= wrapAng(this.airRoll) * 2.2 * dt;
+      this.airRollVel *= Math.exp(-1.4 * dt);
       this.airPitchVel *= Math.exp(-0.3 * dt);
     }
     // Explosion am Boden ohne Abheben: Drehimpuls verfällt
@@ -583,7 +586,8 @@ export class Car {
   private land() {
     if (this.flipped) return;
     const r = wrapAng(this.airRoll), p = wrapAng(this.airPitch);
-    if (Math.abs(r) > FLIP_TILT || Math.abs(p) > FLIP_TILT * 1.3) {
+    // seitlich verzeiht die Landung mehr, und ein fast fertiger Salto landet noch auf den Rädern
+    if (Math.abs(r) > FLIP_TILT * 1.3 || Math.abs(p) > FLIP_TILT * 1.6) {
       this.flipped = true;
       this.flippedNow = true;
       this.flipT = FLIP_WAIT;

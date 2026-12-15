@@ -850,3 +850,21 @@ export function ambient(dt: number, o: { fire: number; turbine: number; height: 
     }, 0);
   }
 }
+
+// ---------- Raketen-Zielerfassung ----------
+/** Piepen während der Erfassung, wird mit dem Fortschritt höher */
+export function lockBeep(prog: number) {
+  if (!ctx) return;
+  tone('square', 900 + prog * 700, 900 + prog * 700, 0.05, env(0.05, 0.002, 0.05));
+}
+/** Ziel erfasst: zwei schnelle hohe Töne */
+export function lockOn() {
+  if (!ctx) return;
+  tone('square', 1800, 1800, 0.07, env(0.07, 0.002, 0.07));
+  tone('square', 2200, 2200, 0.12, env(0.07, 0.002, 0.12, 0.08), 0.08);
+}
+/** Erfassung verloren: fallender Ton */
+export function lockLost() {
+  if (!ctx) return;
+  tone('square', 1200, 400, 0.2, env(0.05, 0.002, 0.2));
+}

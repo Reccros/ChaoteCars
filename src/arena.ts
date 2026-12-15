@@ -925,9 +925,9 @@ export class Arena {
     box(-R - 10, 6.5, 6, 2.5, 2.5, 0.5);
   }
 
-  /** Betonauskleidung des Kanals: Platten mit Fugen auf Sohle und Böschungen, Schmutz- und Rissspuren */
+  /** Betonauskleidung des Kanals: durchgehend gegossener Beton auf Sohle und Böschungen, Schmutz- und Rissspuren */
   private buildCanalLining() {
-    // Betontextur zur Laufzeit malen: graue Platten, Fugen, Flecken, Risse
+    // Betontextur zur Laufzeit malen: grauer Guss, Flecken, feine Risse
     const cv = document.createElement('canvas');
     cv.width = cv.height = 256;
     const g = cv.getContext('2d')!;
@@ -944,7 +944,6 @@ export class Arena {
       g.beginPath(); g.ellipse(rnd() * 256, rnd() * 256, 10 + rnd() * 40, 6 + rnd() * 20, rnd() * 3, 0, Math.PI * 2); g.fill();
     }
     g.strokeStyle = 'rgba(40,36,32,0.55)'; g.lineWidth = 2;
-    g.strokeRect(1, 1, 254, 254); // Plattenfuge
     g.strokeStyle = 'rgba(40,36,32,0.35)'; g.lineWidth = 1;
     for (let i = 0; i < 3; i++) {
       g.beginPath(); let x = rnd() * 256, y = rnd() * 256; g.moveTo(x, y);
@@ -956,7 +955,7 @@ export class Arena {
     tex.colorSpace = THREE.SRGBColorSpace;
     tex.anisotropy = 8;
     const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92, metalness: 0, color: 0xd8d2c8 });
-    const PANEL = 4; // Plattengröße in Metern
+    const PANEL = 11; // gegossener Beton: keine Fugen, die Textur wiederholt sich nur alle 11 m
     const stepX = 2, stepD = 1;
     const lim = RIM_START + 40;
     const nd = Math.round((CANAL_TOP * 2) / stepD) + 1;
