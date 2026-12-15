@@ -844,6 +844,7 @@ function frame(now: number) {
   engineSound(dt);
   drawLock();
   {
+    game.arena.updateTunnels(p.x, p.z, camPos.x, camPos.y, camPos.z);
     const amb = game.arena.ambientAt(p.x, p.z);
     sfx.ambient(dt, { ...amb, height: p.y, active: state === 'play' });
   }
@@ -860,7 +861,10 @@ function frame(now: number) {
     camTilt += (up01 * up01 - camTilt) * (1 - Math.exp(-5 * dt));
     const cd = settings.camDist / 100;
     const back = (10 + p.radius * 2.6) * cd, up = (4.8 + p.radius * 1.3) * (1 - camTilt * 0.6) * (0.6 + cd * 0.4);
-    const cx = p.x + bx * back, cz = p.z + bz * back;
+    // Liegt hinter dem Auto eine Felswand (Hangstraße, Kurve im Einschnitt), rückt die Kamera näher heran
+    let bk = back;
+    for (let i = 0; i < 6 && heightAt(p.x + bx * bk, p.z + bz * bk) + 2.5 > p.y + up + 2.5; i++) bk *= 0.7;
+    const cx = p.x + bx * bk, cz = p.z + bz * bk;
     const cy = Math.max(p.y + up, heightAt(cx, cz) + 2.5);
     camPos.lerp(tmpV.set(cx, cy, cz), 1 - Math.exp(-10 * dt));
     const lookDist = back + 7;

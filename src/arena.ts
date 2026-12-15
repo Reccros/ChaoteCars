@@ -2,6 +2,7 @@ import type { TowerKind } from './tower';
 import * as THREE from 'three';
 import { clamp, mesh, sandTextures, seeded, weathered } from './render';
 import { buildCity, buildOldRoad, buildRefinery, type RuinCtx } from './ruins';
+import { RING_HALF, applyRing, buildRing, ringLines, ringQuery, ringRoadAt } from './ringroad';
 
 // Karte "Glutkessel": eine verwüstete Wüste nach dem Krieg.
 // Weite, sanft rollende Dünen, ein paar Bombenkrater, ein zerstörtes Windrad in der Ebene.
@@ -337,8 +338,13 @@ export function roadAt(wx: number, wz: number): number {
   return i < 0 ? 0 : sampleField(FIELDS[i], FIELDS[i].road, wx, wz);
 }
 
-/** Geländehöhe an einer Stelle (Meter). */
+/** Geländehöhe an einer Stelle (Meter), mit der Bergstraße rund um die Karte */
 export function heightAt(wx: number, wz: number): number {
+  return applyRing(wx, wz, baseHeightAt(wx, wz));
+}
+
+/** Geländehöhe ohne Ringstraße */
+export function baseHeightAt(wx: number, wz: number): number {
   const x = wx / S, z = wz / S;
   // lange, flache Dünenwellen statt vieler kurzer Täler
   let h =
@@ -501,7 +507,9 @@ export class Arena {
     .concat(MOUNTAINS.map((m) => [m.x + m.top * 0.6, m.z] as [number, number]))
     .concat([[PLANE.x, PLANE.z]]); // eine normale Kiste mitten im Flugzeugwrack
   constructor(scene: THREE.Scene) {
+    buildRing(baseHeightAt);
     this.buildTerrain();
+    this.buildRingTunnels();
     this.buildWindTurbine(68 * S, -44 * S);
     this.buildCover();
     this.buildSmoke();
@@ -579,6 +587,9 @@ export class Arena {
         // Fels an den Randbergen, in Bändern geschichtet
         const m = mountainAt(x, z);
         if (m > 0.02) tmp.lerp(rockTmp.copy(rock).lerp(rockDark, 0.5 + 0.5 * Math.sin(h * 0.3)), smooth(0.05, 0.45, m));
+        // Bergstraße rundum: festgefahrene Piste, auch durch den Fels
+        const rr = ringRoadAt(x, z);
+        if (rr > 0) tmp.lerp(roadCol, rr * 0.9);
         colors.set([tmp.r, tmp.g, tmp.b], i * 3);
       }
       geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
@@ -729,6 +740,7 @@ export class Arena {
       for (const zn of ZONES) if (zoneAt(zn, x, z) > 0.01) return false; // Stadt und Raffinerie haben eigene Ruinen
       if (Math.abs(x - oldRoadX(z)) < OLD_ROAD_HALF + 12 + pad) return false; // alte Straße bleibt frei
       if (Math.abs(z - canalZ(x)) < CANAL_TOP + RAMP_LEN + 6 + pad) return false; // Kanal und Schanzen frei
+      if (ringQuery(x, z).d < RING_HALF + 12 + pad) return false; // Auffahrten zur Bergstraße
       if (Math.hypot(x - PLANE.x, z - PLANE.z) < 42 + pad) return false; // Flugzeugwrack
       for (const [px, pz] of placed) if (Math.hypot(x - px, z - pz) < 18 + pad) return false;
       return true;
@@ -1014,6 +1026,74 @@ export class Arena {
     }
   }
 
+  /** Tunnel der Bergstraße: gemauerte Röhre über der Fahrbahn, mit Lampen; in Stücken, damit die Kamera
+   *  das Stück über dem Auto ausblenden kann */
+  tunnelChunks: { mesh: THREE.Object3D; x: number; z: number }[] = [];
+  private buildRingTunnels() {
+    const wall = new THREE.MeshStandardMaterial({ color: 0x6a645c, roughness: 0.95, side: THREE.DoubleSide });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x5a4c40, roughness: 1, side: THREE.DoubleSide });
+    const lamp = new THREE.MeshBasicMaterial({ color: 0xffd890 });
+    const R = RING_HALF + 1.5, H = 8;
+    for (const L of ringLines()) {
+      let i = 0;
+      while (i < L.length) {
+        if (!L[i].tunnel) { i++; continue; }
+        let j = i;
+        while (j + 1 < L.length && L[j + 1].tunnel) j++;
+        // Portal etwas vor den Tunnel ziehen
+        const a = Math.max(0, i - 2), b = Math.min(L.length - 1, j + 2);
+        for (let c0 = a; c0 < b; c0 += 6) {
+          const c1 = Math.min(b, c0 + 6);
+          const pos: number[] = [], idx: number[] = [], rpos: number[] = [];
+          const ARC = 10;
+          for (let k = c0; k <= c1; k++) {
+            const p = L[k], q = L[Math.min(L.length - 1, k + 1)], o = L[Math.max(0, k - 1)];
+            const tx = q.x - o.x, tz = q.z - o.z, tl = Math.hypot(tx, tz) || 1;
+            const nx = tz / tl, nz = -tx / tl;
+            for (let s = 0; s <= ARC; s++) {
+              const ang = (s / ARC) * Math.PI;
+              const lx = Math.cos(ang) * R, ly = Math.sin(ang) * H;
+              pos.push(p.x + nx * lx, p.e + ly - 0.3, p.z + nz * lx);
+              rpos.push(p.x + nx * lx * 1.35, p.e + ly * 1.25 + 0.5, p.z + nz * lx * 1.35);
+            }
+          }
+          const rows = c1 - c0 + 1;
+          for (let r = 0; r + 1 < rows; r++) for (let s = 0; s < ARC; s++) {
+            const A = r * (ARC + 1) + s, B = A + ARC + 1;
+            idx.push(A, B, A + 1, A + 1, B, B + 1);
+          }
+          const g = new THREE.Group();
+          for (const [pp, mat] of [[pos, wall], [rpos, rockMat]] as const) {
+            const geo = new THREE.BufferGeometry();
+            geo.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3));
+            geo.setIndex(idx);
+            geo.computeVertexNormals();
+            const m = new THREE.Mesh(geo, mat);
+            m.castShadow = m.receiveShadow = true;
+            g.add(m);
+          }
+          // Lampen an der Decke
+          for (let k = c0; k <= c1; k += 3) {
+            const p = L[k];
+            const l = new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.15, 1.6), lamp);
+            l.position.set(p.x, p.e + H - 0.5, p.z);
+            g.add(l);
+          }
+          this.group.add(g);
+          const mid = L[Math.round((c0 + c1) / 2)];
+          this.tunnelChunks.push({ mesh: g, x: mid.x, z: mid.z });
+        }
+        i = j + 1;
+      }
+    }
+  }
+  /** Tunnelstücke direkt über dem Spieler ausblenden, damit man das Auto im Tunnel sieht */
+  updateTunnels(px: number, pz: number, cx: number, cy: number, cz: number) {
+    // nur ausblenden, wenn die Kamera über der Tunneldecke steht; von innen sieht man die Röhre
+    const above = cy > heightAt(cx, cz) + 7.5;
+    for (const c of this.tunnelChunks) c.mesh.visible = !above || Math.hypot(c.x - px, c.z - pz) > 28;
+  }
+
   /** Sprungschanzen am Kanalrand: Holzbohlen auf einem Stahlgerüst, folgt genau der Rampe im Gelände */
   private buildRamps() {
     const wood = new THREE.MeshStandardMaterial({ color: 0x8a6440, roughness: 0.9, metalness: 0 });
@@ -1232,3 +1312,4 @@ export function rayTerrain(origin: THREE.Vector3, dir: THREE.Vector3, out: THREE
   }
   return false;
 }
+export { ringLines, ringQuery } from './ringroad';
