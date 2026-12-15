@@ -31,6 +31,12 @@ let turboOsc!: OscillatorNode;
 let turboGain!: GainNode;
 let windGain!: GainNode;
 
+/** Ton ganz anhalten, solange das Spiel nicht im Vordergrund ist */
+export function setActive(active: boolean) {
+  if (!ctx) return;
+  void (active ? ctx.resume() : ctx.suspend());
+}
+
 export function init() {
   if (ctx) { void ctx.resume(); return; }
   ctx = new AudioContext();

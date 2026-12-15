@@ -127,7 +127,9 @@ addEventListener('keydown', (e) => {
   if (n >= 0 && state === 'play') equip(WEAPONS[n].id, true);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
-addEventListener('blur', () => { keys.clear(); lmb = false; });
+addEventListener('blur', () => { keys.clear(); lmb = false; sfx.setActive(false); });
+addEventListener('focus', () => sfx.setActive(true));
+document.addEventListener('visibilitychange', () => sfx.setActive(!document.hidden && document.hasFocus()));
 canvas.addEventListener('mousemove', (e) => {
   mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
 });
@@ -299,6 +301,9 @@ const IDLE = 800, REDLINE = 7400;
 let rpm = IDLE;
 let gear = 0;
 let shiftT = 0;
+/** Sekunden ohne Gas im Stand: danach geht der Motor aus, bis wieder Gas gegeben wird */
+let idleT = 0;
+const ENGINE_OFF_AFTER = 4;
 function engineSound(dt: number) {
   const p = game.player;
   const sp = Math.abs(p.fwdSpeed);
@@ -315,7 +320,9 @@ function engineSound(dt: number) {
   const rate = shiftT > 0 ? 20 : target > rpm ? 4.5 : 3.5;
   rpm += (target - rpm) * (1 - Math.exp(-rate * dt));
   const skid = p.grounded ? Math.min(1, Math.max(0, Math.abs(p.latSpeed) - 3) / 10) : 0;
-  sfx.engine(rpm, throttle, skid, p.boosting, p.speed, state === 'play' && p.alive, shiftT > 0);
+  idleT = sp < 1 && throttle === 0 && !p.boosting ? idleT + dt : 0;
+  if (idleT > ENGINE_OFF_AFTER) rpm = IDLE;
+  sfx.engine(rpm, throttle, skid, p.boosting, p.speed, state === 'play' && p.alive && idleT <= ENGINE_OFF_AFTER, shiftT > 0);
 }
 
 let camMode: 'chase' | 'top' = 'chase';
