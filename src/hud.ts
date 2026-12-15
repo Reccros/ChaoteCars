@@ -256,7 +256,8 @@ export class Hud {
           <tr><td>Linke Maustaste</td><td>Schießen (gekaufte Waffe)</td></tr>
           <tr><td>1 – 4</td><td>Gekaufte Waffe wechseln</td></tr>
           <tr><td>T</td><td>Munition wechseln: Silber oder Gold</td></tr>
-          <tr><td>Leertaste</td><td>Turbo · Driften lädt ihn auf</td></tr>
+          <tr><td>Leertaste</td><td>Springen (Höhe je nach Auto, Sandfloh: Doppelsprung)</td></tr>
+          <tr><td>F</td><td>Nitro · Driften lädt es auf</td></tr>
           <tr><td>Shift</td><td>Handbremse / Drift</td></tr>
           <tr><td>B</td><td>Shop-Seite: Autos und Waffen</td></tr>
           <tr><td>V</td><td>Kamera: hinter dem Auto / von oben</td></tr>
@@ -339,7 +340,7 @@ export class Hud {
         return `<div class="card ${sel ? 'sel' : ''}">
           <img src="${thumbs.cars[v.id]}" alt="">
           <div class="body"><h4>${v.name} <small>${v.klasse}</small></h4><p>${v.desc}</p>
-            ${bar('Tempo', v.stars.tempo)}${bar('Panzerung', v.stars.panzerung)}${bar('Masse', v.stars.masse)}
+            ${bar('Tempo', v.stars.tempo)}${bar('Panzerung', v.stars.panzerung)}${bar('Masse', v.stars.masse)}${bar('Sprung', v.stars.sprung)}${bar('Nitro', v.stars.nitro)}
             <div class="buy"><span class="price">${price}</span>${action}</div></div></div>`;
       }).join('');
     } else if (tab === 'munition') {

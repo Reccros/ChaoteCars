@@ -294,6 +294,21 @@ export function land(vol = 1) {
   metal(0.6 * vol, 160, 0.3, 0.02);
 }
 
+/** Absprung: Federung entlädt sich, kurzes Wusch */
+export function jump(vol = 1) {
+  if (!ctx || vol < 0.05) return;
+  tone('sine', 70, 150, 0.18, env(0.7 * vol, 0.002, 0.18));
+  noiseSrc(0.25).connect(filter('bandpass', 400, 1400, 0.22, 0.9)).connect(env(0.35 * vol, 0.01, 0.2));
+  metal(0.25 * vol, 260, 0.15, 0.01);
+}
+
+/** Nitro zünden: Fauchen mit Zischen */
+export function nitro(vol = 1) {
+  if (!ctx || vol < 0.05) return;
+  noiseSrc(0.5).connect(filter('bandpass', 600, 2600, 0.4, 1.2)).connect(env(0.45 * vol, 0.02, 0.45));
+  tone('sawtooth', 55, 110, 0.35, env(0.25 * vol, 0.01, 0.35));
+}
+
 /** Zusammenstoß */
 export function crash(vol = 1) {
   if (!ctx || vol < 0.02) return;
