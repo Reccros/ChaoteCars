@@ -120,6 +120,13 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
+// Handy: beim Drehen melden manche Browser die neue Größe erst verspätet. Darum mehrmals nachmessen
+// und zusätzlich jedes Bild prüfen, ob die Zeichenfläche noch zum Fenster passt.
+const relayout = () => { for (const ms of [0, 120, 400, 1000]) setTimeout(() => { resize(); fitHud(); }, ms); };
+addEventListener('orientationchange', relayout);
+screen.orientation?.addEventListener?.('change', relayout);
+window.visualViewport?.addEventListener('resize', relayout);
+let lastW = innerWidth, lastH = innerHeight;
 
 const settings = loadSettings();
 // Handy/Tablet beim ersten Start: Grafik automatisch sparsamer, damit es flüssig läuft
@@ -781,6 +788,7 @@ function frame(now: number) {
   last = now;
   const p = game.player;
 
+  if (innerWidth !== lastW || innerHeight !== lastH) { lastW = innerWidth; lastH = innerHeight; resize(); fitHud(); }
   padTick(dt);
   touchTick(dt);
   if (state === 'play') {

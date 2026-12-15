@@ -1,7 +1,7 @@
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; overflow: hidden; background: #8c8173; }
 body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user-select: none; }
-#game { display: block; width: 100vw; height: 100vh;
+#game { display: block; position: fixed; inset: 0; width: 100%; height: 100%;
   /* Zielvisier: halbtransparenter roter Ring mit Fadenkreuz, Mittelpunkt = Zielpunkt */
   cursor: url("data:image/svg+xml,%3Csvg%20xmlns=%27http://www.w3.org/2000/svg%27%20width=%2748%27%20height=%2748%27%20viewBox=%270%200%2048%2048%27%3E%3Cg%20fill=%27none%27%20stroke=%27%232a0505%27%20stroke-opacity=%270.35%27%20stroke-width=%274%27%3E%3Ccircle%20cx=%2724%27%20cy=%2724%27%20r=%2717%27/%3E%3Cpath%20d=%27M24%209v10M24%2029v10M9%2024h10M29%2024h10%27/%3E%3C/g%3E%3Ccircle%20cx=%2724%27%20cy=%2724%27%20r=%2717%27%20fill=%27%23ff2a1a%27%20fill-opacity=%270.13%27%20stroke=%27%23ff3322%27%20stroke-opacity=%270.85%27%20stroke-width=%272%27/%3E%3Cpath%20d=%27M24%209v10M24%2029v10M9%2024h10M29%2024h10%27%20stroke=%27%23ff3322%27%20stroke-opacity=%270.9%27%20stroke-width=%271.6%27%20stroke-linecap=%27round%27/%3E%3Ccircle%20cx=%2724%27%20cy=%2724%27%20r=%271.6%27%20fill=%27%23ff5a3c%27/%3E%3C/svg%3E") 24 24, crosshair; }
 #hud { position: fixed; inset: 0; pointer-events: none; }
@@ -431,3 +431,4 @@ body.touch #overlay .shop, body.touch .shoppage { -webkit-overflow-scrolling: to
 .grow button { font-size: 13px !important; padding: 5px 10px !important; }
 .swatch.own { box-shadow: inset 0 0 0 2px rgba(255,255,255,.35); }
 @media (max-width: 900px) { .shoppage .card.garage-card { grid-column: 1 / -1; } }
+html, body { touch-action: manipulation; overscroll-behavior: none; }
