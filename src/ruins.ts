@@ -352,32 +352,7 @@ function streetStuff(ctx: RuinCtx, b: Batch, rnd: () => number) {
     s.along === 'z' ? [s.x + side, s.z + t] : [s.x + t, s.z + side];
   const len = Math.min(CITY.hw, CITY.hd) * 2 - 10;
 
-  // Laternen am Straßenrand, viele verbogen oder umgefallen
-  for (const s of streets) {
-    for (let t = -len / 2; t < len / 2; t += 22 + rnd() * 6) {
-      const side = (rnd() < 0.5 ? -1 : 1) * (STREET_HALF + 1.2);
-      const [x, z] = at(s, t, side);
-      if (!freeOf(ctx, x, z, 3)) continue;
-      const y = heightAt(x, z);
-      const roll = rnd();
-      const yaw = s.along === 'z' ? (side < 0 ? Math.PI / 2 : -Math.PI / 2) : (side < 0 ? 0 : Math.PI);
-      if (roll < 0.3) {
-        // umgefallen, liegt quer auf dem Gehweg
-        const f = frameAt(x, y + 0.15, z, rnd() * Math.PI);
-        b.cyl(0x3a3836, f, 0.12, 0.16, 7, 0, 0, 0, 0, 0, Math.PI / 2, 6);
-        continue;
-      }
-      const bend = roll < 0.7 ? 0.25 + rnd() * 0.45 : 0;
-      const f = frameAt(x, y, z, yaw + (rnd() - 0.5) * 0.6);
-      b.cyl(0x3a3836, f, 0.12, 0.18, 4.2, 0, 2.1, 0, 0, 0, 0, 6);
-      const top = frameAt(0, 4.1, 0, 0, bend).premultiply(f);
-      b.cyl(0x3a3836, top, 0.1, 0.12, 3, 0, 1.5, 0, 0, 0, 0, 6);
-      b.box(0x2a2826, top, 0.3, 0.2, 1.4, 0, 3, 0.6);
-      ctx.solids.push(circleSolid(x, z, 0.35, 4));
-    }
-  }
-
-  // (ausgebrannte Autos in den Straßen auf Nutzerwunsch entfernt: störten beim Fahren)
+  // (Laternen und Autowracks in den Straßen auf Nutzerwunsch entfernt: störten beim Fahren)
 
   // Ein ausgebrannter Linienbus quer über der Kreuzung
   {
@@ -391,20 +366,6 @@ function streetStuff(ctx: RuinCtx, b: Batch, rnd: () => number) {
       b.box(SLAB, f, 2.0, 0.1, 3, 0.4, 3.1, -3, 0.12, 0, 0.1); // Dachklappe abgerissen
       ctx.solids.push({ kind: 'box', x, z, r: 0, hw: 1.4, hd: 5.6, rot, y: y - 0.5, h: 3.4 });
     }
-  }
-
-  // Betonsperren und Sandsack-Reste an den Kreuzungen
-  for (let i = 0; i < 14; i++) {
-    const s = streets[Math.floor(rnd() * streets.length)];
-    const t = (Math.round((rnd() - 0.5) * len / P) * P) + (rnd() < 0.5 ? -10 : 10);
-    const [x, z] = at(s, t, (rnd() - 0.5) * STREET_HALF);
-    if (!freeOf(ctx, x, z, 5)) continue;
-    const rot = (s.along === 'z' ? Math.PI / 2 : 0) + (rnd() - 0.5) * 0.5;
-    const y = groundUnder(x, z, 3, 0.8, rot);
-    const f = frameAt(x, y, z, rot);
-    b.box(0x9a968f, f, 3, 0.5, 0.9, 0, 0.25, 0);
-    b.box(0x9a968f, f, 3, 0.6, 0.4, 0, 0.8, 0);
-    ctx.solids.push({ kind: 'box', x, z, r: 0, hw: 1.5, hd: 0.45, rot, y: y - 0.5, h: 1.6 });
   }
 
   // Lose Brocken auf den Straßen (flach, man fährt drüber)
