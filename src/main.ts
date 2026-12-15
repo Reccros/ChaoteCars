@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Game, type PlayerInput } from './game';
 import { Hud, type MenuPage, type ShopTab } from './hud';
 import { DECAL_PRICE, PAINT_PRICE, TUNE_PRICE, emptyTune, ownedLevel, type DecalId, type TunePart } from './tuning';
-import { heightAt, rayTerrain } from './arena';
+import { OLD_ROAD_HALF, canalAt, gradAt, heightAt, oldRoadX, rayTerrain, roadAt, streetAt, zoneAt, CITY, REFINERY } from './arena';
 import { loadSave, resetSave, storeSave } from './save';
 import { grenadeDef, type GrenadeId } from './grenades';
 import { AMMO, WEAPONS, ammoDef, ammoOf, ammoPrice, weaponDef, type AmmoId, type WeaponId } from './weapons';
@@ -764,6 +764,10 @@ function engineSound(dt: number) {
   // hoch bei 93 % des Gangs, runter mit Abstand, damit nicht dauernd geschaltet wird
   const GEAR_TOP = p.gearTop, gear = Math.min(p.gear, GEAR_TOP.length - 1), shiftT = p.shiftT;
   let target = IDLE + (sp / GEAR_TOP[gear]) * (REDLINE - IDLE);
+  // Last aus dem Gelände: bergauf zieht der Motor schwerer und brummt tiefer, bergab dreht er leichter
+  const [gx, gz] = gradAt(p.x, p.z);
+  const climb = p.grounded ? gx * p.fx + gz * p.fz : 0;
+  target += clamp(climb, -0.5, 0.5) * 900 * throttle;
   if (throttle > 0 && target < 1500) target = 1500 + throttle * 600 * (1 - sp / GEAR_TOP[0]); // Anfahren mit schleifender Kupplung
   if (!p.grounded || (p.drifting && throttle > 0)) target = Math.max(target, 3800 + throttle * 2600); // Räder drehen frei
   target = Math.min(REDLINE + 200, target);
@@ -772,10 +776,16 @@ function engineSound(dt: number) {
   const rate = shiftT > 0 ? 20 : target > rpm ? 2.6 : 3.2;
   rpm += (target - rpm) * (1 - Math.exp(-rate * dt));
   // im letzten Gang bei Höchstgeschwindigkeit mit Vollgas: Begrenzer schnarrt
-  if (throttle > 0.8 && rpm > REDLINE - 420 && shiftT <= 0) {
-    limiterT += dt;
-    if (limiterT > 0.07) { limiterT = 0; rpm -= 380 + Math.random() * 160; }
+  // unregelmäßig, nicht im festen Takt, und nur wenn der Motor wirklich drüber will (Nitro, bergab)
+  if (throttle > 0.8 && target > REDLINE + 50 && rpm > REDLINE - 200 && shiftT <= 0) {
+    limiterT -= dt;
+    if (limiterT <= 0) { limiterT = 0.06 + Math.random() * 0.25; rpm -= 250 + Math.random() * 300; }
   } else limiterT = 0;
+  // Untergrund: 0 Sand, 1 Asphalt/Piste, 2 Beton (Kanal, Raffinerie)
+  const surf = canalAt(p.x, p.z) > 0.5 || zoneAt(REFINERY, p.x, p.z) > 0.5 ? 2
+    : roadAt(p.x, p.z) > 0.5 || Math.abs(p.x - oldRoadX(p.z)) < OLD_ROAD_HALF || (zoneAt(CITY, p.x, p.z) > 0.5 && streetAt(p.x, p.z) > 0.5) ? 1 : 0;
+  sfx.surface(p.grounded ? surf : -1, sp);
+  sfx.engineVoice(p.def.id);
   const skid = p.grounded ? Math.min(1, Math.max(0, Math.abs(p.latSpeed) - 3) / 10) : 0;
   idleT = sp < 1 && throttle === 0 && !p.boosting ? idleT + dt : 0;
   if (idleT > ENGINE_OFF_AFTER) rpm = IDLE;

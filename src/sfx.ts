@@ -26,6 +26,38 @@ const screamOscs: OscillatorNode[] = [];
 let roughFilter!: BiquadFilterNode;
 let roughGain!: GainNode;
 let lastPop = 0;
+/** Getriebeheulen (geht mit dem Tempo, nicht mit der Drehzahl) */
+let whineOsc!: OscillatorNode;
+let whineGain!: GainNode;
+let whineBp!: BiquadFilterNode;
+/** Abrollgeräusch je Untergrund */
+let rollFilter!: BiquadFilterNode;
+let rollGain!: GainNode;
+let gravelGain!: GainNode;
+let surf = -1, surfSpeed = 0;
+/** Langsame Zufallsschwankungen, damit Dauer-Vollgas nicht wie eine Schleife klingt */
+const drift = { rpm: 0, rpmT: 0, vol: 0, volT: 0, tone: 0, toneT: 0, next: 0 };
+let nextBurble = 0;
+/** Klang je Auto: Zylinder (Zündungen pro Umdrehung), Auspuffrohr, Rauheit, Tonhöhe */
+interface Voice { fire: number; pipe: number; rough: number; pitch: number; whine: number; }
+const VOICES: Record<string, Voice> = {
+  sandfloh: { fire: 1.5, pipe: 210, rough: 1.4, pitch: 1.15, whine: 0.6 },     // Dreizylinder, knattrig
+  rostbueffel: { fire: 2, pipe: 140, rough: 1.0, pitch: 1.0, whine: 1.0 },     // Vierzylinder
+  brummbaer: { fire: 3, pipe: 90, rough: 1.3, pitch: 0.7, whine: 1.4 },        // großer Sechszylinder-Diesel
+  zischer: { fire: 2, pipe: 260, rough: 0.6, pitch: 1.25, whine: 0.8 },        // hochdrehender Vierer
+  wuestenwolf: { fire: 3, pipe: 150, rough: 0.8, pitch: 1.0, whine: 1.0 },     // Reihensechser
+  duenenhai: { fire: 4, pipe: 110, rough: 1.1, pitch: 0.85, whine: 1.1 },      // V8
+  kirschbock: { fire: 2.5, pipe: 180, rough: 1.2, pitch: 1.05, whine: 0.9 },   // Fünfzylinder
+  keilblitz: { fire: 6, pipe: 240, rough: 0.5, pitch: 1.1, whine: 0.7 },       // V12, kreischt
+  frostkiste: { fire: 2, pipe: 120, rough: 1.5, pitch: 0.9, whine: 1.3 },      // müder Lieferwagen
+  feuerfohlen: { fire: 4, pipe: 95, rough: 1.4, pitch: 0.8, whine: 1.0 },      // grober V8 mit offenem Auspuff
+  bergbulle: { fire: 4, pipe: 80, rough: 1.2, pitch: 0.72, whine: 1.5 },       // großer V8 im Gelände
+};
+let voice: Voice = VOICES.rostbueffel;
+let exhaustPipe!: BiquadFilterNode;
+export function engineVoice(id: string) { voice = VOICES[id] ?? VOICES.rostbueffel; }
+/** Untergrund für das Abrollgeräusch: -1 in der Luft, 0 Sand, 1 Asphalt, 2 Beton */
+export function surface(s: number, speed: number) { surf = s; surfSpeed = speed; }
 const engineRatios: number[] = [];
 let intakeFilter!: BiquadFilterNode;
 let intakeGain!: GainNode;
@@ -449,6 +481,7 @@ function buildEngine() {
   const res1 = c.createBiquadFilter(); res1.type = 'peaking'; res1.frequency.value = 140; res1.Q.value = 1.4; res1.gain.value = 7;
   const res2 = c.createBiquadFilter(); res2.type = 'peaking'; res2.frequency.value = 420; res2.Q.value = 2; res2.gain.value = 4;
   const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 38;
+  exhaustPipe = res1;
   shaper.connect(res1).connect(res2).connect(hp).connect(engineFilter).connect(engineGain).connect(engineBus);
   engineRes = res2;
   // Zündimpulse als obertonreiche Welle (kurze Druckstöße statt reinem Sägezahn)
@@ -495,6 +528,25 @@ function buildEngine() {
     (o as OscillatorNode & { ratio?: number }).ratio = ratio;
     screamOscs.push(o);
   }
+  // Getriebeheulen: feiner, singender Ton, der mit dem Tempo steigt
+  whineOsc = c.createOscillator(); whineOsc.type = 'sawtooth'; whineOsc.frequency.value = 300;
+  const wbp = c.createBiquadFilter(); wbp.type = 'bandpass'; wbp.Q.value = 8; wbp.frequency.value = 900;
+  whineBp = wbp;
+  whineGain = c.createGain(); whineGain.gain.value = 0;
+  whineOsc.connect(wbp).connect(whineGain).connect(engineBus);
+  whineOsc.start();
+  // Abrollen: tiefes Rauschen der Reifen, auf Sand dazu prasselnde Körner
+  rollFilter = c.createBiquadFilter(); rollFilter.type = 'lowpass'; rollFilter.frequency.value = 200;
+  rollGain = c.createGain(); rollGain.gain.value = 0;
+  const rs = c.createBufferSource(); rs.buffer = noise; rs.loop = true; rs.playbackRate.value = 0.7;
+  rs.connect(rollFilter).connect(rollGain).connect(engineBus); rs.start();
+  const gs = c.createBufferSource(); gs.buffer = noise; gs.loop = true; gs.playbackRate.value = 1.3;
+  const gbp = c.createBiquadFilter(); gbp.type = 'bandpass'; gbp.frequency.value = 2600; gbp.Q.value = 0.8;
+  const gam = c.createGain(); gam.gain.value = 0.5;
+  const glfo = c.createBufferSource(); glfo.buffer = noise; glfo.loop = true; glfo.playbackRate.value = 0.02; // unregelmäßiges Prasseln
+  glfo.connect(gam.gain); glfo.start();
+  gravelGain = c.createGain(); gravelGain.gain.value = 0;
+  gs.connect(gbp).connect(gam).connect(gravelGain).connect(engineBus); gs.start();
   // Zündungs-Rauheit: Rauschen, im Takt der Zündung moduliert
   roughFilter = c.createBiquadFilter(); roughFilter.type = 'bandpass'; roughFilter.Q.value = 1.2; roughFilter.frequency.value = 300;
   roughGain = c.createGain(); roughGain.gain.value = 0;
@@ -551,7 +603,20 @@ function buildEngine() {
 export function engine(rpm: number, throttle: number, skid: number, boost: boolean, speed: number, on: boolean, shifting = false) {
   if (!ctx) return;
   const t = now(), k = 0.03;
-  const fire = (rpm / 60) * 2; // Vierzylinder-Viertakter: zwei Zündungen pro Umdrehung
+  // langsame Zufallsschwankungen: Drehzahl, Lautstärke und Klangfarbe wandern ständig ein wenig
+  if (t > drift.next) {
+    drift.next = t + 0.4 + Math.random() * 1.6;
+    drift.rpmT = (Math.random() - 0.5) * 0.05;
+    drift.volT = (Math.random() - 0.5) * 0.35;
+    drift.toneT = (Math.random() - 0.5) * 0.4;
+  }
+  drift.rpm += (drift.rpmT - drift.rpm) * 0.05;
+  drift.vol += (drift.volT - drift.vol) * 0.04;
+  drift.tone += (drift.toneT - drift.tone) * 0.04;
+  rpm *= 1 + drift.rpm * (0.4 + throttle);
+  // Zündungen pro Umdrehung je nach Motor (Dreizylinder 1,5 … V12 6), Tonhöhe je Auto
+  const fire = (rpm / 60) * voice.fire * voice.pitch / (voice.fire > 3 ? 1.6 : 1);
+  exhaustPipe.frequency.setTargetAtTime(voice.pipe * (1 + drift.tone * 0.3), t, 0.2);
   engineOscs.forEach((o, i) => o.frequency.setTargetAtTime(fire * engineRatios[i], t, k));
   const th = shifting ? 0.1 : throttle;
   const load = 0.3 + th * 0.7;
@@ -566,8 +631,8 @@ export function engine(rpm: number, throttle: number, skid: number, boost: boole
   engineRes.frequency.setTargetAtTime(300 + r * 500, t, 0.05);
   engineJitter.gain.setTargetAtTime(10 + (1 - r) * 25, t, 0.1);
   roughFilter.frequency.setTargetAtTime(200 + rpm * 0.12, t, k);
-  roughGain.gain.setTargetAtTime(on ? 0.05 + th * 0.12 : 0, t, 0.05);
-  engineGain.gain.setTargetAtTime(on ? 0.07 + th * 0.12 + r * r * 0.12 * (0.4 + th) : 0, t, shifting ? 0.03 : 0.08);
+  roughGain.gain.setTargetAtTime(on ? (0.05 + th * 0.12) * voice.rough * (1 + drift.tone) : 0, t, 0.05);
+  engineGain.gain.setTargetAtTime(on ? (0.07 + th * 0.12 + r * r * 0.12 * (0.4 + th)) * (1 + drift.vol) : 0, t, shifting ? 0.03 : 0.08);
   intakeFilter.frequency.setTargetAtTime(fire * 5 + 400 * th, t, k);
   intakeGain.gain.setTargetAtTime(on ? th * 0.08 * (0.4 + r * 1.2) + 0.008 : 0, t, 0.06);
   skidGain.gain.setTargetAtTime(on ? skid * 0.16 : 0, t, 0.05);
@@ -575,6 +640,24 @@ export function engine(rpm: number, throttle: number, skid: number, boost: boole
   turboOsc.frequency.setTargetAtTime(1800 + rpm * 0.6, t, k);
   turboGain.gain.setTargetAtTime(on && boost ? 0.025 : 0, t, 0.15);
   windGain.gain.setTargetAtTime(on ? Math.min(0.14, speed / 60 * 0.14) : 0, t, 0.2);
+  // Getriebe und Abrollen hängen am Tempo
+  whineOsc.frequency.setTargetAtTime(120 + speed * 34 * voice.pitch, t, 0.1);
+  whineBp.frequency.setTargetAtTime(240 + speed * 68 * voice.pitch, t, 0.1);
+  whineGain.gain.setTargetAtTime(on ? Math.min(1, speed / 45) * (0.006 + th * 0.014) * voice.whine * (1 + drift.vol) : 0, t, 0.1);
+  const sp = Math.min(1, surfSpeed / 45);
+  const rollVol = surf < 0 ? 0 : surf === 0 ? 0.05 : surf === 1 ? 0.035 : 0.045;
+  rollGain.gain.setTargetAtTime(sp * rollVol * (1 + drift.tone * 0.5), t, 0.12);
+  rollFilter.frequency.setTargetAtTime(surf === 2 ? 420 : surf === 1 ? 260 : 160, t, 0.2);
+  gravelGain.gain.setTargetAtTime(surf === 0 ? sp * 0.05 : 0, t, 0.15);
+  // unter Volllast ab und zu ein Blubbern aus dem Auspuff, nie im festen Takt
+  if (on && throttle > 0.8 && rpm > 5000 && t > nextBurble) {
+    nextBurble = t + 1.5 + Math.random() * 4;
+    for (let i = 0, n = 1 + Math.floor(Math.random() * 3); i < n; i++) {
+      const d = i * (0.05 + Math.random() * 0.05);
+      const s = noiseSrc(0.03, d);
+      s.connect(filter('bandpass', voice.pipe * 3 + Math.random() * 300, 200, 0.03, 1.2, d)).connect(env(0.05 + Math.random() * 0.06, 0.001, 0.04, d, 0.25));
+    }
+  }
   // Fehlzündungen im Schiebebetrieb bei hoher Drehzahl
   if (on && throttle < 0.1 && rpm > 3800 && t - lastPop > 0.09 && Math.random() < 0.25) {
     lastPop = t;
