@@ -183,7 +183,7 @@ export class Game {
       Object.assign(p.ctl, input);
       p.aimX = input.aimX; p.aimY = input.aimY; p.aimZ = input.aimZ;
     } else {
-      Object.assign(p.ctl, { throttle: 0, steer: 0, drift: false, turbo: false, fire: false });
+      Object.assign(p.ctl, { throttle: 0, steer: 0, drift: false, turbo: false, jump: false, fire: false });
     }
 
     for (const c of this.cars) {
@@ -193,8 +193,17 @@ export class Game {
       this.collideSolids(c);
       if (c.landing > 6) sfx.land(this.vol(c) * Math.min(1, c.landing / 18));
       c.landing = 0;
+      if (c.jumped) { sfx.jump(this.vol(c)); this.jumpDust(c); }
+      c.jumped = false;
       if (c.ctl.fire && c.weapon && c.fireCd <= 0 && !c.overheated) this.fire(c);
       if (c.hp < 40) this.smoke(c, dt);
+      if (c.boosting && !c.wasBoosting) sfx.nitro(this.vol(c));
+      c.wasBoosting = c.boosting;
+      if (c.boosting && Math.random() < dt * 40) {
+        // Nitroflamme aus dem Auspuff: blau, wird orange
+        const back = c.radius + 0.5, side = (Math.random() - 0.5) * 0.8;
+        this.particle(c.x - c.fx * back + c.fz * side, c.y + 0.7, c.z - c.fz * back - c.fx * side, c.vx * 0.6 - c.fx * 6, 0.3, c.vz * 0.6 - c.fz * 6, 0.25, 0.45, Math.random() < 0.6 ? 0x5fc8ff : 0xffa040, -1.2, 0, true);
+      }
       if (c.grounded && (c.drifting || c.boosting) && c.speed > 8 && Math.random() < dt * 25) {
         this.particle(c.x - c.fx * 2, c.y + 0.4, c.z - c.fz * 2, (Math.random() - 0.5) * 2, 1.5, (Math.random() - 0.5) * 2, 0.9, 0.6, 0x9c8a70, 2, 0, true);
       }
@@ -812,6 +821,14 @@ export class Game {
     m.scale.setScalar(size);
     this.scene.add(m);
     this.particles.push({ mesh: m, vx, vy, vz, life, max: life, grow, gravity, fade });
+  }
+
+  /** Staubwolke beim Absprung */
+  private jumpDust(c: Car) {
+    for (let i = 0; i < 10; i++) {
+      const a = Math.random() * Math.PI * 2, r = c.radius * (0.6 + Math.random() * 0.5);
+      this.particle(c.x + Math.sin(a) * r, c.y + 0.3, c.z + Math.cos(a) * r, Math.sin(a) * 3, 0.8 + Math.random(), Math.cos(a) * 3, 0.8, 0.7, 0x9c8a70, 2.2, 0, true);
+    }
   }
 
   private sparks(x: number, y: number, z: number, n: number, color: number) {

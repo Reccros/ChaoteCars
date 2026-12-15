@@ -32,7 +32,8 @@ Details und V-Server-Betrieb: `docs/UEBERGABE.md`.
 | Maus | Zielen |
 | Linke Maustaste | Schießen (gekaufte Waffe) |
 | 1 – 4 | Gekaufte Waffe wechseln |
-| Leertaste | Turbo (Driften lädt ihn auf) |
+| Leertaste | Springen |
+| F | Nitro (Driften lädt es auf) |
 | Shift | Handbremse / Drift |
 | B | Shop-Seite (Werkstatt) mit den Reitern Autos und Waffen |
 | V | Kamera: hinter dem Auto (Standard) / von oben |

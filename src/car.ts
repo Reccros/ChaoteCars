@@ -10,10 +10,12 @@ export interface Controls {
   steer: number;    // -1 (links) .. 1 (rechts)
   drift: boolean;
   turbo: boolean;
+  jump: boolean;
   fire: boolean;
 }
 
 const G = 26; // Schwerkraft
+const JUMP_CD = 0.2; // Mindestpause zwischen zwei Sprüngen
 
 export class Car {
   group = new THREE.Group();
@@ -36,7 +38,12 @@ export class Car {
   grounded = true;
   drifting = false;
   boosting = false;
-  landing = 0;   // Aufprallstärke der letzten Landung (für Sound), wird vom Spiel zurückgesetzt
+  wasBoosting = false; // für den Zündsound des Nitros
+  landing = 0;
+  jumped = false; // gerade abgesprungen (für Sound), wird vom Spiel zurückgesetzt
+  private jumpHeld = false;
+  private jumpCd = 0;
+  private airJumpsLeft = 0;   // Aufprallstärke der letzten Landung (für Sound), wird vom Spiel zurückgesetzt
   smokeT = 0;
   fwdSpeed = 0;
   latSpeed = 0;
@@ -44,7 +51,7 @@ export class Car {
   private up = new THREE.Vector3(0, 1, 0);
   private tmpQ = new THREE.Quaternion();
   private tmpM = new THREE.Matrix4();
-  ctl: Controls = { throttle: 0, steer: 0, drift: false, turbo: false, fire: false };
+  ctl: Controls = { throttle: 0, steer: 0, drift: false, turbo: false, jump: false, fire: false };
 
   def: VehicleDef = vehicleDef('rostbueffel');
   turretZ = -0.9;
@@ -162,8 +169,8 @@ export class Car {
     if (this.drifting) { grip *= 0.22; steerRate *= 1.35; }
     this.boosting = c.turbo && this.turbo > 0 && c.throttle > 0;
     if (this.boosting) {
-      accel *= 1.9; maxSpeed = d.maxSpeed * 1.5;
-      this.turbo = Math.max(0, this.turbo - 0.33 * dt);
+      accel *= d.nitro.power; maxSpeed = d.maxSpeed * d.nitro.top;
+      this.turbo = Math.max(0, this.turbo - d.nitro.burn * dt);
     }
 
     const fx = this.fx, fz = this.fz;
@@ -194,6 +201,9 @@ export class Car {
       const [gx, gz] = gradAt(this.x, this.z);
       this.vx -= gx * G * 0.75 * dt;
       this.vz -= gz * G * 0.75 * dt;
+    } else {
+      // in der Luft lässt sich das Auto leicht drehen
+      this.heading -= c.steer * steerRate * 0.35 * dt;
     }
     this.fwdSpeed = fwd;
     this.latSpeed = lat;
@@ -215,6 +225,25 @@ export class Car {
     const lim = HALF - 1;
     if (Math.abs(this.x) > lim) { this.x = Math.sign(this.x) * lim; this.vx *= -0.3; }
     if (Math.abs(this.z) > lim) { this.z = Math.sign(this.z) * lim; this.vz *= -0.3; }
+
+    // Springen: ein Sprung pro Tastendruck, Höhe je nach Auto
+    this.jumpCd = Math.max(0, this.jumpCd - dt);
+    if (this.grounded) this.airJumpsLeft = d.airJumps;
+    if (c.jump && !this.jumpHeld && this.jumpCd <= 0) {
+      if (this.grounded) {
+        this.vy = Math.max(this.vy, 0) + d.jump;
+        this.grounded = false;
+        this.jumped = true;
+        this.jumpCd = JUMP_CD;
+      } else if (this.airJumpsLeft > 0) {
+        // Doppelsprung (nur leichte Buggys)
+        this.airJumpsLeft--;
+        this.vy = Math.max(this.vy, 0) + d.jump * 0.8;
+        this.jumped = true;
+        this.jumpCd = 0.2;
+      }
+    }
+    this.jumpHeld = c.jump;
 
     // Höhe: dem Gelände folgen, über Kuppen abheben
     const gh = heightAt(this.x, this.z);
