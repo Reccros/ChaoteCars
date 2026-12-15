@@ -24,7 +24,7 @@ const smooth = (a: number, b: number, x: number) => {
 // Bombenkrater: x, z, Radius, Tiefe (flach und weit, damit man durchfahren kann)
 const CRATERS: [number, number, number, number][] = [
   [-62, -25, 18, 3.2], [75, 25, 15, 2.6], [-144, -75, 17, 2.8], [38, -88, 14, 2.4], [-75, 119, 20, 3.4],
-  [131, -100, 14, 2.2], [144, 112, 17, 2.8], [-150, 144, 15, 2.4], [10, 150, 14, 2.4], [-20, -150, 16, 2.6],
+  [60, -110, 14, 2.2], [144, 112, 17, 2.8], [-150, 60, 15, 2.4], [10, 150, 14, 2.4], [-20, -150, 16, 2.6],
 ];
 
 function craterAt(x: number, z: number): number {
@@ -38,7 +38,7 @@ function craterAt(x: number, z: number): number {
 }
 
 /**
- * Zwei steile Tafelberge in der Spielfläche. Nur eine in den Hang geschnittene Straße
+ * Zwei steile Tafelberge in der Nordost- und der Südwestecke der Spielfläche. Nur eine in den Hang geschnittene Straße
  * führt nach oben, alles andere ist zu steil zum Hochfahren.
  * Jeder Berg hat seinen eigenen Weg: lange Querungen am Hang und Serpentinen mit Kehren.
  * Die Straße liegt auf der Höhe des Hangs, wo sie gerade ist; was nicht passt, wird als
@@ -54,14 +54,15 @@ interface Mountain {
 }
 export const MOUNTAINS: Mountain[] = [
   {
-    // Westberg: lange Querung um die Ostflanke, eine Kehre, zurück, zweite Kehre und hinauf auf die Kuppe
-    x: -204, z: 204, R: 124, top: 24, H: 102, seed: 1.7,
-    legs: [-125, 62, -42, 85],
+    // Südwestberg in der Ecke: lange Querung über die Nord- und Ostflanke, eine Kehre, zurück,
+    // zweite Kehre und hinauf auf die Kuppe
+    x: -370, z: 370, R: 124, top: 24, H: 102, seed: 1.7,
+    legs: [40, -150, -60, -170],
   },
   {
-    // Ostberg: Serpentinen im Zickzack die Westwand hinauf, zwei Kehren übereinander
-    x: 265, z: 70, R: 116, top: 22, H: 90, seed: 4.2,
-    legs: [262, 132, 236, 150],
+    // Nordostberg in der Ecke: Serpentinen im Zickzack die Südwestwand hinauf, zwei Kehren übereinander
+    x: 370, z: -370, R: 116, top: 22, H: 90, seed: 4.2,
+    legs: [205, 75, 180, 95],
   },
 ];
 const ROAD_HALF = 5;
@@ -358,7 +359,7 @@ export class Arena {
   /** Mitte: schwache Türme (Silber), außen: starke Festungstürme (Gold) */
   towerSpots: [number, number, TowerKind][] = [
     [-115, -60, 'schwach'], [100, -105, 'schwach'], [-55, 125, 'schwach'], [125, 30, 'schwach'],
-    [-360, -300, 'stark'], [350, -330, 'stark'], [-385, 335, 'stark'], [380, 300, 'stark'],
+    [-360, -300, 'stark'], [215, -415, 'stark'], [-415, 215, 'stark'], [380, 300, 'stark'],
     // Feuertürme auf den Gipfeln
     ...MOUNTAINS.map((m) => [m.x, m.z, 'feuer'] as [number, number, TowerKind]),
   ];
@@ -367,7 +368,7 @@ export class Arena {
     [-20, -128], [138, 8], [-128, 18], [40, 128],
   ].map(([x, z]) => [x * S, z * S] as [number, number]);
   spawnPoints: [number, number][] = [
-    [-156, -12], [156, -12], [-62, 156], [150, -156], [-150, -156], [138, 150], [0, 25],
+    [-156, -12], [156, -12], [-50, 156], [30, -160], [-150, -156], [138, 150], [0, 25],
   ].map(([x, z]) => [x * S, z * S] as [number, number]);
   /** Kisten liegen entlang einer Rundstrecke um die Kesselmitte */
   cratePoints: [number, number][] = Array.from({ length: 30 }, (_, i) => {
