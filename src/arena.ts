@@ -1,6 +1,7 @@
 import type { TowerKind } from './tower';
 import * as THREE from 'three';
-import { chalkTexture, clamp, mesh, seeded, toon } from './render';
+import { clamp, mesh, sandTextures, seeded, weathered } from './render';
+import { buildCity, buildOldRoad, buildRefinery, type RuinCtx } from './ruins';
 
 // Karte "Glutkessel": eine verwüstete Wüste nach dem Krieg.
 // Weite, sanft rollende Dünen, ein paar Bombenkrater, ein zerstörtes Windrad in der Ebene.
@@ -24,7 +25,7 @@ const smooth = (a: number, b: number, x: number) => {
 // Bombenkrater: x, z, Radius, Tiefe (flach und weit, damit man durchfahren kann)
 const CRATERS: [number, number, number, number][] = [
   [-62, -25, 18, 3.2], [75, 25, 15, 2.6], [-144, -75, 17, 2.8], [38, -88, 14, 2.4], [-75, 119, 20, 3.4],
-  [131, -100, 14, 2.2], [144, 112, 17, 2.8], [-150, 144, 15, 2.4], [10, 150, 14, 2.4], [-20, -150, 16, 2.6],
+  [60, -110, 14, 2.2], [144, 112, 17, 2.8], [-150, 60, 15, 2.4], [10, 150, 14, 2.4], [-20, -150, 16, 2.6],
 ];
 
 function craterAt(x: number, z: number): number {
@@ -38,51 +39,270 @@ function craterAt(x: number, z: number): number {
 }
 
 /**
- * Zwei steile Tafelberge in der Spielfläche. Nur eine in den Hang geschnittene Straße
- * windet sich nach oben, alles andere ist zu steil zum Hochfahren.
+ * Bauflächen: die graue Ruinenstadt im Nordwesten und die verfallene Ölraffinerie im Südosten.
+ * Dort wird das Gelände eingeebnet (rechteckige Fläche mit weichem Rand).
  */
-interface Mountain { x: number; z: number; R: number; top: number; H: number; turns: number; start: number; }
+export interface Zone { x: number; z: number; hw: number; hd: number; edge: number; }
+export const CITY: Zone = { x: -240, z: -200, hw: 92, hd: 88, edge: 28 };
+export const REFINERY: Zone = { x: 215, z: 322, hw: 68, hd: 56, edge: 24 };
+/** Straßenraster der Stadt: alle 44 m eine 11 m breite Straße */
+export const CITY_PITCH = 44;
+export const STREET_HALF = 5.5;
+
+/** 1 innerhalb einer Zone, weicher Übergang am Rand, 0 außerhalb */
+export function zoneAt(zn: Zone, x: number, z: number): number {
+  const d = Math.max(Math.abs(x - zn.x) - zn.hw, Math.abs(z - zn.z) - zn.hd);
+  return 1 - smooth(0, zn.edge, d);
+}
+
+/** 1 auf einer Stadtstraße, 0 in den Häuserblocks */
+export function streetAt(x: number, z: number): number {
+  const lx = x - CITY.x, lz = z - CITY.z;
+  const ox = Math.abs(lx - Math.round(lx / CITY_PITCH) * CITY_PITCH);
+  const oz = Math.abs(lz - Math.round(lz / CITY_PITCH) * CITY_PITCH);
+  return 1 - smooth(STREET_HALF - 1, STREET_HALF + 0.5, Math.min(ox, oz));
+}
+
+/**
+ * Alte Fernstraße: läuft fast gerade von Nord nach Süd durch die Kartenmitte,
+ * leicht geschwungen, von Kratern zerrissen.
+ */
+export const OLD_ROAD_HALF = 6.5;
+export function oldRoadX(z: number): number {
+  return 18 + 22 * Math.sin(z * 0.0045 + 0.6) + 8 * Math.sin(z * 0.013);
+}
+/** Kratertiefe (negativ) an einer Weltposition, für Lücken in der Straße */
+export function craterDepth(wx: number, wz: number): number {
+  return craterAt(wx / S, wz / S);
+}
+
+/**
+ * Zwei steile Tafelberge in der Nordost- und der Südwestecke der Spielfläche. Nur eine in den Hang geschnittene Straße
+ * führt nach oben, alles andere ist zu steil zum Hochfahren.
+ * Jeder Berg hat seinen eigenen Weg: lange Querungen am Hang und Serpentinen mit Kehren.
+ * Die Straße liegt auf der Höhe des Hangs, wo sie gerade ist; was nicht passt, wird als
+ * Böschung abgegraben oder aufgeschüttet. Die Flanken sind unregelmäßig, mit Rippen und Rinnen.
+ */
+interface Mountain {
+  x: number; z: number; R: number; top: number; H: number; seed: number;
+  /**
+   * Verlauf der Straße als Winkel um die Bergmitte (Grad): von einem Winkel zum nächsten quert sie
+   * den Hang, wo die Richtung umkehrt, liegt eine Kehre. Wie weit innen die Straße liegt, folgt aus ihrer Höhe.
+   */
+  legs: number[];
+}
 export const MOUNTAINS: Mountain[] = [
-  { x: -204, z: 204, R: 124, top: 24, H: 102, turns: 1.8, start: 0.6 },
-  { x: 265, z: 70, R: 116, top: 22, H: 90, turns: 1.7, start: 2.8 },
+  {
+    // Südwestberg in der Ecke: lange Querung über die Nord- und Ostflanke, eine Kehre, zurück,
+    // zweite Kehre und hinauf auf die Kuppe
+    x: -370, z: 370, R: 124, top: 24, H: 102, seed: 1.7,
+    legs: [40, -150, -60, -170],
+  },
+  {
+    // Nordostberg in der Ecke: Serpentinen im Zickzack die Südwestwand hinauf, zwei Kehren übereinander
+    x: 370, z: -370, R: 116, top: 22, H: 90, seed: 4.2,
+    legs: [205, 75, 180, 95],
+  },
 ];
 const ROAD_HALF = 5;
+/** Steilheit der Böschungen neben der Straße (Höhe je Meter) */
+const BANK_SLOPE = 1.6;
+/** Auflösung der vorberechneten Berghöhen (Meter) */
+const CELL = 0.7;
 
-/** Höhe eines Bergs samt Straße, oder null außerhalb */
-function mountainHeight(m: Mountain, wx: number, wz: number): number | null {
-  const dx = wx - m.x, dz = wz - m.z;
-  const d = Math.hypot(dx, dz);
-  if (d > m.R + 12) return null;
-  // Bergkörper: steile Flanken, flache Kuppe
-  let h = m.H * (1 - smooth(m.top, m.R, d));
-  // Straße: Spirale vom Fuß (t = 0) bis zur Kuppe (t = 1)
-  const phi = Math.atan2(dz, dx);
-  const span = m.turns * Math.PI * 2;
-  let best = Infinity, roadY = 0;
-  for (let k = -1; k <= 2; k++) {
-    const t = (phi - m.start + Math.PI * 2 * k) / span;
-    if (t < -0.08 || t > 1) continue;
-    const tc = Math.max(0, t);
-    const r = m.R - 2 - (m.R - 2 - m.top) * tc;
-    const off = Math.abs(d - r);
-    if (off < best) { best = off; roadY = m.H * tc; }
-  }
-  lastRoad = 1 - smooth(ROAD_HALF - 1, ROAD_HALF + 0.5, best);
-  if (best < ROAD_HALF + 3) {
-    const k = 1 - smooth(ROAD_HALF, ROAD_HALF + 3, best);
-    h = h * (1 - k) + roadY * k;
-  }
-  return h;
+/** Fuß und Kuppe eines Bergs je Richtung: der Fuß ist unregelmäßig, die Kuppe leicht verbeult */
+function footTop(m: Mountain, phi: number): [number, number] {
+  return [
+    m.R * (0.9 + 0.06 * Math.sin(phi * 3 + m.seed) + 0.04 * Math.sin(phi * 5 - m.seed * 2)),
+    m.top * (1 + 0.15 * Math.sin(phi * 2 + m.seed * 3)),
+  ];
 }
-let lastRoad = 0;
+
+/** Anteil der Berghöhe (0 am Fuß, 1 auf der Kuppe): gleichmäßig steile Flanke, oben und unten gerundet */
+function bodyShare(m: Mountain, phi: number, d: number): number {
+  const [foot, top] = footTop(m, phi);
+  const u = (d - top) / (foot - top), c = 0.1;
+  const g = (u: number) => Math.sqrt(u * u + c * c) - Math.sqrt((u - 1) * (u - 1) + c * c);
+  return 1 - clamp((g(u) - g(0)) / (g(1) - g(0)), 0, 1);
+}
+
+/** Höhe des Bergkörpers ohne Straße: Flanke mit Rippen und Rinnen, flache Kuppe */
+function mountainBody(m: Mountain, dx: number, dz: number, d: number): number {
+  const phi = Math.atan2(dz, dx);
+  const f = bodyShare(m, phi, d);
+  const ribs = Math.sin(phi * 11 + Math.sin(d * 0.06 + m.seed) * 1.6) * 0.5 + Math.sin(phi * 7 - d * 0.04) * 0.5;
+  return m.H * f + ribs * 5 * Math.sin(Math.PI * f);
+}
+
+/** Abstand zur Mitte, an dem der Hang in dieser Richtung die Höhe f (Anteil) hat */
+function radiusFor(m: Mountain, phi: number, f: number): number {
+  let lo = 0, hi = m.R;
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (bodyShare(m, phi, mid) > f) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/** Halber Abstand der beiden Äste einer Kehre */
+const HAIRPIN = 11;
+
+/** Straße als dicht abgetastete Kurve: x, z, Höhe */
+function buildRoad(m: Mountain): number[][] {
+  const legs = m.legs.map((a) => (a * Math.PI) / 180), nl = legs.length - 1;
+  // Anteil der Höhe am Anfang und Ende jedes Abschnitts; die Längen hängen am Radius,
+  // der wieder an der Höhe hängt, darum ein paar Runden rechnen
+  let s0 = legs.slice(0, nl).map((_, i) => i / nl), s1 = s0.map((_, i) => (i + 1) / nl);
+  let pts: number[][] = [];
+  for (let iter = 0; iter < 6; iter++) {
+    pts = [];
+    const tag: number[] = []; // Steilheit des Stücks vor jedem Punkt
+    const legStart: number[] = [], legEnd: number[] = [];
+    for (let l = 0; l < nl; l++) {
+      const a0 = legs[l], a1 = legs[l + 1], dir = Math.sign(a1 - a0);
+      // Querung: Radius aus der Höhe, zur Kehre hin nach außen (unterer Ast) bzw. innen (oberer Ast) gerückt
+      const rMid = radiusFor(m, a0, (s0[l] + s1[l]) / 2);
+      const steps = Math.max(8, Math.ceil((Math.abs(a1 - a0) * rMid) / 0.75));
+      const len = Math.abs(a1 - a0) * rMid;
+      legStart.push(pts.length);
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps, phi = a0 + (a1 - a0) * t, sh = s0[l] + (s1[l] - s0[l]) * t;
+        let r = radiusFor(m, phi, sh);
+        if (l > 0) r -= HAIRPIN * (1 - smooth(0, 45, t * len));
+        if (l < nl - 1) r += HAIRPIN * (1 - smooth(0, 45, (1 - t) * len));
+        // ganz unten sanft aus der Ebene vor dem Fuß kommen
+        if (l === 0) {
+          const plain = m.R + 4 - t * len * 0.6;
+          r = (r + plain + Math.hypot(r - plain, 12)) / 2;
+        }
+        pts.push([m.x + Math.cos(phi) * r, m.z + Math.sin(phi) * r, sh]);
+        tag.push(l === 0 && t * len < 25 ? 0.5 : 1);
+      }
+      legEnd.push(pts.length - 1);
+      if (l < nl - 1) {
+        // Kehre: Halbkreis vom Ende dieses Asts zum Anfang des nächsten, in Fahrtrichtung ausgebeult
+        const pa = pts[pts.length - 1];
+        const next = legs[l + 1], sh = s0[l + 1];
+        const rb = radiusFor(m, next, sh) - HAIRPIN;
+        const pb = [m.x + Math.cos(next) * rb, m.z + Math.sin(next) * rb];
+        const tx = -Math.sin(next) * dir, tz = Math.cos(next) * dir;
+        const half = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) / 2;
+        const hs = Math.ceil((Math.PI * half) / 0.75);
+        for (let k = 1; k < hs; k++) {
+          const th = (k / hs) * Math.PI, u = (1 - Math.cos(th)) / 2;
+          pts.push([pa[0] + (pb[0] - pa[0]) * u + tx * half * Math.sin(th), pa[1] + (pb[1] - pa[1]) * u + tz * half * Math.sin(th), pa[2] + (sh - pa[2]) * u]);
+          tag.push(0.5);
+        }
+      }
+    }
+    // zum Schluss in einem Bogen auf die Kuppe
+    {
+      const la = legs[nl], dir = Math.sign(legs[nl] - legs[nl - 1]);
+      const last = pts[pts.length - 1];
+      const r0 = Math.hypot(last[0] - m.x, last[1] - m.z), r1 = footTop(m, la)[1] * 0.8; // vor dem Turm in der Mitte enden
+      const steps = Math.ceil((r0 * 0.5) / 0.75);
+      for (let k = 1; k <= steps; k++) {
+        const t = k / steps, phi = la + dir * 0.6 * Math.sin((t * Math.PI) / 2), r = r0 + (r1 - r0) * smooth(0, 1, t);
+        pts.push([m.x + Math.cos(phi) * r, m.z + Math.sin(phi) * r, 1]);
+        tag.push(0.4);
+      }
+    }
+    // Höhenanteile neu nach gewichteter Länge verteilen
+    const acc = [0];
+    for (let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) * tag[i]);
+    const total = acc[acc.length - 1];
+    s0 = legStart.map((i) => acc[i] / total);
+    s1 = legEnd.map((i) => acc[i] / total);
+    if (iter === 5) pts = pts.map((p, i) => [p[0], p[1], (acc[i] / total) * m.H]);
+  }
+  // Höhe glätten, damit die Steigung ohne Knicke wechselt; an den Enden gespiegelt fortsetzen
+  const N = pts.length, w = 24;
+  return pts.map((p, i) => {
+    let sum = 0;
+    for (let j = i - w; j <= i + w; j++) {
+      sum += j < 0 ? 2 * pts[0][2] - pts[-j][2] : j >= N ? 2 * pts[N - 1][2] - pts[2 * N - 2 - j][2] : pts[j][2];
+    }
+    return [p[0], p[1], sum / (2 * w + 1)];
+  });
+}
+
+interface MountainField { x0: number; z0: number; n: number; h: Float32Array; road: Float32Array; }
+
+/**
+ * Berghöhe samt Straße einmal vorberechnen: auf der Straße ihre Höhe, daneben der Hang,
+ * aber nie steiler als die Böschung über oder unter der Straße (abgegraben bzw. aufgeschüttet).
+ */
+function buildField(m: Mountain): MountainField {
+  // für die Suche reicht jeder vierte Punkt (alle 3 m), das spart beim Start viel Rechenzeit
+  const fine = buildRoad(m);
+  const road = fine.filter((_, i) => i % 4 === 0 || i === fine.length - 1);
+  const size = (m.R + 14) * 2, n = Math.ceil(size / CELL) + 1;
+  const x0 = m.x - size / 2, z0 = m.z - size / 2;
+  // Straßenstücke in ein grobes Raster sortieren, damit die Suche schnell bleibt
+  const gc = 8, reach = ROAD_HALF + 40, gn = Math.ceil(size / gc) + 1;
+  const buckets: number[][] = Array.from({ length: gn * gn }, () => []);
+  for (let i = 0; i < road.length - 1; i++) {
+    const [ax, az] = road[i], [bx, bz] = road[i + 1];
+    const cx0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach - x0) / gc)), cx1 = Math.min(gn - 1, Math.floor((Math.max(ax, bx) + reach - x0) / gc));
+    const cz0 = Math.max(0, Math.floor((Math.min(az, bz) - reach - z0) / gc)), cz1 = Math.min(gn - 1, Math.floor((Math.max(az, bz) + reach - z0) / gc));
+    for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) buckets[cz * gn + cx].push(i);
+  }
+  const h = new Float32Array(n * n), mask = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const wx = x0 + i * CELL, wz = z0 + j * CELL, dx = wx - m.x, dz = wz - m.z, d = Math.hypot(dx, dz);
+    const body = mountainBody(m, dx, dz, d);
+    let best = Infinity, lo = -Infinity, hi = Infinity, wsum = 0, ysum = 0;
+    for (const k of buckets[Math.floor((wz - z0) / gc) * gn + Math.floor((wx - x0) / gc)]) {
+      const ax = road[k][0], az = road[k][1], bx = road[k + 1][0] - ax, bz = road[k + 1][1] - az;
+      const t = clamp(((wx - ax) * bx + (wz - az) * bz) / (bx * bx + bz * bz || 1), 0, 1);
+      const dist = Math.hypot(wx - ax - bx * t, wz - az - bz * t);
+      const y = road[k][2] + (road[k + 1][2] - road[k][2]) * t;
+      if (dist > 40) continue;
+      if (dist < best) best = dist;
+      // Höhe der Straße: Mittel der nahen Stücke, damit die Innenseite einer Kehre keine Stufe bekommt
+      const wgt = Math.exp(-(dist * dist) / 18);
+      wsum += wgt; ysum += wgt * y;
+      const free = Math.max(0, dist - ROAD_HALF - 1) * BANK_SLOPE;
+      lo = Math.max(lo, y - free); hi = Math.min(hi, y + free);
+    }
+    let hv = body;
+    if (lo <= hi) hv = clamp(body, lo, hi);
+    else hv = (lo + hi) / 2;
+    if (wsum > 1e-9) {
+      // Fahrbahn selbst flach, mit schmalem Bankett zum Hang
+      const k = 1 - smooth(ROAD_HALF, ROAD_HALF + 1, best);
+      hv = hv * (1 - k) + (ysum / wsum) * k;
+    }
+    // am Rand läuft alles in die Ebene aus
+    hv *= 1 - smooth(m.R + 6, m.R + 12, d);
+    h[j * n + i] = hv;
+    mask[j * n + i] = 1 - smooth(ROAD_HALF - 1, ROAD_HALF + 0.5, best);
+  }
+  return { x0, z0, n, h, road: mask };
+}
+const FIELDS = MOUNTAINS.map(buildField);
+
+/** Wert aus einem vorberechneten Raster, zwischen den Punkten weich gemittelt */
+function sampleField(f: MountainField, data: Float32Array, wx: number, wz: number): number {
+  const gx = clamp((wx - f.x0) / CELL, 0, f.n - 1.001), gz = clamp((wz - f.z0) / CELL, 0, f.n - 1.001);
+  const i = Math.floor(gx), j = Math.floor(gz), tx = gx - i, tz = gz - j, k = j * f.n + i;
+  return (data[k] * (1 - tx) + data[k + 1] * tx) * (1 - tz) + (data[k + f.n] * (1 - tx) + data[k + f.n + 1] * tx) * tz;
+}
+
+/** Index des Bergs an dieser Stelle, oder -1 */
+function mountainIndex(wx: number, wz: number): number {
+  for (let i = 0; i < MOUNTAINS.length; i++) {
+    const m = MOUNTAINS[i];
+    if (Math.hypot(wx - m.x, wz - m.z) <= m.R + 12) return i;
+  }
+  return -1;
+}
+const ZONES = [CITY, REFINERY];
 
 /** 1 auf einer Bergstraße, 0 daneben (für die Färbung) */
 export function roadAt(wx: number, wz: number): number {
-  for (const m of MOUNTAINS) {
-    lastRoad = 0;
-    if (mountainHeight(m, wx, wz) !== null) return lastRoad;
-  }
-  return 0;
+  const i = mountainIndex(wx, wz);
+  return i < 0 ? 0 : sampleField(FIELDS[i], FIELDS[i].road, wx, wz);
 }
 
 /** Geländehöhe an einer Stelle (Meter). */
@@ -94,10 +314,13 @@ export function heightAt(wx: number, wz: number): number {
     2.0 * Math.sin((x + z) * 0.024 + 1.3) +
     0.7 * Math.sin(x * 0.043 - z * 0.031);
   h += craterAt(x, z);
-  for (const m of MOUNTAINS) {
-    const mh = mountainHeight(m, wx, wz);
-    if (mh !== null) { h += mh; break; }
+  // Stadt und Raffinerie stehen auf fast ebenem Grund
+  for (const zn of ZONES) {
+    const k = zoneAt(zn, wx, wz);
+    if (k > 0) h *= 1 - k * 0.85;
   }
+  const mi = mountainIndex(wx, wz);
+  if (mi >= 0) h += sampleField(FIELDS[mi], FIELDS[mi].h, wx, wz);
   // Randberge: unregelmäßiger Fuß, steile Flanken, zerklüftete Grate
   const rim = mountainAt(wx, wz);
   return rim > 0 ? h * (1 - rim) + rim * ridgeAt(wx, wz) : h;
@@ -169,19 +392,60 @@ export function solidAt(solids: Solid[], x: number, y: number, z: number): Solid
   return null;
 }
 
-interface Smoke { mesh: THREE.Mesh; base: THREE.Vector3; t: number; speed: number; }
+/** Halbe Kantenlänge des Bereichs, in dem Asche um den Spieler herum treibt, und der Staubschwaden */
+const ASH_BOX = 75, DUST_BOX = 160;
+/** Windrichtung und -stärke (m/s) für Asche, Staub und Rauch */
+const WIND_X = 3.2, WIND_Z = -1.4;
+
+interface Smoke { mesh: THREE.Sprite; base: THREE.Vector3; t: number; speed: number; size: number; spin: number; ph: number; dark: number; }
+
+/** Weiche, unregelmäßige Rauchwolken-Texturen (aus vielen verlaufenden Flecken zusammengesetzt, nicht rund) */
+let puffTex: THREE.Texture[] | null = null;
+function smokePuffs(): THREE.Texture[] {
+  if (puffTex) return puffTex;
+  const rnd = seeded(77);
+  puffTex = [0, 1, 2, 3].map(() => {
+    const N = 128, c = document.createElement('canvas');
+    c.width = c.height = N;
+    const g = c.getContext('2d')!;
+    for (let i = 0; i < 70; i++) {
+      // Flecken häufen sich zur Mitte hin, an den Rändern zerfasert es
+      const a = rnd() * Math.PI * 2, d = Math.pow(rnd(), 0.8) * N * 0.3;
+      const x = N / 2 + Math.cos(a) * d, y = N / 2 + Math.sin(a) * d;
+      const r = N * (0.08 + rnd() * 0.18) * (1 - d / (N * 0.45));
+      const gr = g.createRadialGradient(x, y, 0, x, y, r);
+      const v = 200 + Math.floor(rnd() * 55);
+      gr.addColorStop(0, `rgba(${v},${v},${v},${0.16 + rnd() * 0.14})`);
+      gr.addColorStop(1, `rgba(${v},${v},${v},0)`);
+      g.fillStyle = gr;
+      g.beginPath(); g.arc(x, y, r, 0, Math.PI * 2); g.fill();
+    }
+    // weicher Rand, damit keine Kante sichtbar ist
+    g.globalCompositeOperation = 'destination-in';
+    const edge = g.createRadialGradient(N / 2, N / 2, N * 0.2, N / 2, N / 2, N / 2);
+    edge.addColorStop(0, 'rgba(0,0,0,1)'); edge.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = edge; g.fillRect(0, 0, N, N);
+    const t = new THREE.CanvasTexture(c);
+    t.colorSpace = THREE.SRGBColorSpace;
+    return t;
+  });
+  return puffTex;
+}
+const SMOKE_PUFFS = 34;
+const WIND_LEN = Math.hypot(3.2, -1.4);
 
 export class Arena {
   group = new THREE.Group();
   solids: Solid[] = [];
   private smokes: Smoke[] = [];
   private ash!: THREE.Points;
+  private dust: { s: THREE.Sprite; base: number; ph: number; speed: number }[] = [];
   private rotor = new THREE.Group();
 
   /** Mitte: schwache Türme (Silber), außen: starke Festungstürme (Gold) */
   towerSpots: [number, number, TowerKind][] = [
     [-115, -60, 'schwach'], [100, -105, 'schwach'], [-55, 125, 'schwach'], [125, 30, 'schwach'],
-    [-360, -300, 'stark'], [350, -330, 'stark'], [-385, 335, 'stark'], [380, 300, 'stark'],
+    [-360, -300, 'stark'], [215, -415, 'stark'], [-415, 215, 'stark'], [380, 300, 'stark'],
     // Feuertürme auf den Gipfeln
     ...MOUNTAINS.map((m) => [m.x, m.z, 'feuer'] as [number, number, TowerKind]),
   ];
@@ -190,7 +454,7 @@ export class Arena {
     [-20, -128], [138, 8], [-128, 18], [40, 128],
   ].map(([x, z]) => [x * S, z * S] as [number, number]);
   spawnPoints: [number, number][] = [
-    [-156, -12], [156, -12], [-62, 156], [150, -156], [-150, -156], [138, 150], [0, 25],
+    [-156, -12], [156, -12], [-50, 156], [30, -160], [-150, -156], [138, 150], [0, 25],
   ].map(([x, z]) => [x * S, z * S] as [number, number]);
   /** Kisten liegen entlang einer Rundstrecke um die Kesselmitte */
   cratePoints: [number, number][] = Array.from({ length: 30 }, (_, i) => {
@@ -204,6 +468,7 @@ export class Arena {
     this.buildWindTurbine(68 * S, -44 * S);
     this.buildCover();
     this.buildSmoke();
+    this.buildZones();
     this.buildAsh();
     scene.add(this.group);
   }
@@ -213,7 +478,12 @@ export class Arena {
     const valley = new THREE.Color(0x76654f), crest = new THREE.Color(0xb6a385);
     const scorch = new THREE.Color(0x2b2622), ash = new THREE.Color(0x8a857e), tmp = new THREE.Color();
     const rock = new THREE.Color(0x6a5c4f), rockDark = new THREE.Color(0x4a4038), rockTmp = new THREE.Color(), roadCol = new THREE.Color(0x5e4a3a);
+    const cityGrey = new THREE.Color(0x66696c), asphalt = new THREE.Color(0x323438), curb = new THREE.Color(0x8c8e90);
+    const padGrey = new THREE.Color(0x5b5853), oil = new THREE.Color(0x161311), oilTmp = new THREE.Color();
     const rnd = seeded(4);
+    const oilSpots: [number, number, number][] = [];
+    const ro = seeded(91);
+    for (let i = 0; i < 16; i++) oilSpots.push([REFINERY.x + (ro() - 0.5) * 2 * REFINERY.hw, REFINERY.z + (ro() - 0.5) * 2 * REFINERY.hd, 4 + ro() * 9]);
     const burns: [number, number, number][] = [];
     for (let i = 0; i < 260; i++) burns.push([(rnd() - 0.5) * 2 * RIM_START, (rnd() - 0.5) * 2 * RIM_START, 4 + rnd() * 9]);
 
@@ -238,6 +508,26 @@ export class Arena {
           const q = Math.hypot(x - bx, z - bz) / br;
           if (q < 1) tmp.lerp(q < 0.6 ? scorch : ash, 0.5 * (1 - q));
         }
+        // Graue Stadt: Betonstaub, Asphaltstraßen mit hellen Bordsteinkanten
+        const ck = zoneAt(CITY, x, z);
+        if (ck > 0) {
+          tmp.lerp(cityGrey, ck * 0.92);
+          const st = streetAt(x, z);
+          const lx = x - CITY.x, lz = z - CITY.z;
+          const edge = Math.min(Math.abs(Math.abs(lx - Math.round(lx / CITY_PITCH) * CITY_PITCH) - STREET_HALF - 1),
+            Math.abs(Math.abs(lz - Math.round(lz / CITY_PITCH) * CITY_PITCH) - STREET_HALF - 1));
+          if (edge < 1.2 && st < 0.5) tmp.lerp(curb, ck * 0.6);
+          if (st > 0) tmp.lerp(asphalt, ck * st * 0.85);
+        }
+        // Raffinerie: ölgetränkter Beton, schwarze Lachen
+        const rk = zoneAt(REFINERY, x, z);
+        if (rk > 0) {
+          tmp.lerp(padGrey, rk * 0.85);
+          for (const [ox, oz, or] of oilSpots) {
+            const q = Math.hypot(x - ox, z - oz) / or;
+            if (q < 1) tmp.lerp(oilTmp.copy(oil), rk * 0.85 * (1 - smooth(0.5, 1, q)));
+          }
+        }
         // Bergflanken als Fels, die Straße als festgefahrene Piste
         const steep = Math.hypot(gx, gz);
         if (steep > 0.3) tmp.lerp(rockTmp.copy(rock).lerp(rockDark, 0.5 + 0.5 * Math.sin(h * 0.5)), smooth(0.3, 0.7, steep));
@@ -252,10 +542,15 @@ export class Arena {
       geo.computeVertexNormals();
     };
 
-    const tex = chalkTexture('#ffffff');
-    tex.repeat.set(240, 240);
-    const mat = toon(0xffffff, tex);
-    mat.vertexColors = true;
+    // Sand: feine Körner und Windrippel als Normalenkarte (ca. 5 m je Kachel),
+    // darüber großflächige Verwitterung im Shader, damit sich die Kacheln nicht sichtbar wiederholen
+    const sand = sandTextures();
+    sand.map.repeat.set(size / 5, size / 5);
+    sand.normalMap.repeat.copy(sand.map.repeat);
+    const mat = weathered(new THREE.MeshStandardMaterial({
+      color: 0xffffff, map: sand.map, normalMap: sand.normalMap, normalScale: new THREE.Vector2(0.9, 0.9),
+      roughness: 0.97, metalness: 0, vertexColors: true,
+    }), { scale: 9, tint: 0.3, bump: 0.25, dirt: 0x5a3e2a });
 
     const geo = new THREE.PlaneGeometry(size, size, seg, seg);
     geo.rotateX(-Math.PI / 2);
@@ -387,6 +682,8 @@ export class Arena {
       for (const [sx, sz] of this.spawnPoints) if (Math.hypot(x - sx, z - sz) < 14 + pad) return false;
       for (const [cx, cz] of this.cratePoints) if (Math.hypot(x - cx, z - cz) < 6 + pad) return false;
       if (Math.hypot(x - 68 * S, z + 44 * S) < 30 + pad) return false; // Windrad
+      for (const zn of ZONES) if (zoneAt(zn, x, z) > 0.01) return false; // Stadt und Raffinerie haben eigene Ruinen
+      if (Math.abs(x - oldRoadX(z)) < OLD_ROAD_HALF + 12 + pad) return false; // alte Straße bleibt frei
       for (const [px, pz] of placed) if (Math.hypot(x - px, z - pz) < 18 + pad) return false;
       return true;
     };
@@ -405,15 +702,9 @@ export class Arena {
       if (!free(x, z, 0)) continue;
       placed.push([x, z]);
       const color = concrete[Math.floor(rnd() * concrete.length)];
-      const kind = k++ % 5;
-      if (kind === 4) this.wreck(x, z, rot, rnd);
-      else if (kind === 2) this.ruinWall(x, z, rot, rnd, color);
-      else {
-        // kleine Häuserruine wie draußen hinter dem Zaun, aber begehbar umfahrbar
-        const w = 7 + rnd() * 7, depth = 6 + rnd() * 4, floors = 1 + Math.floor(rnd() * 3);
-        const base = this.ruinBlock(rnd, x, z, w, depth, floors, rot, color, false);
-        this.solids.push({ kind: 'box', x, z, r: 0, hw: w / 2 + 0.3, hd: depth / 2 + 0.3, rot, y: base - 1, h: floors * 3.2 + 1 });
-      }
+      // nur noch Wracks; die braunen Mauer- und Häuserruinen hat der Nutzer entfernt
+      if (k++ % 5 === 4) this.wreck(x, z, rot, rnd);
+      void color;
     }
   }
 
@@ -424,84 +715,6 @@ export class Arena {
     obj.rotation.y = rot;
     this.group.add(obj);
     this.solids.push({ kind: 'box', x, z, r: 0, hw: w / 2, hd: d / 2, rot, y: y - 0.5, h: h + 0.5 });
-  }
-
-  private ruinWall(x: number, z: number, rot: number, rnd: () => number, color: number) {
-    const len = 9 + rnd() * 7, thick = 0.7;
-    const g = new THREE.Group();
-    const cols = Math.round(len / 1.5);
-    let hMax = 0;
-    for (let i = 0; i < cols; i++) {
-      // gezackte Abbruchkante
-      const h = 2.2 + Math.abs(Math.sin(i * 1.7 + rnd() * 2)) * 2.4;
-      hMax = Math.max(hMax, h);
-      const piece = mesh(new THREE.BoxGeometry(len / cols + 0.02, h, thick), color);
-      piece.position.set(-len / 2 + (i + 0.5) * (len / cols), h / 2 - 0.4, 0);
-      g.add(piece);
-      if (i % 3 === 1 && h > 3) {
-        const hole = mesh(new THREE.BoxGeometry(0.9, 0.9, thick + 0.05), 0x1e1b18, { edges: false, cast: false });
-        hole.position.set(piece.position.x, h - 1.5, 0);
-        g.add(hole);
-      }
-    }
-    for (let i = 0; i < 6; i++) {
-      const brick = mesh(new THREE.BoxGeometry(0.6 + rnd() * 0.8, 0.3 + rnd() * 0.4, 0.5 + rnd() * 0.6), color);
-      brick.position.set((rnd() - 0.5) * len, 0.1, (rnd() < 0.5 ? -1 : 1) * (1 + rnd() * 1.5));
-      brick.rotation.set(rnd(), rnd() * 3, rnd());
-      g.add(brick);
-    }
-    this.placeBox(g, x, z, len, thick, hMax - 0.4, rot);
-  }
-
-  /** Zerbombter Betonblock, Fundament im Boden. Gibt die Bodenhöhe zurück. */
-  private ruinBlock(rnd: () => number, x: number, z: number, w: number, depth: number, floors: number, rot: number, color: number, bigRubble: boolean) {
-      const base = groundUnder(x, z, w, depth, rot);
-      const b = new THREE.Group();
-      // Fundament reicht in den Boden, nichts schwebt
-      const plinth = mesh(new THREE.BoxGeometry(w + 0.6, 3, depth + 0.6), 0x4a4640);
-      plinth.position.y = -1.2;
-      b.add(plinth);
-      const cols = 3, segW = w / cols;
-      /** Oberkante jeder Säule: nur auf vorhandenen unteren Teilen weiterbauen, nichts schwebt */
-      const colTop = new Array(cols).fill(0);
-      for (let f = 0; f < floors; f++) {
-        for (let c = 0; c < cols; c++) {
-          if (colTop[c] < f * 3.2) continue; // darunter fehlt etwas
-          if (f > 0 && rnd() < 0.15 + f * 0.1) continue;
-          const hgt = f === floors - 1 ? 1 + rnd() * 2.6 : 3.2;
-          const block = mesh(new THREE.BoxGeometry(segW - 0.3, hgt, depth), color);
-          block.position.set(-w / 2 + segW * (c + 0.5), f * 3.2 + hgt / 2, 0);
-          b.add(block);
-          colTop[c] = f * 3.2 + hgt;
-          if (hgt > 2) {
-            for (const side of [-1, 1]) {
-              const win = mesh(new THREE.BoxGeometry(segW * 0.45, 1.3, 0.2), 0x1e1b18, { edges: false, cast: false });
-              win.position.set(block.position.x, f * 3.2 + 1.8, side * (depth / 2 + 0.02));
-              b.add(win);
-            }
-          }
-        }
-      }
-      // Schuttberg am Fuß
-      if (bigRubble) {
-      const rubble = mesh(new THREE.SphereGeometry(1, 8, 5), color, { edges: false });
-      rubble.scale.set(w * 0.5, 2.2, 3.5);
-      rubble.position.set((rnd() - 0.5) * w * 0.5, 0, depth / 2 + 1.5);
-      b.add(rubble);
-      }
-      for (let k = 0; k < 3; k++) {
-        const bh = 3 + rnd() * 4;
-        const beam = mesh(new THREE.BoxGeometry(0.3, bh, 0.3), 0x3a2a20, { edges: false });
-        // Bewehrung ragt aus der Oberkante einer Säule
-        const c = Math.floor(rnd() * cols);
-        beam.position.set(-w / 2 + segW * (c + 0.2 + rnd() * 0.6), colTop[c] + bh * 0.4, (rnd() - 0.5) * depth * 0.8);
-        beam.rotation.set((rnd() - 0.5) * 0.8, 0, (rnd() - 0.5) * 0.8);
-        b.add(beam);
-      }
-      b.position.set(x, base, z);
-      b.rotation.y = rot;
-      this.group.add(b);
-      return base;
   }
 
   /** Ausgebranntes Panzer- oder Lasterwrack als Deckung */
@@ -527,58 +740,153 @@ export class Arena {
     this.placeBox(g, x, z, 3.2, 6, 2.3, rot);
   }
 
+  /** Graue Ruinenstadt und verfallene Ölraffinerie (siehe ruins.ts) */
+  private buildZones() {
+    const ctx: RuinCtx = {
+      group: this.group,
+      solids: this.solids,
+      keepFree: [...this.cratePoints, ...this.spawnPoints, ...this.tankSpots, ...this.towerSpots.map(([x, z]) => [x, z] as [number, number])],
+      smoke: (x, z, y) => this.addSmokeColumn(x, z, y, seeded(Math.round(x * 7 + z))),
+    };
+    buildCity(ctx);
+    buildOldRoad(ctx);
+    this.flame = buildRefinery(ctx);
+  }
+
+  private flame: THREE.Object3D | null = null;
+
+  /** Eine einzelne Rauchsäule über einem Punkt */
+  private addSmokeColumn(x: number, z: number, y: number, rnd: () => number) {
+    this.smokeColumn(new THREE.Vector3(x, y, z), rnd, 0.8);
+  }
+
+  /** Rauchsäule aus weichen, sich drehenden Schwaden: unten dicht und dunkel, oben breit, heller und dünn */
+  private smokeColumn(base: THREE.Vector3, rnd: () => number, scale = 1) {
+    const tex = smokePuffs();
+    const speed = 0.03 + rnd() * 0.015;
+    for (let i = 0; i < SMOKE_PUFFS; i++) {
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: tex[i % tex.length], color: 0x2a2522, transparent: true, opacity: 0, depthWrite: false }));
+      m.material.rotation = rnd() * Math.PI * 2;
+      this.group.add(m);
+      this.smokes.push({ mesh: m, base, t: (i + rnd() * 0.8) / SMOKE_PUFFS, speed, size: scale * (0.75 + rnd() * 0.5), spin: (rnd() - 0.5) * 0.25, ph: rnd() * 6.28, dark: 0.7 + rnd() * 0.3 });
+    }
+  }
+
   /** Rauchsäulen von brennenden Ruinen */
   private buildSmoke() {
     const rnd = seeded(23);
-    const geo = new THREE.IcosahedronGeometry(1, 1);
     for (let s = 0; s < 16; s++) {
       const a = rnd() * Math.PI * 2, d = (262 + rnd() * 50) * S;
       const base = new THREE.Vector3(Math.cos(a) * d, 0, Math.sin(a) * d);
-      base.y = heightAt(base.x, base.z) + 6;
-      for (let i = 0; i < 16; i++) {
-        const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x2f2b28, transparent: true, opacity: 0.5, depthWrite: false }));
-        this.group.add(m);
-        this.smokes.push({ mesh: m, base, t: i / 16, speed: 0.04 + rnd() * 0.02 });
-      }
+      base.y = heightAt(base.x, base.z) + 4;
+      this.smokeColumn(base, rnd, 1.2);
     }
   }
 
-  /** Asche und Staub, die um den Spieler herum durch die Luft treiben */
+  /**
+   * Asche und Staub als echte Teilchen in der Welt: sie hängen nicht an der Kamera, sondern treiben
+   * mit dem Wind über die Wüste. Man fährt durch sie hindurch und sieht sie an sich vorbeiziehen.
+   * Nur damit es nie leer wird, werden Teilchen, die zu weit hinter dem Spieler liegen,
+   * auf der gegenüberliegenden Seite wieder eingesetzt (außerhalb des Blickfelds, weil sie dort im Dunst liegen).
+   */
   private buildAsh() {
-    const n = 1400;
+    const soft = (inner: string, outer: string) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d')!;
+      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, inner);
+      gr.addColorStop(1, outer);
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 64, 64);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    };
+    // feine Ascheflocken
+    const n = 2200;
     const p = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
-      p[i * 3] = (Math.random() - 0.5) * 140;
-      p[i * 3 + 1] = Math.random() * 40;
-      p[i * 3 + 2] = (Math.random() - 0.5) * 140;
+      p[i * 3] = (Math.random() - 0.5) * ASH_BOX * 2;
+      p[i * 3 + 1] = Math.random() * 30;
+      p[i * 3 + 2] = (Math.random() - 0.5) * ASH_BOX * 2;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
-    this.ash = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x9a948c, size: 0.35, transparent: true, opacity: 0.7, depthWrite: false }));
+    this.ash = new THREE.Points(geo, new THREE.PointsMaterial({
+      color: 0xb0a89c, size: 0.16, sizeAttenuation: true, map: soft('rgba(255,255,255,1)', 'rgba(255,255,255,0)'),
+      transparent: true, opacity: 0.8, depthWrite: false,
+    }));
     this.ash.frustumCulled = false;
     this.group.add(this.ash);
+    // große, flache Staubschwaden dicht über dem Boden, die der Wind über die Ebene schiebt
+    const dustTex = soft('rgba(255,255,255,0.55)', 'rgba(255,255,255,0)');
+    for (let i = 0; i < 70; i++) {
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustTex, color: 0xc89a72, transparent: true, opacity: 0, depthWrite: false }));
+      const x = (Math.random() - 0.5) * DUST_BOX * 2, z = (Math.random() - 0.5) * DUST_BOX * 2;
+      m.position.set(x, heightAt(x, z) + 2, z);
+      const sc = 14 + Math.random() * 22;
+      m.scale.set(sc * 1.8, sc * 0.45, 1);
+      this.dust.push({ s: m, base: 0.1 + Math.random() * 0.16, ph: Math.random() * 6.28, speed: 0.6 + Math.random() * 0.6 });
+      this.group.add(m);
+    }
   }
 
   update(dt: number, time: number, cx = 0, cy = 0, cz = 0) {
+    const wx = WIND_X / WIND_LEN, wz = WIND_Z / WIND_LEN;
     for (const s of this.smokes) {
       s.t = (s.t + s.speed * dt) % 1;
       const k = s.t;
-      s.mesh.position.set(s.base.x + Math.sin(time * 0.2 + k * 6) * 3 + k * 25, s.base.y + k * 80, s.base.z + k * 8);
-      s.mesh.scale.setScalar(3 + k * 16);
-      (s.mesh.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - k) * Math.min(1, k * 8);
+      // steigt schnell auf, wird oben vom Wind abgeknickt und verwirbelt
+      const rise = Math.pow(k, 0.8) * 95 * s.size;
+      const drift = Math.pow(k, 1.6) * 55 * s.size;
+      const swirl = Math.sin(time * 0.35 + s.ph + k * 7) * (1.5 + k * 7);
+      s.mesh.position.set(s.base.x + wx * drift - wz * swirl, s.base.y + rise, s.base.z + wz * drift + wx * swirl);
+      const sc = (7 + k * 34) * s.size;
+      s.mesh.scale.set(sc, sc * (0.85 + Math.sin(s.ph) * 0.12), 1);
+      const mat = s.mesh.material;
+      mat.rotation += s.spin * dt;
+      mat.opacity = 0.85 * Math.pow(1 - k, 1.4) * Math.min(1, k * 14);
+      // unten fast schwarz (frischer Ölrauch), oben grau-braun und vom Abendlicht aufgehellt
+      const l = (0.14 + k * 0.32) * s.dark;
+      mat.color.setRGB(l * 1.08, l * 0.96, l * 0.9);
+    }
+    // Restflamme auf dem Fackelturm der Raffinerie flackert
+    if (this.flame) {
+      const f = 1 + Math.sin(time * 13) * 0.12 + Math.sin(time * 31) * 0.08;
+      this.flame.scale.set(f, 1 + Math.sin(time * 9 + 1) * 0.2, f);
+      this.flame.rotation.z = Math.sin(time * 1.7) * 0.15;
     }
     // Rotor quietscht im Wind hin und her
     this.rotor.rotation.z = Math.sin(time * 0.35) * 0.25 + Math.sin(time * 1.3) * 0.03;
-    this.ash.position.set(cx, cy - 5, cz);
+    // Wind aus Südwest: alle Teilchen treiben in der Welt, nicht mit der Kamera
     const pos = this.ash.geometry.attributes.position as THREE.BufferAttribute;
+    const B = ASH_BOX;
     for (let i = 0; i < pos.count; i++) {
-      let x = pos.getX(i) + (4 + Math.sin(i) * 1.5) * dt;
-      let y = pos.getY(i) - (0.6 + (i % 5) * 0.15) * dt;
-      if (x > 70) x -= 140;
-      if (y < -2) y += 42;
-      pos.setXY(i, x, y);
+      const gust = 1 + Math.sin(time * 0.7 + i * 0.13) * 0.4;
+      let x = pos.getX(i) + WIND_X * gust * dt + Math.sin(time * 1.3 + i) * 0.4 * dt;
+      let y = pos.getY(i) - (0.35 + (i % 5) * 0.12) * dt + Math.sin(time * 2 + i * 0.7) * 0.25 * dt;
+      let z = pos.getZ(i) + WIND_Z * gust * dt;
+      // weit hinter dem Spieler gelandet? Dann auf der anderen Seite des Bereichs wieder einsetzen
+      if (x - cx > B) x -= 2 * B; else if (x - cx < -B) x += 2 * B;
+      if (z - cz > B) z -= 2 * B; else if (z - cz < -B) z += 2 * B;
+      // Höhe grob am Spieler ausrichten (Teilchen unter dem Boden verdeckt das Gelände ohnehin)
+      if (y < cy - 6) y = cy + 16 + Math.random() * 14;
+      else if (y > cy + 34) y = cy - 4;
+      pos.setXYZ(i, x, y, z);
     }
     pos.needsUpdate = true;
+    for (const d of this.dust) {
+      const p = d.s.position;
+      p.x += WIND_X * d.speed * 1.6 * dt;
+      p.z += WIND_Z * d.speed * 1.6 * dt;
+      if (p.x - cx > DUST_BOX) p.x -= 2 * DUST_BOX; else if (p.x - cx < -DUST_BOX) p.x += 2 * DUST_BOX;
+      if (p.z - cz > DUST_BOX) p.z -= 2 * DUST_BOX; else if (p.z - cz < -DUST_BOX) p.z += 2 * DUST_BOX;
+      p.y += (heightAt(p.x, p.z) + 2.2 - p.y) * Math.min(1, dt * 2);
+      // langsam auf- und abschwellen; ganz nah an der Kamera ausblenden, damit sie nicht das Bild verdecken
+      const near = Math.min(1, Math.max(0, (Math.hypot(p.x - cx, p.z - cz) - 8) / 20));
+      (d.s.material as THREE.SpriteMaterial).opacity = d.base * (0.6 + 0.4 * Math.sin(time * 0.25 + d.ph)) * near;
+    }
   }
 }
 

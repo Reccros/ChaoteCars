@@ -52,9 +52,12 @@ Andere Serveradresse: `?server=ws://host:port` an die Spieladresse hängen.
   `MAX_PLAYERS` (Standard 20).
 - Protokoll (JSON): Client → `hello{name}`, `s{s:Zustand}` (15/s), `hit{to,dmg}` (Schütze meldet Treffer),
   `kill{by}` (Opfer meldet Tod), `fx{fx}` (nur Optik: Schrotkugeln, Explosionen), `ping` (alle 5 s).
-  Server → `welcome{id,max}`, `full`, `snap{players}` (15/s), `hit{from,dmg}`, `kill{…Names}`, `fx`, `leave`, `chat`.
+  `chat{text}` (max. 120 Zeichen, 5 pro 5 s), `log{what}` (Zerstörungs-Log: `turm`, `goldturm`, `feuerturm`, `tank`, `schrott`;
+  der Server setzt Namen und festen Text ein).
+  Server → `welcome{id,max}`, `full`, `snap{players}` (15/s), `hit{from,dmg}`, `kill{…Names}`, `fx`, `leave`,
+  `chat{text}` (System: Beitreten/Verlassen) bzw. `chat{from,name,text}`, `log{from,name,text}`.
 - Vertrauensmodell: der Schütze entscheidet über Treffer (einfach, aber schummelanfällig). Türme, Tanks und Kisten
-  sind **pro Spieler lokal**, nicht synchronisiert. Funken- und Ölwaffe treffen noch keine Mitspieler.
+  sind **pro Spieler lokal**, nicht synchronisiert. 
 - **Ziel des Nutzers**: Server später auf seinem **V-Server („Sonnenhain“)** betreiben. Zugriff haben wir noch nicht.
   Dafür: Repo klonen, `npm ci && npm run build`, `PORT=8787 node server/server.mjs` als Dienst (systemd/pm2),
   Port in der Firewall öffnen; für HTTPS einen Reverse-Proxy (nginx/Caddy) mit WebSocket-Upgrade davor,
@@ -66,16 +69,18 @@ Andere Serveradresse: `?server=ws://host:port` an die Spieladresse hängen.
 | Datei | Inhalt |
 |---|---|
 | `main.ts` | Renderer, Abenddämmerung (Himmelskuppel-Shader, tiefe Sonne `SUN_DIR`, Schatten 4096, ACES), Kamera (Verfolger/oben), Eingabe, Getriebe + Motorsound-Steuerung (Motor aus nach 4 s Stand), Shop-/Menü-Klicks, Namensfeld, Online-Anzeige, Dev-Hooks `window.blechbrand`, `window.blechbrandCam` |
-| `game.ts` | Spiellogik: Waffen/Schüsse/Raketen (44 m/s), Türme, Feuerkugeln, Tanks, Explosionen (`explode` zeigt Schriftzug nur bei Treffer), Kisten, Respawn, HP-Leisten, Mehrspieler-Anbindung (`netTick`, `onNet`, `hitRemote`) |
+| `game.ts` | Spiellogik: Waffen/Schüsse/Raketen (44 m/s, fliegen auf den Zielpunkt und zünden dort; verfolgen nur einen Turm unter dem Fadenkreuz), `rayTargets` (Zielstrahl trifft Türme/Mitspieler), Türme, Feuerkugeln, Tanks, Explosionen (`explode` zeigt Schriftzug nur bei Treffer), Kisten, Respawn, HP-Leisten, Mehrspieler-Anbindung (`netTick`, `onNet`, `hitRemote`) |
 | `arena.ts` | Karte: analytisches Gelände `heightAt` (Maßstab `S=3`, `HALF=600`, Randberge ab `RIM_START`), zwei Berge `MOUNTAINS` mit Spiralstraße (H 102/90 m, R 124/116 m), feine Geländeflicken an den Bergen, Ruinen/Wracks als Deckung mit `solids`, Windrad, Rauch, Asche, `MAX_SLOPE=0.82`, Turm-/Tank-/Spawn-/Kistenpositionen |
 | `tower.ts` | Massive Betontürme, Arten `schwach` (Mitte, 30 Silber), `stark` (außen, 1 Gold), `feuer` (Gipfel, Feuerkugeln ringsum, 40 Silber + 1 Gold) |
-| `car.ts` / `carmodels.ts` | Fahrphysik, Waffenmodelle; realistische Fahrzeugmodelle (Builder mit Schalen, Scheiben, Rädern) |
-| `vehicles.ts` | 7 Autos: Rostbüffel (Start), Sandfloh, Zischer, Brummbär (4 Gold), Wüstenwolf (Militär-4x4), Dünenhai (Buggy), Senfdose (gelber SUV) |
-| `weapons.ts` | Waffen (Schrot, Funken, Öl, Raketen) mit Preisen |
+| `car.ts` / `carmodels.ts` | Fahrphysik, Waffenmodelle (Rohr kippt um `GUN_PIVOT`, vertikaler Zielwinkel `aimPitch` −20°…+52°); realistische Fahrzeugmodelle (Builder mit Schalen, Scheiben, Rädern) |
+| `vehicles.ts` | 8 Autos: Rostbüffel (Start, gelber Wüsten-Kampfpickup mit Waffensockel), Sandfloh, Zischer, Brummbär (8 Gold, 160 HP), Wüstenwolf (Militär-4x4, 10 Gold, 180 HP), Dünenhai (schwarzer Top-Buggy mit sichtbarer Federung, 15 Gold, 220 HP – teuerstes und zähestes Auto). Senfdose am 15.12.2026 entfernt (alte Spielstände bekommen 500 Silber zurück), Kirschbock (hellroter Kasten-Geländewagen mit silbernen Stoßstangen und Seitenschürzen, 800 Silber), Blaues Wunder (intern `keilblitz`, blauer kantiger Elektro-Pickup, 1200 Silber) |
+| `weapons.ts` | Waffen: jede als Silber- und viel stärkere Gold-Version (`schrot`/`schrot_gold`, `rakete`/`rakete_gold`, Feld `kind` = Grundtyp, `power` = Schadensfaktor; Funkenbogen und Ölwerfer auf Wunsch entfernt) mit Preisen; Munition immer in zwei Optionen: `standard` = Silber-Munition (×1) und `elite` = Gold-Munition (×3 Schaden, halbe Hitze), Paketgrößen je Waffe, `activeAmmo` |
+| `grenades.ts` | Rauchgranate (Silber, Taste G: Rauchwolke 12 s, Türme sehen Spieler im/hinter Rauch nicht) und Blendgranate (Gold, Taste Q: Türme im Umkreis 35 m 8 s blind, Mitspieler-Bildschirm wird weiß); Vorrat `save.grenades`, Kauf im Shop-Reiter Munition |
 | `explosions.ts` | Explosionen in 4 Größen (klein/mittel/gross/riesig) |
 | `sfx.ts` | Alle Geräusche synthetisch (Motor mit Gängen, Explosionen, Treffer …), `setActive` pausiert Ton ohne Fokus |
 | `net.ts` / `remotes.ts` | Mehrspieler-Client; Mitspieler-Autos, Lebensleiste, Namensschild nur bei freier Sicht (Sichtlinie gegen Gelände, Deckung, Türme) |
 | `hpbar.ts` | Lebensleisten als Billboards |
+| `chat.ts` | Chat unten links (Enter öffnet, Esc schließt) mit Zerstörungs-Log; Text immer als `textContent` |
 | `hud.ts`, `style.css` | Oberfläche (Startseite, Esc-Menü mit Optionen, Shop-Seite, Anzeigen) |
 | `settings.ts`, `save.ts`, `preview.ts` | Optionen, Spielstand (localStorage), Vorschaubilder im Shop |
 
@@ -88,13 +93,14 @@ Tanklager, Motorsound mit langen Gängen, +30 % Tempo, runde Reifen, Esc-Menü (
 Freunde-Platzhalter, Verlassen), Abenddämmerung mit langen Schatten, drei neue Autos, Berge mit Serpentinenstraße
 (3× höher, 2× breiter) und Feuertürmen, Motor aus im Stand und Ton-Pause ohne Fokus, schwebende Teile behoben,
 massive 3× größere Türme (schwach innen/stark außen), Rakete +30 % und Schriftzug nur bei Treffer, Hänge 50 % besser
-befahrbar, HP-Leisten, Mehrspieler bis 20 Spieler mit Namen nur bei Sichtlinie.
+befahrbar, HP-Leisten, Mehrspieler bis 20 Spieler mit Namen nur bei Sichtlinie, Munition mit Shop-Reiter „Munition“
+(pro Waffe Silber-Munition und viel stärkere Gold-Munition, Taste T wechselt, Waffenkauf enthält Startmunition), Funkenbogen und Ölwerfer entfernt (alte Käufe werden in Silber erstattet), jede Waffe als Silber- und Gold-Version (Munitionsvorrat gemeinsam je Grundtyp).
 
 ## 7. Offene Punkte und Ideen
 
 - Mehrspieler auf dem V-Server einrichten (siehe 4), sobald Zugriff da ist.
 - Türme/Tanks/Kisten für alle Spieler synchronisieren (jetzt lokal); Treffer serverseitig prüfen.
-- Funken- und Ölwaffe gegen Mitspieler, Chat, echte Freundesliste mit Konten.
+- Echte Freundesliste mit Konten.
 - README ist auf Stand 0.4/0.5 nur grob aktualisiert.
 - Bekannt: Schattenseite der Berge sehr dunkel (Dämmerung), große Bundle-Größe (Vite-Warnung, harmlos).
 

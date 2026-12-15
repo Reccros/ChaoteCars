@@ -1,15 +1,18 @@
 import './style.css';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Game, type PlayerInput } from './game';
 import { Hud } from './hud';
 import { heightAt, rayTerrain } from './arena';
 import { loadSave, resetSave, storeSave } from './save';
-import { WEAPONS, weaponDef, type WeaponId } from './weapons';
-import { vehicleDef, type VehicleId } from './vehicles';
-import { wrapAngle } from './render';
+import { grenadeDef, type GrenadeId } from './grenades';
+import { AMMO, WEAPONS, ammoDef, ammoOf, ammoPrice, weaponDef, type AmmoId, type WeaponId } from './weapons';
+import { NITRO_PACKS, vehicleDef, type VehicleId } from './vehicles';
+import { clamp, wrapAngle } from './render';
 import * as sfx from './sfx';
-import { shopThumbs } from './preview';
+import { shopThumbs, thumbsReady, warmThumbs } from './preview';
+import { Post } from './post';
+import { BTN, Pad, PadNav } from './gamepad';
+import { MAX_PLATES, plateDef, type PlateId } from './plates';
 import { QUALITY_RATIO, SIGHT_FAR, defaultSettings, loadSettings, storeSettings, type Settings } from './settings';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -18,8 +21,9 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
+// Filmische Farbwiedergabe
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.95;
+renderer.toneMappingExposure = 0.9;
 
 // Abenddämmerung nach dem Krieg: tiefe, rote Sonne, lange Schatten, Staubdunst in Orange und Violett
 const scene = new THREE.Scene();
@@ -27,59 +31,86 @@ const scene = new THREE.Scene();
 const SUN_DIR = new THREE.Vector3(-0.78, 0.17, 0.6).normalize();
 const haze = 0x8a6458;
 scene.fog = new THREE.Fog(haze, 90, 430);
-scene.add(new THREE.HemisphereLight(0xa8a2c8, 0x5a4638, 1.3));
-const sun = new THREE.DirectionalLight(0xffb27a, 2.1);
+// Himmelslicht kommt jetzt hauptsächlich aus der Umgebungskarte (siehe unten), daher nur noch schwach
+const hemi = new THREE.HemisphereLight(0x9a96c0, 0x6a4a36, 0.45);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffb27a, 3.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
-Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 1, far: 700 });
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.6;
+// engerer Schattenbereich = schärfere Schatten am Auto; weiche Kanten per PCF-Radius
+Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 700 });
+sun.shadow.bias = -0.0003;
+sun.shadow.normalBias = 0.4;
+sun.shadow.radius = 2.5;
+sun.shadow.blurSamples = 12;
 scene.add(sun);
 scene.add(sun.target);
 // schwaches Gegenlicht aus Osten, damit die Schattenseiten nicht schwarz werden
-const rim = new THREE.DirectionalLight(0x7a84c0, 0.8);
+const rim = new THREE.DirectionalLight(0x7a84c0, 0.35);
 rim.position.set(1, 0.6, -0.7);
 scene.add(rim);
 
-// Himmel als Kuppel: Farbverlauf vom violetten Zenit zum glühenden Horizont, Sonnenscheibe und Hof
-const sky = new THREE.Mesh(
-  new THREE.SphereGeometry(1400, 48, 24),
-  new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { sunDir: { value: SUN_DIR } },
-    vertexShader: `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `
-      uniform vec3 sunDir; varying vec3 vDir;
-      void main() {
-        float h = vDir.y;
-        vec3 zenith = vec3(0.16, 0.14, 0.30);
-        vec3 mid = vec3(0.55, 0.34, 0.38);
-        vec3 horizon = vec3(0.98, 0.52, 0.26);
-        vec3 ground = vec3(0.42, 0.28, 0.22);
-        vec3 col = h > 0.0 ? mix(horizon, mid, smoothstep(0.0, 0.18, h)) : mix(horizon, ground, smoothstep(0.0, -0.08, h));
-        col = mix(col, zenith, smoothstep(0.15, 0.75, h));
-        float d = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
-        // Horizont leuchtet zur Sonne hin stärker
-        col += vec3(0.9, 0.38, 0.12) * pow(d, 6.0) * (1.0 - smoothstep(0.0, 0.5, h)) * 0.8;
-        col += vec3(1.0, 0.62, 0.3) * pow(d, 60.0) * 0.9;
-        col += vec3(1.0, 0.85, 0.6) * smoothstep(0.9985, 0.9995, d) * 2.5;
-        gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  }),
-);
+// Himmel als Kuppel: Farbverlauf vom violetten Zenit zum glühenden Horizont, Sonnenscheibe, Hof
+// und dünne, von unten angestrahlte Staub- und Schleierwolken (alles im Shader berechnet)
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { sunDir: { value: SUN_DIR } },
+  vertexShader: `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform vec3 sunDir; varying vec3 vDir;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    }
+    float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + 7.1; a *= 0.5; } return v; }
+    void main() {
+      vec3 dir = normalize(vDir);
+      float h = dir.y;
+      vec3 zenith = vec3(0.13, 0.12, 0.27);
+      vec3 mid = vec3(0.50, 0.32, 0.37);
+      vec3 horizon = vec3(1.0, 0.55, 0.28);
+      vec3 ground = vec3(0.40, 0.27, 0.20);
+      vec3 col = h > 0.0 ? mix(horizon, mid, smoothstep(0.0, 0.2, h)) : mix(horizon, ground, smoothstep(0.0, -0.1, h));
+      col = mix(col, zenith, smoothstep(0.15, 0.8, h));
+      float d = max(dot(dir, normalize(sunDir)), 0.0);
+      // Horizont leuchtet zur Sonne hin stärker (Streuung im Staub)
+      col += vec3(0.9, 0.38, 0.12) * pow(d, 6.0) * (1.0 - smoothstep(0.0, 0.5, h)) * 0.9;
+      col += vec3(1.0, 0.62, 0.3) * pow(d, 60.0) * 1.1;
+      // Wolkenschleier: auf eine gedachte Wolkendecke projiziert
+      if (h > 0.01) {
+        vec2 uv = dir.xz / (h + 0.08) * 1.6;
+        float c = smoothstep(0.48, 0.85, fbm(uv + vec2(3.0, 1.0)));
+        float thin = smoothstep(0.35, 0.9, fbm(uv * 3.0 - 2.0)) * 0.35;
+        float cov = clamp(c + thin, 0.0, 1.0) * smoothstep(0.01, 0.12, h) * (1.0 - smoothstep(0.55, 0.95, h) * 0.6);
+        vec3 lit = mix(vec3(0.42, 0.30, 0.36), vec3(1.25, 0.62, 0.32), pow(d, 3.0));
+        col = mix(col, lit, cov * 0.7);
+      }
+      col += vec3(1.0, 0.85, 0.6) * smoothstep(0.9985, 0.9995, d) * 6.0;
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1400, 48, 24), skyMat);
 sky.renderOrder = -1;
 scene.add(sky);
 
-// Umgebungsspiegelung für Lack, Chrom und Glas der Fahrzeuge
+// Umgebungsspiegelung und Himmelslicht aus genau diesem Himmel (statt Studio-Licht):
+// Lack, Glas und Metall spiegeln die Abendsonne, Schattenseiten bekommen das violette Himmelslicht.
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.55;
+{
+  const envScene = new THREE.Scene();
+  envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), skyMat));
+  scene.environment = pmrem.fromScene(envScene, 0, 0.1, 200).texture;
+}
+scene.environmentIntensity = 0.9;
 
 const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 1600);
+const post = new Post(renderer, scene, camera);
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
+  post.setSize(innerWidth, innerHeight, renderer.getPixelRatio());
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
 }
@@ -91,6 +122,7 @@ const settings = loadSettings();
 function applySettings() {
   sfx.setVolumes(settings.master / 100, settings.engine / 100, settings.effects / 100);
   renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY_RATIO[settings.quality]));
+  post.setQuality(settings.quality);
   if (renderer.shadowMap.enabled !== settings.shadows) {
     renderer.shadowMap.enabled = settings.shadows;
     sun.castShadow = settings.shadows;
@@ -106,23 +138,37 @@ applySettings();
 const save = loadSave();
 const hud = new Hud();
 const game = new Game(scene, camera, hud, save);
+hud.chat.onSend = (text) => {
+  if (game.net.connected) game.net.send({ t: 'chat', text });
+  else hud.chat.add('info', 'Offline: Chat geht nur mit Mehrspieler-Server.');
+};
 
 // ---------- Eingabe ----------
 const keys = new Set<string>();
 const mouse = new THREE.Vector2();
 let lmb = false;
 addEventListener('keydown', (e) => {
+  if (hud.chat.isOpen) return;
+  if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+    if (state === 'play') { e.preventDefault(); keys.clear(); lmb = false; hud.chat.open(); }
+    return;
+  }
   keys.add(e.code);
   if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Tab') e.preventDefault();
   if (e.repeat) return;
   if (e.code === 'KeyM') hud.fritz(sfx.toggleMute() ? 'Ton aus.' : 'Ton wieder an!', 2);
   if (e.code === 'KeyH' && state === 'play') sfx.horn();
-  if (e.code === 'KeyR' && state === 'play') { game.reset(); hud.fritz('Neustart! Alle Türme stehen wieder.', 2.5); }
+  if (e.code === 'KeyR' && state === 'play') game.startRepair();
+  if (e.code === 'KeyN' && state === 'play') { game.reset(); hud.fritz('Neustart! Alle Türme stehen wieder.', 2.5); }
   if (e.code === 'KeyB') toggleShop();
   if (e.code === 'KeyV') { camMode = camMode === 'chase' ? 'top' : 'chase'; hud.fritz(camMode === 'chase' ? 'Kamera: hinter dem Auto' : 'Kamera: von oben', 1.5); }
   if (e.code === 'Escape' && state === 'shop') toggleShop();
   else if (e.code === 'Escape' && state === 'pause' && menuPage !== 'main') openMenu('main');
   else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
+  if (e.code === 'KeyT' && state === 'play') cycleAmmo();
+  if (e.code === 'KeyG' && state === 'play') game.throwGrenade('rauch');
+  if (e.code === 'KeyQ' && state === 'play') game.throwGrenade('blend');
+  if (e.code === 'KeyF' && state === 'play') game.fireNitro();
   const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
   if (n >= 0 && state === 'play') equip(WEAPONS[n].id, true);
 });
@@ -131,11 +177,101 @@ addEventListener('blur', () => { keys.clear(); lmb = false; sfx.setActive(false)
 addEventListener('focus', () => sfx.setActive(true));
 document.addEventListener('visibilitychange', () => sfx.setActive(!document.hidden && document.hasFocus()));
 canvas.addEventListener('mousemove', (e) => {
+  if (pad.active && Math.abs(e.movementX) + Math.abs(e.movementY) < 3) return; // Zittern der Maus ignorieren
+  usePad(false);
   mouse.set((e.clientX / innerWidth) * 2 - 1, -(e.clientY / innerHeight) * 2 + 1);
 });
 canvas.addEventListener('mousedown', (e) => { if (e.button === 0) lmb = true; });
 addEventListener('mouseup', (e) => { if (e.button === 0) lmb = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
+
+// ---------- Controller ----------
+const pad = new Pad();
+const padNav = new PadNav(hud.overlay);
+/** Fadenkreuz für den Controller (die Maus hat ihr eigenes als Mauszeiger) */
+const padAim = document.createElement('div');
+padAim.id = 'padaim';
+document.getElementById('hud')!.appendChild(padAim);
+const padAimNdc = new THREE.Vector2(0, 0.08);
+function usePad(on: boolean) {
+  if (pad.active === on) return;
+  pad.active = on;
+  document.body.classList.toggle('pad', on);
+  if (!on) padNav.clear();
+}
+addEventListener('gamepadconnected', (e) => {
+  hud.fritz(`Controller verbunden! Rechter Trigger = Gas, rechter Stick = Zielen, RB = Schießen. Start = Menü.`, 5);
+  void e;
+});
+addEventListener('gamepaddisconnected', () => { usePad(false); hud.fritz('Controller getrennt.', 2.5); });
+addEventListener('keydown', () => usePad(false), true);
+addEventListener('mousedown', () => usePad(false), true);
+
+/** Gekaufte Waffen reihum durchschalten (Steuerkreuz links/rechts) */
+function cycleWeapon(d: number) {
+  const own = WEAPONS.filter((w) => save.owned.includes(w.id));
+  if (!own.length) { hud.fritz('Noch keine Waffe. Ab in den Shop (Back/Select-Taste)!', 2.5); return; }
+  const i = own.findIndex((w) => w.id === game.player.weapon);
+  const n = i < 0 ? (d > 0 ? 0 : own.length - 1) : (i + d + own.length) % own.length;
+  equip(own[n].id);
+  hud.fritz(`Waffe: ${own[n].name}`, 1.5);
+}
+
+const SHOP_TABS = ['autos', 'waffen', 'munition'] as const;
+
+/** Controller jedes Bild abfragen: Knöpfe im Spiel und Bedienung der Menüs */
+function padTick(dt: number) {
+  const wasActive = pad.active;
+  pad.poll(dt);
+  if (!pad.connected) return;
+  if (pad.active && !wasActive) { pad.active = false; usePad(true); }
+  if (!pad.active || hud.chat.isOpen) return;
+  const P = (b: number) => pad.pressed(b);
+  if (P(BTN.A) || P(BTN.START)) sfx.init();
+
+  if (state === 'play') {
+    if (P(BTN.START)) { togglePause(); return; }
+    if (P(BTN.BACK)) { toggleShop(); return; }
+    if (P(BTN.LB)) game.fireNitro();
+    if (P(BTN.X)) game.startRepair();
+    if (P(BTN.Y)) cycleAmmo();
+    if (P(BTN.LEFT)) cycleWeapon(-1);
+    if (P(BTN.RIGHT)) cycleWeapon(1);
+    if (P(BTN.UP)) game.throwGrenade('rauch');
+    if (P(BTN.DOWN)) game.throwGrenade('blend');
+    if (P(BTN.L3)) sfx.horn();
+    if (P(BTN.R3)) { camMode = camMode === 'chase' ? 'top' : 'chase'; hud.fritz(camMode === 'chase' ? 'Kamera: hinter dem Auto' : 'Kamera: von oben', 1.5); }
+    // rechter Stick verschiebt das Fadenkreuz vom Bildpunkt vor dem Auto aus; loslassen = wieder geradeaus
+    padAimNdc.lerp(tmpV2.set(pad.rx * 0.85, 0.08 - pad.ry * 0.8), 1 - Math.exp(-14 * dt));
+    mouse.copy(padAimNdc);
+    return;
+  }
+
+  if (state === 'start') {
+    if (P(BTN.A) || P(BTN.START)) startGame();
+    return;
+  }
+
+  // Shop und Esc-Menü: Steuerkreuz/Stick bewegt die Markierung, A drückt, B geht zurück
+  padNav.sync();
+  const d = pad.nav(dt);
+  if (d) padNav.move(d);
+  if (P(BTN.A)) { padNav.activate(); padNav.sync(); }
+  if (state === 'shop') {
+    if (P(BTN.B) || P(BTN.BACK)) { toggleShop(); return; }
+    if (P(BTN.START)) { toggleShop(); togglePause(); return; }
+    if (P(BTN.LB) || P(BTN.RB)) {
+      const i = SHOP_TABS.indexOf(shopTab);
+      shopTab = SHOP_TABS[(i + (P(BTN.RB) ? 1 : -1) + SHOP_TABS.length) % SHOP_TABS.length];
+      padNav.clear();
+      showShop();
+    }
+  } else if (state === 'pause') {
+    if (P(BTN.START)) { togglePause(); return; }
+    if (P(BTN.B)) { if (menuPage !== 'main') openMenu('main'); else togglePause(); }
+  }
+}
+const tmpV2 = new THREE.Vector2();
 
 const ray = new THREE.Raycaster();
 const aimPoint = new THREE.Vector3();
@@ -143,15 +279,28 @@ const aimPoint = new THREE.Vector3();
 function readInput(): PlayerInput {
   const k = (...c: string[]) => c.some((x) => keys.has(x));
   ray.setFromCamera(mouse, camera);
-  if (!rayTerrain(ray.ray.origin, ray.ray.direction, aimPoint)) aimPoint.copy(ray.ray.direction).multiplyScalar(90).add(ray.ray.origin);
+  const o = ray.ray.origin, d = ray.ray.direction;
+  // Zielpunkt: Boden (etwas darüber), sonst Turm/Mitspieler davor, sonst ein Punkt weit in der Luft
+  let lift = 1.5;
+  const groundHit = rayTerrain(o, d, aimPoint);
+  const tGround = groundHit ? aimPoint.distanceTo(o) : 600;
+  const tObj = game.rayTargets(o, d, tGround);
+  if (tObj < tGround) { aimPoint.copy(d).multiplyScalar(tObj).add(o); lift = 0; }
+  else if (!groundHit) { aimPoint.copy(d).multiplyScalar(120).add(o); lift = 0; }
+  const gp = pad.connected && !hud.chat.isOpen;
+  const keyThrottle = (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0);
+  const keySteer = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0);
+  const padThrottle = gp ? pad.rt - pad.lt : 0;
+  const padSteer = gp ? pad.lx : 0;
   return {
-    throttle: (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0),
-    steer: (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0),
-    drift: k('ShiftLeft', 'ShiftRight'),
-    turbo: k('Space'),
-    fire: lmb,
+    throttle: keyThrottle || padThrottle,
+    steer: keySteer || padSteer,
+    drift: k('ShiftLeft', 'ShiftRight') || (gp && pad.down(BTN.B)),
+    turbo: false,
+    jump: k('Space') || (gp && pad.down(BTN.A)),
+    fire: lmb || (gp && pad.down(BTN.RB)),
     aimX: aimPoint.x,
-    aimY: aimPoint.y + 1.5,
+    aimY: aimPoint.y + lift,
     aimZ: aimPoint.z,
   };
 }
@@ -167,8 +316,31 @@ function equip(id: WeaponId, fromKey = false) {
   game.player.setWeapon(id);
 }
 
-let shopTab: 'autos' | 'waffen' = 'autos';
-const showShop = () => hud.showShop(save, shopTab, shopThumbs());
+/** Munitionssorte reihum wechseln; Sorten ohne Vorrat für die aktuelle Waffe werden übersprungen */
+function cycleAmmo() {
+  const w = game.player.weapon;
+  const i = AMMO.findIndex((a) => a.id === save.ammoSel);
+  for (let k = 1; k <= AMMO.length; k++) {
+    const a = AMMO[(i + k) % AMMO.length];
+    if (!w || ammoOf(save.ammo, w)[a.id] > 0 || k === AMMO.length) {
+      save.ammoSel = a.id;
+      storeSave(save);
+      hud.fritz(`Munition: ${a.name}${w ? ` (${ammoOf(save.ammo, w)[a.id]} ${weaponDef(w).unit})` : ''}`, 2);
+      return;
+    }
+  }
+}
+
+let shopTab: 'autos' | 'waffen' | 'munition' = 'autos';
+/** Shop neu aufbauen, Scrollposition bleibt erhalten */
+function showShop() {
+  const scrollers = [hud.overlay, ...hud.overlay.querySelectorAll<HTMLElement>('.shoppage, .cards')];
+  const pos = scrollers.map((e) => e.scrollTop);
+  hud.showShop(save, shopTab, shopThumbs());
+  [hud.overlay, ...hud.overlay.querySelectorAll<HTMLElement>('.shoppage, .cards')].forEach((e, i) => { if (pos[i]) e.scrollTop = pos[i]; });
+}
+// Shop-Bilder nach dem Laden im Hintergrund bauen; ist der Shop offen, sobald alle fertig sind neu zeichnen
+setTimeout(() => warmThumbs(() => { if (state === 'shop' && thumbsReady()) showShop(); }), 1500);
 
 function toggleShop() {
   if (state === 'play') { state = 'shop'; lmb = false; showShop(); }
@@ -181,7 +353,7 @@ hud.overlay.addEventListener('click', (e) => {
   if (state === 'shop') {
     if (!el) return;
     if (el.dataset.close !== undefined) { toggleShop(); return; }
-    if (el.dataset.tab) { shopTab = el.dataset.tab as 'autos' | 'waffen'; showShop(); return; }
+    if (el.dataset.tab) { shopTab = el.dataset.tab as typeof shopTab; showShop(); return; }
     const buyCar = el.dataset.buycar as VehicleId | undefined;
     if (buyCar) {
       const v = vehicleDef(buyCar);
@@ -201,6 +373,7 @@ hud.overlay.addEventListener('click', (e) => {
     if (el.dataset.reset !== undefined) {
       if (confirm('Spielstand wirklich zurücksetzen? Silber, Gold, gekaufte Autos und Waffen gehen verloren.')) {
         resetSave(save);
+        game.player.setPlates(save.plates);
         game.player.setVehicle(save.vehicle);
         game.player.setWeapon(null);
         showShop();
@@ -214,10 +387,75 @@ hud.overlay.addEventListener('click', (e) => {
       if (have < w.price || save.owned.includes(buy)) return;
       if (w.currency === 'gold') save.gold -= w.price; else save.silber -= w.price;
       save.owned.push(buy);
+      ammoOf(save.ammo, buy).standard += w.starter;
       storeSave(save);
       equip(buy);
       sfx.buy();
       hud.fritz(`${w.name} gekauft und montiert! Zeig den Türmen, wer hier der Chef ist!`, 3);
+      showShop();
+      return;
+    }
+    if (el.dataset.ammosel) {
+      save.ammoSel = el.dataset.ammosel as AmmoId;
+      storeSave(save);
+      showShop();
+      return;
+    }
+    if (el.dataset.buynade) {
+      const g = grenadeDef(el.dataset.buynade as GrenadeId);
+      const have = g.currency === 'gold' ? save.gold : save.silber;
+      if (have < g.price) return;
+      if (g.currency === 'gold') save.gold -= g.price; else save.silber -= g.price;
+      save.grenades[g.id] += g.pack;
+      storeSave(save);
+      sfx.buy();
+      hud.fritz(`${g.pack} ${g.name}n eingepackt! Werfen mit ${g.key}.`, 2.5);
+      showShop();
+      return;
+    }
+    if (el.dataset.buyplate || el.dataset.dropplate) {
+      const id = (el.dataset.buyplate ?? el.dataset.dropplate) as PlateId;
+      const d = plateDef(id);
+      if (el.dataset.buyplate) {
+        const have = d.currency === 'gold' ? save.gold : save.silber;
+        if (have < d.price || save.plates.silber + save.plates.gold >= MAX_PLATES) return;
+        if (d.currency === 'gold') save.gold -= d.price; else save.silber -= d.price;
+        save.plates[id]++;
+        hud.fritz(`${d.name} angeschweißt! +${d.hp} Panzerung.`, 2.2);
+      } else {
+        if (save.plates[id] <= 0) return;
+        save.plates[id]--;
+        const back = Math.floor(d.price / 2);
+        if (d.currency === 'gold') save.gold += back; else save.silber += back;
+        hud.fritz(`${d.name} abgeschraubt. Leichter unterwegs!`, 2);
+      }
+      game.player.setPlates(save.plates);
+      storeSave(save);
+      sfx.buy();
+      showShop();
+      return;
+    }
+    if (el.dataset.buynitro) {
+      const pack = NITRO_PACKS[+el.dataset.buynitro];
+      if (!pack || save.gold < pack.gold) return;
+      save.gold -= pack.gold;
+      save.nitro += pack.n;
+      storeSave(save);
+      sfx.buy();
+      hud.fritz(`${pack.n} Nitro-Schübe getankt! Zünden mit F.`, 2.5);
+      showShop();
+      return;
+    }
+    if (el.dataset.buyammo) {
+      const [wid, aid] = el.dataset.buyammo.split(':') as [WeaponId, AmmoId];
+      const w = weaponDef(wid), a = ammoDef(aid), price = ammoPrice(w, aid);
+      const have = a.currency === 'gold' ? save.gold : save.silber;
+      if (have < price || !WEAPONS.some((x) => x.kind === w.kind && save.owned.includes(x.id))) return;
+      if (a.currency === 'gold') save.gold -= price; else save.silber -= price;
+      ammoOf(save.ammo, wid)[aid] += w.pack;
+      storeSave(save);
+      sfx.buy();
+      hud.fritz(`${w.pack} ${w.unit} ${a.short} für die ${w.name} eingeladen!`, 2.5);
       showShop();
       return;
     }
@@ -302,17 +540,15 @@ function openMenu(page: 'main' | 'optionen' | 'freunde') {
 }
 
 function togglePause() {
-  if (state === 'play') { state = 'pause'; lmb = false; openMenu('main'); }
+  if (state === 'play') { state = 'pause'; lmb = false; hud.chat.close(); openMenu('main'); }
   else if (state === 'pause') { state = 'play'; hud.hideOverlay(); }
 }
 
 // Getriebe: Höchstgeschwindigkeit je Gang (m/s). Beim Hochschalten fällt die Drehzahl, dann zieht sie wieder hoch.
 // Wenige, lange Gänge: die Drehzahl zieht in jedem Gang hörbar weit nach oben
-const GEAR_TOP = [13, 25, 39, 55, 80];
+// Gänge und Gangwahl stecken jetzt im Auto (car.gear, car.gearTop, car.shiftT), je Auto verschieden viele
 const IDLE = 800, REDLINE = 7400;
 let rpm = IDLE;
-let gear = 0;
-let shiftT = 0;
 /** Sekunden ohne Gas im Stand: danach geht der Motor aus, bis wieder Gas gegeben wird */
 let idleT = 0;
 const ENGINE_OFF_AFTER = 4;
@@ -321,9 +557,7 @@ function engineSound(dt: number) {
   const sp = Math.abs(p.fwdSpeed);
   const throttle = state === 'play' && p.alive ? Math.abs(p.ctl.throttle) : 0;
   // hoch bei 93 % des Gangs, runter mit Abstand, damit nicht dauernd geschaltet wird
-  if (gear < GEAR_TOP.length - 1 && sp > GEAR_TOP[gear] * 0.93) { gear++; shiftT = 0.16; }
-  else if (gear > 0 && sp < GEAR_TOP[gear - 1] * 0.62) { gear--; shiftT = 0.1; }
-  shiftT = Math.max(0, shiftT - dt);
+  const GEAR_TOP = p.gearTop, gear = Math.min(p.gear, GEAR_TOP.length - 1), shiftT = p.shiftT;
   let target = IDLE + (sp / GEAR_TOP[gear]) * (REDLINE - IDLE);
   if (throttle > 0 && target < 1500) target = 1500 + throttle * 600 * (1 - sp / GEAR_TOP[0]); // Anfahren mit schleifender Kupplung
   if (!p.grounded || (p.drifting && throttle > 0)) target = Math.max(target, 3800 + throttle * 2600); // Räder drehen frei
@@ -339,11 +573,11 @@ function engineSound(dt: number) {
 
 let camMode: 'chase' | 'top' = 'chase';
 let camYaw = 0;
+let camTilt = 0; // 0..1: wie weit die Kamera fürs vertikale Zielen nach oben schaut
 const camPos = new THREE.Vector3(0, 60, 60);
 const camLook = new THREE.Vector3();
 const tmpV = new THREE.Vector3();
 let last = performance.now();
-let mapT = 0;
 let devCam: number[] | null = null;
 
 function frame(now: number) {
@@ -352,9 +586,10 @@ function frame(now: number) {
   last = now;
   const p = game.player;
 
+  padTick(dt);
   if (state === 'play') {
     game.update(dt, readInput());
-    hud.center(p.alive ? '' : `Verschrottet! Zurück in ${Math.ceil(p.respawnT)}…`);
+    hud.center(!p.alive ? `Verschrottet! Zurück in ${Math.ceil(p.respawnT)}…` : p.flipped ? `Auf dem Dach! Zurückgesetzt in ${Math.ceil(p.flipT)}…` : '');
   }
   engineSound(dt);
 
@@ -362,11 +597,16 @@ function frame(now: number) {
     // Standard: hinter dem Fahrzeug, leicht von oben. Die Kamera dreht weich mit der Fahrtrichtung.
     camYaw += wrapAngle(p.heading - camYaw) * (1 - Math.exp(-4 * dt));
     const bx = -Math.sin(camYaw), bz = -Math.cos(camYaw);
-    const back = 10 + p.radius * 2.6, up = 4.8 + p.radius * 1.3;
+    // Vertikal zielen: Maus im oberen Bildteil neigt die Kamera nach oben und senkt sie ab,
+    // damit Ziele auf Bergen und hohen Türmen ins Bild kommen und das Auto unten sichtbar bleibt.
+    const up01 = clamp((mouse.y - 0.2) / 0.75, 0, 1);
+    camTilt += (up01 * up01 - camTilt) * (1 - Math.exp(-5 * dt));
+    const back = 10 + p.radius * 2.6, up = (4.8 + p.radius * 1.3) * (1 - camTilt * 0.6);
     const cx = p.x + bx * back, cz = p.z + bz * back;
     const cy = Math.max(p.y + up, heightAt(cx, cz) + 2.5);
     camPos.lerp(tmpV.set(cx, cy, cz), 1 - Math.exp(-10 * dt));
-    camLook.lerp(tmpV.set(p.x - bx * 7, p.y + 1.8, p.z - bz * 7), 1 - Math.exp(-12 * dt));
+    const lookDist = back + 7;
+    camLook.lerp(tmpV.set(p.x - bx * 7, p.y + 1.8 + Math.tan(camTilt * 0.75) * lookDist, p.z - bz * 7), 1 - Math.exp(-12 * dt));
   } else {
     // Draufsicht, leicht in Zielrichtung verschoben
     const lookX = p.x + (aimPoint.x - p.x) * 0.18;
@@ -377,6 +617,11 @@ function frame(now: number) {
   camera.position.copy(camPos);
   camera.lookAt(camLook);
   const sh = settings.shake ? game.booms.shake : 0;
+  if (pad.active && state === 'play' && game.booms.shake > 0.15) pad.rumble(game.booms.shake * 0.8);
+  // Controller-Fadenkreuz an den Zielpunkt setzen
+  const showAim = pad.active && state === 'play' && p.alive;
+  padAim.style.display = showAim ? 'block' : 'none';
+  if (showAim) padAim.style.transform = `translate(${((mouse.x + 1) / 2) * innerWidth}px, ${((1 - mouse.y) / 2) * innerHeight}px)`;
   if (sh > 0) {
     // Kamerawackeln durch die Druckwelle
     camera.position.x += (Math.random() - 0.5) * sh * 0.9;
@@ -388,13 +633,15 @@ function frame(now: number) {
   sun.target.position.copy(camLook);
   sky.position.copy(camera.position);
 
-  hud.bars(p);
+  hud.bars(p, save);
+  hud.damage(p, performance.now() / 1000);
   hud.wallet(save, game.sessionTowers, game.cratesLeft, game.crates.length);
   hud.online(game.net.connected, game.remotes.list.size + 1, game.net.max, game.net.full);
   hud.update(dt);
-  mapT -= dt;
-  if (mapT <= 0) { mapT = 0.1; hud.minimap(game.cars, game.towers, game.crates); }
-  renderer.render(scene, camera);
+  hud.target(p, game.towers, game.remotes.list.values());
+  hud.minimap(p, game.towers, game.crates, game.remotes.list.values(), dt);
+  // Shop und Menü verdecken das Bild ganz: dann die 3D-Welt nicht zeichnen (spart Rechenzeit, kein Ruckeln)
+  if (state !== 'shop' && state !== 'pause') post.render(dt);
 }
 requestAnimationFrame(frame);
 
@@ -402,5 +649,7 @@ requestAnimationFrame(frame);
 if (import.meta.env.DEV) {
   const w = window as unknown as Record<string, unknown>;
   w.blechbrand = game;
+  w.blechbrandPad = pad;
+  w.blechbrandState = () => state;
   w.blechbrandCam = (c: number[] | null) => { devCam = c; };
 }

@@ -1,11 +1,14 @@
 import * as THREE from 'three';
+import { weathered } from './render';
+import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // Detaillierte, realistischere Fahrzeugmodelle (eigene Entwürfe).
 // Karosserien entstehen aus Seitenprofilen mit echten Radkästen, dazu PBR-Materialien
 // mit Schmutz- und Rostschicht, Glas, Scheinwerfern, Felgen mit Speichen und Profilreifen.
 
 export interface WheelRig { steer: THREE.Group; spin: THREE.Group; front: boolean; }
-export interface ModelResult { wheels: WheelRig[]; turretZ: number; turretY: number; }
+export interface ModelResult { wheels: WheelRig[]; turretZ: number; turretY: number; travel?: number; } // travel: sichtbarer Federweg (0 = starr)
 
 // ---------- Materialien ----------
 let grimeTex: THREE.CanvasTexture | null = null;
@@ -52,34 +55,89 @@ function grime(): THREE.CanvasTexture {
 }
 
 const cache = new Map<string, THREE.Material>();
+/** Lackflächen der Autos (werden bei voller Gold-Panzerung golden) */
+export const paintMats = new WeakSet<THREE.Material>();
 function mat(key: string, make: () => THREE.Material) {
   let m = cache.get(key);
-  if (!m) { m = make(); cache.set(key, m); }
+  if (!m) {
+    m = make();
+    cache.set(key, m);
+    if (/^(paint|gloss|matte|red$|cream$)/.test(key)) paintMats.add(m);
+  }
   return m;
 }
+/** glänzender Goldlack für Autos mit 10 Gold-Platten */
+export function goldPaint() {
+  return mat('goldpaint', () => new THREE.MeshPhysicalMaterial({ color: 0xffc23d, roughness: 0.14, metalness: 1, clearcoat: 1, clearcoatRoughness: 0.05, envMapIntensity: 1.6 }));
+}
+/** Fahrzeug-Verwitterung im Modellraum (wandert nicht mit, wenn das Auto fährt) */
+const Wx = <T extends THREE.MeshStandardMaterial>(m: T, tint = 0.15, bump = 0.1, scale = 2) =>
+  weathered(m, { space: 'object', tint, bump, scale, dirt: 0x6a5238 });
+/** Autolack: Grundlack mit Klarlackschicht darüber (spiegelt Himmel und Sonne) */
+const lacquer = (color: number, rough: number, metal: number, coat: number, map: THREE.Texture | null = grime()) =>
+  Wx(new THREE.MeshPhysicalMaterial({ color, roughness: rough, metalness: metal, map, clearcoat: coat, clearcoatRoughness: 0.18 }), 0.12, 0.03);
+
 export const M = {
-  paint: (color: number) => mat('paint' + color, () => new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.35, map: grime() })),
-  matte: (color: number) => mat('matte' + color, () => new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.1, map: grime() })),
-  rubber: () => mat('rubber', () => new THREE.MeshStandardMaterial({ color: 0x1c1b1a, roughness: 0.95, metalness: 0 })),
-  steel: () => mat('steel', () => new THREE.MeshStandardMaterial({ color: 0x5a5856, roughness: 0.45, metalness: 0.85 })),
-  chrome: () => mat('chrome', () => new THREE.MeshStandardMaterial({ color: 0xd8d8d8, roughness: 0.18, metalness: 1 })),
-  dark: () => mat('dark', () => new THREE.MeshStandardMaterial({ color: 0x232220, roughness: 0.7, metalness: 0.4 })),
-  plastic: () => mat('plastic', () => new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.8, metalness: 0.05 })),
-  glass: () => mat('glass', () => new THREE.MeshStandardMaterial({ color: 0x16222a, roughness: 0.05, metalness: 0.9, transparent: true, opacity: 0.88 })),
-  head: () => mat('head', () => new THREE.MeshStandardMaterial({ color: 0xfff6d8, emissive: 0xfff0c0, emissiveIntensity: 1.3, roughness: 0.2 })),
-  tail: () => mat('tail', () => new THREE.MeshStandardMaterial({ color: 0x8a0d0d, emissive: 0x7a0505, emissiveIntensity: 0.9, roughness: 0.3 })),
-  amber: () => mat('amber', () => new THREE.MeshStandardMaterial({ color: 0xd98a1a, emissive: 0x6a3a05, emissiveIntensity: 0.7, roughness: 0.3 })),
-  liner: () => mat('liner', () => new THREE.MeshStandardMaterial({ color: 0x151412, roughness: 1, side: THREE.DoubleSide })),
-  wood: () => mat('wood', () => new THREE.MeshStandardMaterial({ color: 0x6e5236, roughness: 0.9, map: grime() })),
-  canvas: () => mat('canvas', () => new THREE.MeshStandardMaterial({ color: 0x6f6a4c, roughness: 1, map: grime() })),
-  seat: () => mat('seat', () => new THREE.MeshStandardMaterial({ color: 0x2b2520, roughness: 0.9 })),
-  red: () => mat('red', () => new THREE.MeshStandardMaterial({ color: 0xb8231c, roughness: 0.4, metalness: 0.3 })),
-  cream: () => mat('cream', () => new THREE.MeshStandardMaterial({ color: 0xeee3c8, roughness: 0.5, metalness: 0.2, map: grime() })),
+  paint: (color: number) => mat('paint' + color, () => lacquer(color, 0.5, 0.3, 0.55)),
+  matte: (color: number) => mat('matte' + color, () => Wx(new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.1, map: grime() }), 0.2, 0.1)),
+  rubber: () => mat('rubber', () => Wx(new THREE.MeshStandardMaterial({ color: 0x1e1d1c, roughness: 0.92, metalness: 0 }), 0.2, 0.25, 0.8)),
+  steel: () => mat('steel', () => Wx(new THREE.MeshStandardMaterial({ color: 0x5f5c59, roughness: 0.42, metalness: 0.9 }), 0.25, 0.1, 1.5)),
+  chrome: () => mat('chrome', () => new THREE.MeshStandardMaterial({ color: 0xe2e2e2, roughness: 0.12, metalness: 1 })),
+  dark: () => mat('dark', () => Wx(new THREE.MeshStandardMaterial({ color: 0x252422, roughness: 0.65, metalness: 0.45 }), 0.2, 0.1)),
+  plastic: () => mat('plastic', () => Wx(new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.78, metalness: 0.0 }), 0.15, 0.1)),
+  // Glas: kaum eigene Farbe, durchscheinend, spiegelt je flacher man draufschaut umso stärker
+  glass: () => mat('glass', () => new THREE.MeshPhysicalMaterial({ color: 0x06090b, roughness: 0.02, metalness: 0, transparent: true, opacity: 0.93, clearcoat: 1, clearcoatRoughness: 0.01, envMapIntensity: 2.4, specularIntensity: 1 })),
+  head: () => mat('head', () => new THREE.MeshStandardMaterial({ color: 0xfff6d8, emissive: 0xfff0c0, emissiveIntensity: 2.2, roughness: 0.15 })),
+  tail: () => mat('tail', () => new THREE.MeshStandardMaterial({ color: 0x8a0d0d, emissive: 0xa00808, emissiveIntensity: 1.4, roughness: 0.2 })),
+  amber: () => mat('amber', () => new THREE.MeshStandardMaterial({ color: 0xd98a1a, emissive: 0x8a4a05, emissiveIntensity: 1.1, roughness: 0.2 })),
+  liner: () => mat('liner', () => Wx(new THREE.MeshStandardMaterial({ color: 0x161513, roughness: 1, side: THREE.DoubleSide }), 0.2, 0.15)),
+  wood: () => mat('wood', () => Wx(new THREE.MeshStandardMaterial({ color: 0x6e5236, roughness: 0.9, map: grime() }), 0.3, 0.2, 1.2)),
+  canvas: () => mat('canvas', () => Wx(new THREE.MeshStandardMaterial({ color: 0x6f6a4c, roughness: 1, map: grime() }), 0.25, 0.2, 1)),
+  seat: () => mat('seat', () => Wx(new THREE.MeshStandardMaterial({ color: 0x2b2520, roughness: 0.9 }), 0.15, 0.1)),
+  red: () => mat('red', () => lacquer(0xb8231c, 0.4, 0.3, 0.5, null)),
+  silver: () => mat('silver', () => Wx(new THREE.MeshStandardMaterial({ color: 0xe4e8ec, roughness: 0.26, metalness: 0.85 }), 0.12, 0.1)),
+  gloss: (color: number) => mat('gloss' + color, () => lacquer(color, 0.32, 0.4, 0.9, null)),
+  cream: () => mat('cream', () => lacquer(0xeee3c8, 0.5, 0.15, 0.4)),
 };
+
+
+// ---------- Blech wölben ----------
+interface Deform { xHalf: number; yb: number; yt: number; z0: number; z1: number; bulge: number; tumble: number; crown: number; endRound: number; }
+const sstep = (a: number, b: number, v: number) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/**
+ * Macht aus einem flach extrudierten Profil ein gewölbtes Karosserieteil.
+ * Die Flächen werden dafür fein unterteilt, danach verformt und weich schattiert
+ * (scharfe Kanten wie Fensterrahmen und Radläufe bleiben scharf).
+ */
+function curve(src: THREE.BufferGeometry, d: Deform): THREE.BufferGeometry {
+  let g = src.index ? src.toNonIndexed() : src;
+  g.deleteAttribute('normal');
+  g = new TessellateModifier(0.16, 7).modify(g);
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const h = Math.max(0.01, d.yt - d.yb), ER = Math.min(0.6, (d.z1 - d.z0) * 0.2);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const ax = Math.abs(x), side = Math.min(1, ax / d.xHalf);
+    const t = Math.max(0, Math.min(1, (y - d.yb) / h));
+    // Seiten: in der Mitte leicht nach außen, oben zur Schulter bzw. zum Dach hin eingezogen
+    let dx = d.bulge * Math.sin(Math.PI * t) - d.tumble * Math.pow(sstep(0.5, 1, t), 1.4);
+    // Draufsicht: Bug und Heck an den Ecken runder
+    const e = Math.max(sstep(d.z1 - ER, d.z1, z), sstep(d.z0 + ER, d.z0, z));
+    dx -= d.endRound * e * e;
+    const nx = x === 0 ? 0 : Math.sign(x) * Math.max(0, ax + dx * sstep(0.25, 1, side) * side);
+    // Dach und Haube: in der Mitte etwas höher (Wölbung quer)
+    const ny = y + d.crown * (1 - side * side) * sstep(0.75, 1, t);
+    pos.setXYZ(i, nx, ny, z);
+  }
+  return toCreasedNormals(g, 0.55);
+}
 
 // ---------- Bauhelfer ----------
 class Builder {
   wheels: WheelRig[] = [];
+  /** Wölbungen der bisher gebauten Karosserieteile (für passende Seitenfenster) */
+  deforms: Deform[] = [];
   constructor(public root: THREE.Group) {}
 
   add(geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, parent: THREE.Object3D = this.root) {
@@ -128,7 +186,7 @@ class Builder {
    * Karosserie aus einem Seitenprofil (z nach vorn, y nach oben), über die Breite extrudiert.
    * Radkästen werden als Bögen aus der Unterkante geschnitten.
    */
-  shell(o: { z0: number; z1: number; bottom: number; top: [number, number][]; arches?: [number, number, number][]; width: number; m: THREE.Material; bevel?: number; x?: number }) {
+  shell(o: { z0: number; z1: number; bottom: number; top: [number, number][]; arches?: [number, number, number][]; width: number; m: THREE.Material; bevel?: number; x?: number; round?: number }) {
     const s = new THREE.Shape();
     s.moveTo(o.z0, o.bottom);
     const arches = [...(o.arches ?? [])].sort((a, b) => a[0] - b[0]);
@@ -146,6 +204,18 @@ class Builder {
     const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 16 });
     g.rotateY(-Math.PI / 2);
     g.translate(depth / 2, 0, 0);
+    // Große Karosserieteile wie echtes Blech wölben: Seiten leicht bauchig, oben eingezogen,
+    // Dach und Haube gewölbt, Ecken in der Draufsicht gerundet. Kleine Teile bleiben eben.
+    const round = (o.round ?? 1) * (o.width > 1 ? 1 : 0);
+    if (round > 0) {
+      const ys = o.top.map((p) => p[1]);
+      const d: Deform = {
+        xHalf: o.width / 2, yb: o.bottom, yt: Math.max(...ys), z0: Math.min(o.z0, ...o.top.map((p) => p[0])), z1: Math.max(o.z1, ...o.top.map((p) => p[0])),
+        bulge: 0.022 * o.width * round, tumble: 0.055 * o.width * round, crown: 0.035 * o.width * round, endRound: 0.05 * o.width * round,
+      };
+      this.deforms.push(d);
+      return this.add(curve(g, d), o.m, o.x ?? 0);
+    }
     g.computeVertexNormals();
     return this.add(g, o.m, o.x ?? 0);
   }
@@ -168,9 +238,25 @@ class Builder {
     s.moveTo(poly[0][0], poly[0][1]);
     for (const [z, y] of poly.slice(1)) s.lineTo(z, y);
     s.closePath();
-    const g = new THREE.ExtrudeGeometry(s, { depth: width, bevelEnabled: false });
+    let g: THREE.BufferGeometry = new THREE.ExtrudeGeometry(s, { depth: width, bevelEnabled: false });
     g.rotateY(-Math.PI / 2);
     g.translate(width / 2, 0, 0);
+    // dieselbe Wölbung wie die Kabine, in der das Fenster sitzt, damit es bündig anliegt
+    const cz = poly.reduce((a, p) => a + p[0], 0) / poly.length, cy = poly.reduce((a, p) => a + p[1], 0) / poly.length;
+    const d = [...this.deforms].reverse().find((k) => cz >= k.z0 && cz <= k.z1 && cy >= k.yb && cy <= k.yt);
+    if (d) g = curve(g, { ...d, xHalf: width / 2 });
+    // schwarzer Gummirahmen rund ums Fenster (etwas größer, knapp hinter dem Glas)
+    const f = new THREE.Shape();
+    const grow = (p: [number, number]): [number, number] => [cz + (p[0] - cz) * 1.0 + Math.sign(p[0] - cz) * 0.045, cy + (p[1] - cy) + Math.sign(p[1] - cy) * 0.045];
+    const fp = poly.map(grow);
+    f.moveTo(fp[0][0], fp[0][1]);
+    for (const [z, y] of fp.slice(1)) f.lineTo(z, y);
+    f.closePath();
+    let fg: THREE.BufferGeometry = new THREE.ExtrudeGeometry(f, { depth: width - 0.012, bevelEnabled: false });
+    fg.rotateY(-Math.PI / 2);
+    fg.translate((width - 0.012) / 2, 0, 0);
+    if (d) fg = curve(fg, { ...d, xHalf: (width - 0.012) / 2 });
+    this.add(fg, M.plastic()).castShadow = false;
     return this.add(g, M.glass());
   }
 
@@ -293,71 +379,96 @@ class Builder {
 
 function clampN(v: number, a: number, b: number) { return Math.max(a, Math.min(b, v)); }
 
-// ---------- Rostbüffel: verbrauchter Pickup mit Rammbügel ----------
+// ---------- Rostbüffel: verbeulter Wüsten-Kampfpickup mit Waffensockel auf der Ladefläche ----------
 export function buildRostbueffel(root: THREE.Group, color: number): ModelResult {
   const b = new Builder(root);
   const paint = M.paint(color);
-  const W = 2.3, wr = 0.62, wy = 0.62, fz = 1.65, rz = -1.6;
+  const blk = M.matte(0x1d1c1a);
+  const W = 2.2, wr = 0.58, wy = 0.6, fz = 1.68, rz = -1.6;
+  const bedF = -0.45, bedR = -2.75, floorY = 1.36, railY = 1.86;
+  // Unterbau: Haube, Kabinenansatz, dahinter die lange Ladefläche
   b.shell({
-    z0: -2.55, z1: 2.5, bottom: 0.55, width: W, m: paint,
-    arches: [[fz, wy, wr + 0.1], [rz, wy, wr + 0.1]],
-    top: [[2.6, 0.78], [2.58, 1.25], [2.4, 1.4], [0.85, 1.52], [-0.5, 1.5], [-2.55, 1.42]],
+    z0: bedR, z1: 2.55, bottom: 0.62, width: W, m: paint, bevel: 0.07,
+    arches: [[fz, wy, wr + 0.08], [rz, wy, wr + 0.08]],
+    top: [[2.68, 0.85], [2.68, 1.3], [2.52, 1.42], [1.0, 1.5], [bedF, 1.52], [bedF, floorY], [bedR, floorY]],
   });
-  b.liner(fz, wy, wr + 0.1, W - 0.1); b.liner(rz, wy, wr + 0.1, W - 0.1);
-  // Kabine
-  const cab: [number, number][] = [[-0.55, 1.48], [0.85, 1.5], [0.25, 2.38], [-0.42, 2.42], [-0.6, 2.32]];
-  b.shell({ z0: -0.6, z1: 0.85, bottom: 1.48, width: W - 0.12, m: paint, top: [[0.25, 2.38], [-0.42, 2.42], [-0.6, 2.32]], bevel: 0.08 });
-  b.sideGlass([[-0.48, 1.68], [0.6, 1.68], [0.17, 2.28], [-0.4, 2.3]], W - 0.08);
-  b.pane(0.82, 1.58, 0.26, 2.36, W - 0.3);
-  b.pane(-0.6, 1.62, -0.6, 2.26, W - 0.5);
-  void cab;
-  // Ladefläche: Boden, Bordwände, Heckklappe
-  b.box(W - 0.3, 0.04, 1.85, M.dark(), 0, 1.44, -1.55);
-  for (const s of [-1, 1]) b.box(0.08, 0.14, 1.95, paint, s * (W / 2 - 0.08), 1.53, -1.55);
-  b.box(W - 0.15, 0.14, 0.08, paint, 0, 1.53, -2.5);
-  // Front: Grill, Scheinwerfer, Blinker, Stoßstange, Rammbügel
-  b.box(1.3, 0.42, 0.06, M.plastic(), 0, 1.05, 2.68);
-  for (let i = 0; i < 4; i++) b.box(1.26, 0.03, 0.04, M.chrome(), 0, 0.9 + i * 0.1, 2.71);
+  b.liner(fz, wy, wr + 0.08, W - 0.1); b.liner(rz, wy, wr + 0.08, W - 0.1);
+  // kurze Einzelkabine
+  b.shell({ z0: bedF, z1: 1.02, bottom: 1.48, width: W - 0.14, m: paint, bevel: 0.06, top: [[1.02, 1.52], [0.4, 2.3], [-0.3, 2.33], [bedF, 2.25]] });
+  b.pane(0.99, 1.58, 0.42, 2.25, W - 0.45);
+  b.pane(bedF, 1.68, bedF, 2.16, W - 0.8);
+  b.sideGlass([[-0.32, 1.68], [0.82, 1.68], [0.36, 2.22], [-0.3, 2.24]], W - 0.08);
+  // Ladefläche: Bordwände, Boden, Heckklappe
+  const bedLen = bedF - bedR, bedMid = (bedF + bedR) / 2;
   for (const s of [-1, 1]) {
-    b.box(0.32, 0.2, 0.06, M.head(), s * 0.85, 1.1, 2.69);
-    b.box(0.36, 0.24, 0.04, M.chrome(), s * 0.85, 1.1, 2.67);
-    b.box(0.18, 0.08, 0.05, M.amber(), s * 0.85, 0.9, 2.69);
+    b.box(0.09, railY - floorY, bedLen, paint, s * (W / 2 - 0.045), (floorY + railY) / 2, bedMid);
+    b.box(0.13, 0.04, bedLen, M.dark(), s * (W / 2 - 0.045), railY + 0.02, bedMid);
+    for (const z of [bedF - 0.6, bedMid, bedR + 0.5]) b.box(0.02, railY - floorY - 0.1, 0.05, M.dark(), s * (W / 2 + 0.005), (floorY + railY) / 2, z);
   }
-  b.rbox(2.35, 0.26, 0.28, 0.06, M.steel(), 0, 0.68, 2.62);
-  const bar = M.dark();
-  for (const s of [-0.6, 0.6]) b.tube([s, 0.7, 2.78], [s, 1.35, 2.82], 0.06, bar);
-  b.tube([-0.6, 1.35, 2.82], [0.6, 1.35, 2.82], 0.06, bar);
-  b.tube([-1.0, 0.8, 2.78], [1.0, 0.8, 2.78], 0.06, bar);
-  b.roundLight(-0.35, 1.48, 2.85, 0.09, 1); b.roundLight(0.35, 1.48, 2.85, 0.09, 1);
-  // Heck
-  for (const s of [-1, 1]) b.box(0.2, 0.36, 0.06, M.tail(), s * (W / 2 - 0.2), 1.18, -2.64);
-  b.rbox(2.2, 0.2, 0.22, 0.05, M.steel(), 0, 0.68, -2.62);
-  b.cyl(0.05, 0.4, M.steel(), 0.7, 0.55, -2.55, 'z', 8);
-  // Seitendetails: Türfuge, Griff, Spiegel, Trittbrett, Tankdeckel
+  b.box(W - 0.18, 0.03, bedLen - 0.1, M.wood(), 0, floorY + 0.02, bedMid);
+  b.box(W - 0.04, railY - floorY + 0.04, 0.09, paint, 0, (floorY + railY) / 2, bedR + 0.02);
+  // Waffensockel: Rohrgestell mit Plattform mitten auf der Ladefläche
+  const gz = -1.6, gy = 2.12;
+  b.cyl(0.14, gy - floorY, M.steel(), 0, (floorY + gy) / 2, gz, 'y', 12);
+  for (const [dx, dz] of [[-0.55, 0.45], [0.55, 0.45], [-0.55, -0.45], [0.55, -0.45]] as const) b.tube([dx, floorY + 0.04, gz + dz], [dx * 0.2, gy - 0.15, gz + dz * 0.2], 0.04, M.dark());
+  b.box(0.9, 0.05, 0.9, M.dark(), 0, gy - 0.12, gz);
+  // Überrollbügel mit Haltegriffen für die Schützen
   for (const s of [-1, 1]) {
-    const x = s * (W / 2 + 0.005);
-    b.box(0.01, 0.75, 0.025, M.liner(), x, 1.25, 0.82);
-    b.box(0.01, 0.75, 0.025, M.liner(), x, 1.25, -0.58);
-    b.box(0.03, 0.05, 0.18, M.chrome(), x + s * 0.01, 1.4, -0.35);
-    b.mirror(s * (W / 2 + 0.05), 1.85, 0.6, paint);
-    b.box(0.25, 0.05, 1.1, M.steel(), s * (W / 2 + 0.05), 0.55, 0.12);
-    b.cyl(0.07, 0.02, M.dark(), x, 1.3, -1.9, 'x', 12);
+    b.tube([s * (W / 2 - 0.1), railY, bedF - 0.12], [s * 0.82, 2.5, bedF - 0.15], 0.05, M.dark());
+    b.tube([s * 0.82, 2.5, bedF - 0.15], [s * (W / 2 - 0.1), railY, bedF - 0.8], 0.045, M.dark());
   }
-  // Dachlampen und Antenne
-  b.box(1.4, 0.08, 0.14, M.dark(), 0, 2.48, -0.1);
-  for (let i = 0; i < 4; i++) b.roundLight(-0.51 + i * 0.34, 2.58, -0.05, 0.065, 1, M.amber());
-  b.tube([0.95, 2.3, -0.5], [0.95, 3.4, -0.6], 0.01, M.dark());
-  // Ladung: Ersatzrad und Kanister
-  b.spare(0.62, 1.56, -1.0, 0.42, 0.26, 'y');
-  b.jerrycan(-0.82, 1.7, -2.2, 0x5a6a3a, 0.1);
-  b.jerrycan(-0.82, 1.7, -1.8, 0x8a2a1a, -0.05);
-  // Räder
+  b.tube([-0.82, 2.5, bedF - 0.15], [0.82, 2.5, bedF - 0.15], 0.05, M.dark());
+  for (const s of [-1, 1]) b.roundLight(s * 0.45, 2.6, bedF - 0.1, 0.08, 1);
+  // Ladung: Ersatzrad, Kanister, Munitionskisten, Plane
+  b.spare(0.65, floorY + 0.38, -2.35, 0.36, 0.22, 'x');
+  b.jerrycan(-0.82, floorY + 0.25, -0.75, 0x5a6a3a);
+  b.jerrycan(-0.82, floorY + 0.25, -1.0, 0x8a2a1a, 0.05);
+  b.box(0.45, 0.25, 0.3, M.matte(0x4a5232), -0.55, floorY + 0.15, -2.45);
+  b.box(0.45, 0.25, 0.3, M.matte(0x4a5232), -0.5, floorY + 0.4, -2.42).rotation.y = 0.15;
+  b.box(1.6, 0.12, 0.45, M.canvas(), 0, 2.4, -0.15);
+  // Schnorchel an der rechten A-Säule, Antenne
+  b.tube([1.1, 1.2, 1.0], [1.1, 2.3, 0.85], 0.06, blk);
+  b.box(0.16, 0.12, 0.2, blk, 1.1, 2.33, 0.87);
+  b.tube([-1.0, 1.55, -0.4], [-1.08, 3.3, -0.5], 0.012, M.dark());
+  // Kotflügelverbreiterungen
+  for (const s of [-1, 1]) for (const z of [fz, rz]) {
+    const f = b.add(new THREE.TorusGeometry(wr + 0.12, 0.06, 6, 20, Math.PI), blk, s * (W / 2 + 0.01), wy, z);
+    f.rotation.y = Math.PI / 2;
+    f.scale.set(1, 1, 1.5);
+  }
+  // Seiten: Türfuge, Griff, Spiegel, Trittbrett
   for (const s of [-1, 1]) {
-    b.wheel(s * 0.98, wy, fz, wr, 0.4, { front: true, offroad: true, spokes: 6 });
-    b.wheel(s * 0.98, wy, rz, wr, 0.4, { front: false, offroad: true, spokes: 6 });
-    b.box(0.3, 0.35, 0.02, M.plastic(), s * 0.98, 0.42, rz - wr - 0.12);
+    const x = s * (W / 2 + 0.01);
+    for (const z of [0.95, -0.38]) b.box(0.01, 0.9, 0.025, M.liner(), x, 1.3, z);
+    b.box(0.03, 0.05, 0.16, M.dark(), x + s * 0.01, 1.4, -0.15);
+    b.mirror(s * (W / 2 - 0.02), 1.75, 0.9, M.dark());
+    b.box(0.22, 0.05, 1.5, M.dark(), s * (W / 2 + 0.02), 0.72, 0.28);
   }
-  return { wheels: b.wheels, turretZ: -1.55, turretY: 1.62 };
+  // Front: Gittergrill, Scheinwerfer, Stoßstange, großer Rammbügel
+  b.box(1.3, 0.38, 0.05, M.plastic(), 0, 1.08, 2.76);
+  for (let i = 0; i < 4; i++) b.box(1.26, 0.04, 0.04, M.dark(), 0, 0.95 + i * 0.09, 2.79);
+  for (const s of [-1, 1]) {
+    b.box(0.34, 0.2, 0.05, M.head(), s * 0.84, 1.12, 2.74);
+    b.box(0.38, 0.24, 0.03, M.dark(), s * 0.84, 1.12, 2.72);
+    b.box(0.16, 0.07, 0.05, M.amber(), s * 0.84, 0.94, 2.74);
+  }
+  b.rbox(2.25, 0.24, 0.26, 0.05, M.steel(), 0, 0.76, 2.7);
+  const bar = blk;
+  for (const s of [-0.62, 0.62]) b.tube([s, 0.72, 2.85], [s, 1.45, 2.9], 0.06, bar);
+  b.tube([-0.62, 1.45, 2.9], [0.62, 1.45, 2.9], 0.06, bar);
+  b.tube([-1.05, 0.85, 2.86], [1.05, 0.85, 2.86], 0.06, bar);
+  for (const s of [-1, 1]) b.tube([s * 0.62, 1.45, 2.9], [s * 1.0, 1.05, 2.8], 0.05, bar);
+  // Heck: Leuchten, Nummernschild, Stoßstange
+  for (const s of [-1, 1]) b.box(0.16, 0.3, 0.05, M.tail(), s * 0.98, 1.55, bedR - 0.07);
+  b.box(0.5, 0.13, 0.02, M.cream(), 0, 1.05, bedR - 0.07);
+  b.rbox(2.2, 0.2, 0.22, 0.05, M.steel(), 0, 0.8, bedR - 0.04);
+  // Räder: Geländereifen auf Stahlfelgen
+  for (const s of [-1, 1]) {
+    b.wheel(s * 1.0, wy, fz, wr, 0.42, { front: true, offroad: true, spokes: 6 });
+    b.wheel(s * 1.0, wy, rz, wr, 0.42, { front: false, offroad: true, spokes: 6 });
+    b.box(0.3, 0.32, 0.02, M.plastic(), s * 1.0, 0.45, rz - wr - 0.12);
+  }
+  return { wheels: b.wheels, turretZ: gz, turretY: gy };
 }
 
 // ---------- Sandfloh: Rohrrahmen-Wüstenbuggy mit langem Federweg ----------
@@ -435,14 +546,14 @@ export function buildBrummbaer(root: THREE.Group, color: number): ModelResult {
   for (const s of [-0.55, 0.55]) b.box(0.18, 0.3, 6.6, M.dark(), s, 0.95, -0.1);
   for (const z of [2.6, 1.0, -0.4, -1.8, -3.1]) b.box(1.3, 0.16, 0.14, M.dark(), 0, 0.95, z);
   // Motorhaube und Kotflügel vorn
-  b.shell({ z0: 1.1, z1: 3.2, bottom: 1.0, width: 1.5, m: paint, top: [[3.3, 1.2], [3.25, 1.95], [3.05, 2.05], [1.1, 2.12]], bevel: 0.08 });
+  b.shell({ round: 0.7, z0: 1.1, z1: 3.2, bottom: 1.0, width: 1.5, m: paint, top: [[3.3, 1.2], [3.25, 1.95], [3.05, 2.05], [1.1, 2.12]], bevel: 0.08 });
   for (const s of [-1, 1]) {
     const z0 = axles[0];
-    b.shell({ x: s * 1.0, z0: z0 - 1.0, z1: z0 + 1.15, bottom: wy - 0.05, width: 0.66, m: paint, bevel: 0.05,
+    b.shell({ round: 0.7, x: s * 1.0, z0: z0 - 1.0, z1: z0 + 1.15, bottom: wy - 0.05, width: 0.66, m: paint, bevel: 0.05,
       arches: [[z0, wy, wr + 0.1]], top: [[z0 + 1.15, wy + 0.35], [z0 + 0.7, wy + wr + 0.22], [z0 - 0.7, wy + wr + 0.22], [z0 - 1.0, wy + 0.5]] });
   }
   // Fahrerhaus
-  b.shell({ z0: -0.15, z1: 1.3, bottom: 1.05, width: W, m: paint, top: [[1.3, 2.15], [1.15, 3.1], [1.0, 3.2], [-0.15, 3.2]], bevel: 0.09 });
+  b.shell({ round: 0.7, z0: -0.15, z1: 1.3, bottom: 1.05, width: W, m: paint, top: [[1.3, 2.15], [1.15, 3.1], [1.0, 3.2], [-0.15, 3.2]], bevel: 0.09 });
   b.sideGlass([[0.05, 2.3], [1.05, 2.3], [1.0, 3.0], [0.05, 3.0]], W + 0.02);
   b.pane(1.28, 2.25, 1.14, 3.05, W - 0.35);
   for (const s of [-1, 1]) {
@@ -555,20 +666,20 @@ export function buildZischer(root: THREE.Group, color: number): ModelResult {
   return { wheels: b.wheels, turretZ: -0.55, turretY: 1.42 };
 }
 
-// ---------- Wüstenwolf: breiter, flacher Militär-Geländewagen mit Tarnlack ----------
+// ---------- Wüstenwolf: breiter Militär-Geländewagen mit durchgehendem Aufbau und dunkelgrünem Tarnlack ----------
 let camoTex: THREE.CanvasTexture | null = null;
 function camo(): THREE.CanvasTexture {
   if (camoTex) return camoTex;
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#c2a676';
+  g.fillStyle = '#3a4829';
   g.fillRect(0, 0, 512, 512);
-  // unregelmäßige Tarnflecken in Braun und Oliv
-  for (const [col, n] of [['#8a6a44', 16], ['#6b6a45', 12], ['#3f3528', 7]] as const) {
+  // unregelmäßige Tarnflecken in dunklem Wald- und Olivgrün, wenig Erdbraun, fast schwarze Schatten
+  for (const [col, n] of [['#4d5c33', 16], ['#2b3620', 14], ['#45402d', 6], ['#1b2015', 8]] as const) {
     g.fillStyle = col;
     for (let i = 0; i < n; i++) {
-      const cx = Math.random() * 512, cy = Math.random() * 512, r = 30 + Math.random() * 50;
+      const cx = Math.random() * 512, cy = Math.random() * 512, r = 28 + Math.random() * 48;
       g.beginPath();
       for (let k = 0; k <= 14; k++) {
         const a = (k / 14) * Math.PI * 2, rr = r * (0.6 + Math.random() * 0.6);
@@ -578,9 +689,9 @@ function camo(): THREE.CanvasTexture {
       g.fill();
     }
   }
-  // Staub und Kratzer darüber
-  for (let i = 0; i < 4000; i++) {
-    g.fillStyle = `rgba(200,180,140,${Math.random() * 0.15})`;
+  // leichter Staub darüber
+  for (let i = 0; i < 3000; i++) {
+    g.fillStyle = `rgba(150,145,110,${Math.random() * 0.1})`;
     g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
   }
   camoTex = new THREE.CanvasTexture(c);
@@ -592,24 +703,25 @@ function camo(): THREE.CanvasTexture {
 
 export function buildWuestenwolf(root: THREE.Group): ModelResult {
   const b = new Builder(root);
-  const paint = mat('camo', () => new THREE.MeshStandardMaterial({ color: 0xffffff, map: camo(), roughness: 0.85, metalness: 0.15 }));
+  const paint = mat('camo', () => Wx(new THREE.MeshStandardMaterial({ color: 0xffffff, map: camo(), roughness: 0.85, metalness: 0.15 }), 0.2, 0.1));
   const W = 2.55, wr = 0.62, wy = 0.62, fz = 1.75, rz = -1.65;
   // breite, flache Wanne mit schräger Haube und kantigem Heck
-  b.shell({
+  b.shell({ round: 0.5,
     z0: -2.45, z1: 2.4, bottom: 0.7, width: W, m: paint, bevel: 0.05,
     arches: [[fz, wy, wr + 0.14], [rz, wy, wr + 0.14]],
     top: [[2.55, 0.9], [2.55, 1.32], [2.3, 1.42], [0.75, 1.62], [0.55, 1.62], [-2.45, 1.55]],
   });
   b.liner(fz, wy, wr + 0.14, W - 0.1); b.liner(rz, wy, wr + 0.14, W - 0.1);
-  // Kabine: flaches Dach, steile Frontscheibe in zwei Teilen
-  b.shell({ z0: -1.25, z1: 0.75, bottom: 1.55, width: W - 0.2, m: paint, bevel: 0.05, top: [[0.62, 2.42], [-1.25, 2.42]] });
+  // Aufbau: flaches Dach, durchgehend bis ans Heck, steile Frontscheibe in zwei Teilen
+  b.shell({ round: 0.5, z0: -2.45, z1: 0.75, bottom: 1.55, width: W - 0.2, m: paint, bevel: 0.05, top: [[0.62, 2.42], [-2.45, 2.42]] });
   for (const s of [-1, 1]) b.pane(0.74, 1.66, 0.63, 2.34, (W - 0.6) / 2, 0.06).position.x = s * (W - 0.6) / 4 + s * 0.04;
   b.box(0.08, 0.75, 0.06, paint, 0, 2.0, 0.73);
   b.sideGlass([[-1.05, 1.82], [0.52, 1.82], [0.55, 2.3], [-1.05, 2.3]], W - 0.16);
+  b.sideGlass([[-2.25, 1.9], [-1.3, 1.9], [-1.3, 2.3], [-2.25, 2.3]], W - 0.16);
   // Türen mit Fugen und Griffen, Türsäulen
   for (const s of [-1, 1]) {
     const x = s * ((W - 0.2) / 2 + 0.005);
-    for (const z of [0.58, -0.25, -1.1]) b.box(0.01, 0.8, 0.03, M.liner(), x, 1.95, z);
+    for (const z of [0.58, -0.25, -1.1, -2.35]) b.box(0.01, 0.8, 0.03, M.liner(), x, 1.95, z);
     b.box(0.03, 0.05, 0.16, M.dark(), x + s * 0.01, 1.75, 0.1);
     b.box(0.03, 0.05, 0.16, M.dark(), x + s * 0.01, 1.75, -0.75);
     b.mirror(s * (W / 2 + 0.05), 2.0, 0.55, M.dark());
@@ -630,13 +742,31 @@ export function buildWuestenwolf(root: THREE.Group): ModelResult {
   }
   b.box(2.3, 0.22, 0.2, M.dark(), 0, 0.78, 2.6);
   b.cyl(0.14, 0.7, M.steel(), 0, 0.9, 2.72, 'x', 12);
-  // Heck: Leuchten, Ersatzrad hochkant, Kanister
+  // Dachrippen und Dachgepäckträger auf dem langen Dach
+  for (const z of [-1.2, -1.6, -2.0]) b.box(W - 0.35, 0.04, 0.06, M.dark(), 0, 2.45, z);
+  for (const s of [-1, 1]) b.box(0.05, 0.1, 1.2, M.dark(), s * (W / 2 - 0.25), 2.48, -1.65);
+  // Heck: Hecktür mit Fugen, Fenster, Griff, Leuchten
+  b.box(0.03, 0.85, 0.02, M.liner(), 0.95, 1.95, -2.48);
+  b.box(0.03, 0.85, 0.02, M.liner(), -0.95, 1.95, -2.48);
+  b.box(1.9, 0.03, 0.02, M.liner(), 0, 2.37, -2.48);
+  b.box(0.75, 0.36, 0.03, M.glass(), -0.5, 2.1, -2.485);
+  b.box(0.18, 0.05, 0.05, M.dark(), -0.5, 1.75, -2.5);
   for (const s of [-1, 1]) b.box(0.22, 0.18, 0.05, M.tail(), s * 1.0, 1.25, -2.48);
-  b.spare(0.55, 1.1, -2.65, 0.48, 0.3, 'z');
-  b.jerrycan(-0.6, 1.1, -2.62, 0x5a6a3a);
+  // Ersatzrad an der Hecktür: Halterung, Reifen mit Felge, Radmuttern und Schutzhaube
+  const spX = 0.45, spY = 1.65, spZ = -2.78, spR = 0.5;
+  b.box(0.12, 0.7, 0.12, M.dark(), spX, spY, -2.52);
+  b.box(0.5, 0.1, 0.1, M.dark(), spX, spY + 0.25, -2.52);
+  b.cyl(0.09, 0.3, M.dark(), spX, spY, -2.62, 'z', 10);
+  b.spare(spX, spY, spZ, spR, 0.34, 'z');
+  b.cyl(0.18, 0.06, M.dark(), spX, spY, spZ - 0.15, 'z', 16);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    b.cyl(0.025, 0.05, M.steel(), spX + Math.cos(a) * 0.22, spY + Math.sin(a) * 0.22, spZ - 0.15, 'z', 6);
+  }
+  b.jerrycan(-0.6, 1.1, -2.62, 0x3e4a2a);
   b.box(2.3, 0.18, 0.18, M.dark(), 0, 0.78, -2.5);
-  // Antennen hinten
-  for (const s of [-1, 1]) b.tube([s * 1.05, 1.6, -2.2], [s * 1.12, 3.6, -2.3], 0.012, M.dark());
+  // Antennen an den hinteren Dachecken
+  for (const s of [-1, 1]) b.tube([s * 1.0, 2.42, -2.3], [s * 1.07, 4.3, -2.4], 0.012, M.dark());
   // Räder: breite Geländereifen, Beadlock-Felgen
   for (const s of [-1, 1]) {
     b.wheel(s * 1.12, wy, fz, wr, 0.48, { front: true, offroad: true, spokes: 8, rim: M.dark() });
@@ -646,20 +776,20 @@ export function buildWuestenwolf(root: THREE.Group): ModelResult {
   return { wheels: b.wheels, turretZ: -0.35, turretY: 2.48 };
 }
 
-// ---------- Dünenhai: langer Wüstenbuggy mit Rohrrahmen und GFK-Hülle ----------
+// ---------- Dünenhai: schwarzer Top-Buggy mit Rohrrahmen und Langhub-Federung ----------
 export function buildDuenenhai(root: THREE.Group, color: number): ModelResult {
   const b = new Builder(root);
   const paint = M.paint(color);
-  const white = M.cream();
+  const trim = M.steel(); // dünne Silberlinien auf dem schwarzen Lack
   const tube = M.dark();
   const fz = 1.95, rz = -1.75, wr = 0.7;
   // flache Bodenwanne und flacher Bug
-  b.shell({ z0: -2.0, z1: 1.6, bottom: 0.75, width: 1.5, m: M.steel(), bevel: 0.04, top: [[1.9, 0.95], [1.6, 1.05], [-2.0, 1.05]] });
-  b.shell({ z0: 1.0, z1: 2.7, bottom: 0.95, width: 1.65, m: paint, bevel: 0.06, top: [[2.85, 1.05], [2.6, 1.22], [1.0, 1.42]] });
+  b.shell({ z0: -2.0, z1: 1.6, bottom: 0.72, width: 1.72, m: M.steel(), bevel: 0.04, top: [[1.9, 0.95], [1.6, 1.05], [-2.0, 1.05]] });
+  b.shell({ z0: 1.0, z1: 2.7, bottom: 0.92, width: 1.8, m: paint, bevel: 0.06, top: [[2.85, 1.05], [2.6, 1.22], [1.0, 1.42]] });
   // Seitenhülle mit Zierstreifen
   for (const s of [-1, 1]) {
-    b.shell({ x: s * 0.8, z0: -1.4, z1: 1.0, bottom: 0.85, width: 0.12, m: paint, bevel: 0.02, top: [[1.0, 1.35], [-1.4, 1.5]] });
-    b.box(0.13, 0.08, 2.3, white, s * 0.8, 1.2, -0.2);
+    b.shell({ x: s * 0.88, z0: -1.4, z1: 1.0, bottom: 0.8, width: 0.18, m: paint, bevel: 0.02, top: [[1.0, 1.35], [-1.4, 1.5]] });
+    b.box(0.2, 0.05, 2.3, trim, s * 0.88, 1.2, -0.2);
   }
   // Heckmotor unter Gitterabdeckung, große Hutze auf dem Dach
   b.rbox(1.1, 0.55, 1.0, 0.06, M.steel(), 0, 1.25, -1.55);
@@ -669,16 +799,47 @@ export function buildDuenenhai(root: THREE.Group, color: number): ModelResult {
   // Käfig
   const P = (x: number, y: number, z: number): [number, number, number] => [x, y, z];
   for (const s of [-1, 1]) {
-    b.tube(P(s * 0.75, 1.05, -0.9), P(s * 0.62, 2.28, -0.75), 0.055, tube);
-    b.tube(P(s * 0.62, 2.28, -0.75), P(s * 0.58, 2.26, 0.55), 0.055, tube);
-    b.tube(P(s * 0.58, 2.26, 0.55), P(s * 0.78, 1.38, 1.2), 0.055, tube);
-    b.tube(P(s * 0.62, 2.28, -0.75), P(s * 0.6, 1.4, -2.0), 0.05, tube);
-    b.tube(P(s * 0.6, 1.4, -2.0), P(s * 0.6, 0.95, -2.2), 0.05, tube);
-    b.tube(P(s * 0.78, 1.38, 1.2), P(s * 0.7, 1.1, 2.6), 0.045, tube);
+    b.tube(P(s * 0.75, 1.05, -0.9), P(s * 0.62, 2.28, -0.75), 0.085, tube);
+    b.tube(P(s * 0.62, 2.28, -0.75), P(s * 0.58, 2.26, 0.55), 0.085, tube);
+    b.tube(P(s * 0.58, 2.26, 0.55), P(s * 0.78, 1.38, 1.2), 0.085, tube);
+    b.tube(P(s * 0.62, 2.28, -0.75), P(s * 0.6, 1.4, -2.0), 0.078, tube);
+    b.tube(P(s * 0.6, 1.4, -2.0), P(s * 0.6, 0.95, -2.2), 0.078, tube);
+    b.tube(P(s * 0.78, 1.38, 1.2), P(s * 0.7, 1.1, 2.6), 0.07, tube);
   }
-  b.tube(P(-0.62, 2.28, -0.75), P(0.62, 2.28, -0.75), 0.055, tube);
-  b.tube(P(-0.58, 2.26, 0.55), P(0.58, 2.26, 0.55), 0.055, tube);
-  b.tube(P(-0.6, 1.4, -2.0), P(0.6, 1.4, -2.0), 0.05, tube);
+  b.tube(P(-0.62, 2.28, -0.75), P(0.62, 2.28, -0.75), 0.085, tube);
+  b.tube(P(-0.58, 2.26, 0.55), P(0.58, 2.26, 0.55), 0.085, tube);
+  b.tube(P(-0.6, 1.4, -2.0), P(0.6, 1.4, -2.0), 0.078, tube);
+  // Kreuzstreben im Dach und hinter den Sitzen: macht den Käfig sichtbar steif
+  b.tube(P(-0.62, 2.28, -0.75), P(0.58, 2.26, 0.55), 0.06, tube);
+  b.tube(P(-0.62, 2.28, -0.75), P(0.75, 1.05, -0.9), 0.06, tube);
+  b.tube(P(0.62, 2.28, -0.75), P(-0.75, 1.05, -0.9), 0.06, tube);
+  // Knotenbleche an den Käfigecken
+  for (const s of [-1, 1]) for (const z of [-0.75, 0.55]) b.box(0.08, 0.22, 0.22, trim, s * (z < 0 ? 0.62 : 0.58), 2.18, z);
+  // Querlenker oben und unten zu jedem Rad (Doppel-A-Arm) aus dickem Rohr
+  for (const s of [-1, 1]) {
+    for (const [wx, wz] of [[1.2, fz], [1.25, rz]] as const) {
+      for (const y of [0.55, 0.92]) {
+        b.tube(P(s * 0.72, y, wz + 0.4), P(s * (wx - 0.28), y + 0.05, wz), 0.05, tube);
+        b.tube(P(s * 0.72, y, wz - 0.4), P(s * (wx - 0.28), y + 0.05, wz), 0.05, tube);
+      }
+      b.box(0.14, 0.5, 0.22, M.steel(), s * (wx - 0.28), 0.75, wz); // Radträger
+    }
+  }
+  // Rammbügel vorn und hinten, Seitenschweller-Rohre zwischen den Rädern, Unterfahrschutz
+  b.tube(P(-0.85, 0.95, 2.95), P(0.85, 0.95, 2.95), 0.08, tube);
+  b.tube(P(-0.7, 0.6, 3.0), P(0.7, 0.6, 3.0), 0.07, tube);
+  b.tube(P(-1.0, 0.75, -2.45), P(1.0, 0.75, -2.45), 0.08, tube);
+  for (const s of [-1, 1]) {
+    b.tube(P(s * 0.85, 0.95, 2.95), P(s * 0.7, 1.05, 2.4), 0.07, tube);
+    b.tube(P(s * 0.7, 0.6, 3.0), P(s * 0.85, 0.95, 2.95), 0.07, tube);
+    b.tube(P(s * 0.5, 0.6, 3.0), P(s * 0.5, 0.75, 2.5), 0.06, tube);
+    b.tube(P(s * 1.0, 0.75, -2.45), P(s * 0.75, 1.0, -2.0), 0.07, tube);
+    b.tube(P(s * 1.02, 0.72, 1.05), P(s * 1.02, 0.72, -1.05), 0.075, tube);
+    b.tube(P(s * 1.02, 0.72, 1.05), P(s * 0.86, 0.85, 1.05), 0.06, tube);
+    b.tube(P(s * 1.02, 0.72, -1.05), P(s * 0.86, 0.85, -1.05), 0.06, tube);
+  }
+  b.box(1.3, 0.06, 1.0, M.steel(), 0, 0.62, 2.35);
+  b.box(1.4, 0.06, 1.6, M.steel(), 0, 0.68, -0.4);
   // Netzfenster an den Seiten
   for (const s of [-1, 1]) {
     for (let i = 0; i < 5; i++) b.tube(P(s * 0.66, 1.5 + i * 0.14, -0.7), P(s * 0.66, 1.5 + i * 0.14, 0.45), 0.012, M.plastic());
@@ -711,63 +872,147 @@ export function buildDuenenhai(root: THREE.Group, color: number): ModelResult {
     b.wheel(s * 1.2, 0.7, fz, wr, 0.5, { front: true, offroad: true, spokes: 6, rim: M.chrome() });
     b.wheel(s * 1.25, 0.7, rz, wr, 0.55, { front: false, offroad: true, spokes: 6, rim: M.chrome() });
   }
-  return { wheels: b.wheels, turretZ: -1.55, turretY: 1.95 };
+  return { wheels: b.wheels, turretZ: -1.55, turretY: 1.95, travel: 0.32 };
+}
+// ---------- Kirschbock: kantiger Luxus-Geländewagen in Hellrot mit silbernen Anbauteilen ----------
+export function buildKirschbock(root: THREE.Group, color: number): ModelResult {
+  const b = new Builder(root);
+  const paint = M.gloss(color);
+  const silver = M.silver();
+  const W = 2.2, wr = 0.52, wy = 0.52, fz = 1.5, rz = -1.45;
+  // Unterbau: senkrechte Seiten, flache, waagerechte Haube
+  b.shell({ round: 0.45,
+    z0: -2.4, z1: 2.4, bottom: 0.5, width: W, m: paint, bevel: 0.04,
+    arches: [[fz, wy, wr + 0.1], [rz, wy, wr + 0.1]],
+    top: [[2.46, 0.62], [2.46, 1.3], [2.38, 1.36], [0.95, 1.38], [-2.4, 1.38]],
+  });
+  b.liner(fz, wy, wr + 0.1, W - 0.1); b.liner(rz, wy, wr + 0.1, W - 0.1);
+  // Kastenaufbau: fast senkrechte Frontscheibe, flaches Dach, senkrechtes Heck
+  b.shell({ round: 0.45, z0: -2.4, z1: 0.95, bottom: 1.32, width: W - 0.08, m: paint, bevel: 0.04, top: [[0.95, 1.38], [0.76, 2.3], [-2.34, 2.32], [-2.4, 2.26]] });
+  b.pane(0.94, 1.44, 0.78, 2.24, W - 0.4, 0.05);
+  // Seitenfenster: vorne, hinten, Heckfenster seitlich
+  b.sideGlass([[-0.15, 1.52], [0.74, 1.52], [0.6, 2.18], [-0.15, 2.18]], W - 0.04);
+  b.sideGlass([[-1.25, 1.52], [-0.27, 1.52], [-0.27, 2.18], [-1.25, 2.18]], W - 0.04);
+  b.sideGlass([[-2.2, 1.52], [-1.37, 1.52], [-1.37, 2.18], [-2.2, 2.18]], W - 0.04);
+  // Dachkante als Regenrinne
+  for (const s of [-1, 1]) b.box(0.04, 0.04, 3.2, M.dark(), s * (W / 2 - 0.02), 2.3, -0.75);
+  // eckige Kotflügelverbreiterungen und Blinker oben auf den vorderen Kotflügeln
+  for (const s of [-1, 1]) {
+    for (const z of [fz, rz]) {
+      b.box(0.08, 0.06, 1.4, paint, s * (W / 2 + 0.03), 1.18, z);
+      b.box(0.08, 0.5, 0.06, paint, s * (W / 2 + 0.03), 0.95, z + 0.68);
+      b.box(0.08, 0.5, 0.06, paint, s * (W / 2 + 0.03), 0.95, z - 0.68);
+    }
+    b.box(0.22, 0.1, 0.2, M.amber(), s * 0.88, 1.43, 2.25);
+    b.box(0.24, 0.03, 0.22, silver, s * 0.88, 1.38, 2.25);
+  }
+  // Türen: Fugen, außenliegende Scharniere, silberne Griffe, Spiegel
+  for (const s of [-1, 1]) {
+    const x = s * (W / 2 + 0.005);
+    for (const z of [0.9, -0.21, -1.31]) b.box(0.01, 1.4, 0.025, M.liner(), x, 1.55, z);
+    for (const y of [1.15, 1.95]) b.box(0.05, 0.12, 0.08, M.dark(), x + s * 0.02, y, 0.86);
+    b.box(0.04, 0.06, 0.2, silver, x + s * 0.02, 1.25, 0.3);
+    b.box(0.04, 0.06, 0.2, silver, x + s * 0.02, 1.25, -0.8);
+    b.mirror(s * (W / 2 + 0.02), 1.72, 0.78, paint);
+  }
+  // Front: Grill mit drei silbernen Querstreben, runde Scheinwerfer
+  b.box(1.0, 0.42, 0.05, M.plastic(), 0, 1.05, 2.47);
+  for (let i = 0; i < 3; i++) b.box(0.98, 0.05, 0.05, silver, 0, 0.92 + i * 0.13, 2.5);
+  b.box(1.06, 0.48, 0.03, silver, 0, 1.05, 2.455);
+  for (const s of [-1, 1]) b.roundLight(s * 0.72, 1.06, 2.48, 0.15, 1);
+  // silberne Frontstoßstange, um die Ecken bis zu den Radkästen gezogen
+  b.rbox(2.24, 0.3, 0.32, 0.07, silver, 0, 0.66, 2.52);
+  for (const s of [-1, 1]) {
+    b.box(0.14, 0.3, 0.34, silver, s * 1.06, 0.66, 2.26);
+    b.cyl(0.06, 0.06, M.head(), s * 0.75, 0.66, 2.69, 'z', 12); // Nebelscheinwerfer
+    b.box(0.08, 0.08, 0.1, M.dark(), s * 0.5, 0.5, 2.68); // Abschleppöse
+  }
+  b.box(1.4, 0.05, 0.1, M.plastic(), 0, 0.78, 2.69);
+  // silberne untere Seitenschürzen zwischen den Rädern mit Trittfläche
+  const skirtZ0 = rz + wr + 0.14, skirtZ1 = fz - wr - 0.14;
+  for (const s of [-1, 1]) {
+    const len = skirtZ1 - skirtZ0, zc = (skirtZ0 + skirtZ1) / 2;
+    b.rbox(0.16, 0.24, len, 0.04, silver, s * (W / 2 + 0.04), 0.64, zc);
+    b.box(0.2, 0.025, len - 0.1, M.plastic(), s * (W / 2 + 0.06), 0.77, zc);
+    // Schürzenstücke vor und hinter den Rädern
+    b.box(0.14, 0.24, 0.16, silver, s * (W / 2 + 0.03), 0.64, fz + wr + 0.2);
+    b.box(0.14, 0.24, 0.16, silver, s * (W / 2 + 0.03), 0.64, rz - wr - 0.2);
+  }
+  // Heck: seitlich angeschlagene Hecktür mit Ersatzrad, hohe Rückleuchten
+  b.pane(-2.4, 1.55, -2.4, 2.15, W - 0.7, 0.03);
+  b.box(0.01, 1.5, 0.03, M.liner(), 0.95, 1.55, -2.41);
+  for (const s of [-1, 1]) {
+    b.box(0.18, 0.5, 0.05, M.tail(), s * 0.96, 1.0, -2.42);
+    b.box(0.18, 0.1, 0.05, M.amber(), s * 0.96, 1.3, -2.42);
+  }
+  b.spare(-0.05, 1.3, -2.58, 0.48, 0.28, 'z');
+  b.cyl(0.36, 0.06, paint, -0.05, 1.3, -2.73, 'z', 24); // Radabdeckung in Wagenfarbe
+  b.cyl(0.4, 0.02, silver, -0.05, 1.3, -2.71, 'z', 24);
+  b.box(0.52, 0.14, 0.02, M.cream(), 0, 0.92, -2.43);
+  // silberne Heckstoßstange mit Trittschutz und Ecken
+  b.rbox(2.24, 0.3, 0.3, 0.07, silver, 0, 0.66, -2.5);
+  for (const s of [-1, 1]) b.box(0.14, 0.3, 0.34, silver, s * 1.06, 0.66, -2.24);
+  b.box(1.2, 0.04, 0.12, M.plastic(), 0, 0.82, -2.55);
+  // Auspuff unter der Heckstoßstange
+  b.cyl(0.05, 0.3, M.steel(), -0.7, 0.45, -2.6, 'z', 10);
+  // Räder: grobe Geländereifen auf silbernen Felgen
+  for (const s of [-1, 1]) {
+    b.wheel(s * 0.98, wy, fz, wr, 0.38, { front: true, offroad: true, spokes: 5, rim: silver });
+    b.wheel(s * 0.98, wy, rz, wr, 0.38, { front: false, offroad: true, spokes: 5, rim: silver });
+  }
+  return { wheels: b.wheels, turretZ: -0.75, turretY: 2.34 };
 }
 
-// ---------- Senfdose: großer, gelber Kombi-SUV mit langem Dach ----------
-export function buildSenfdose(root: THREE.Group, color: number): ModelResult {
+// ---------- Blaues Wunder (id keilblitz): kantiger Elektro-Pickup aus flachen Stahlplatten ----------
+export function buildKeilblitz(root: THREE.Group, color: number): ModelResult {
   const b = new Builder(root);
-  const paint = M.paint(color);
-  const W = 2.3, wr = 0.56, wy = 0.56, fz = 1.75, rz = -1.6;
-  // Unterbau mit kurzer, abfallender Haube und senkrechtem Heck
-  b.shell({
-    z0: -2.55, z1: 2.5, bottom: 0.48, width: W, m: paint, bevel: 0.1,
-    arches: [[fz, wy, wr + 0.1], [rz, wy, wr + 0.1]],
-    top: [[2.64, 0.7], [2.64, 1.3], [2.5, 1.4], [1.0, 1.48], [-2.6, 1.45]],
+  const paint = mat('keilblech' + color, () => lacquer(color, 0.3, 0.6, 0.7));
+  const W = 2.3, wr = 0.64, wy = 0.64, fz = 1.9, rz = -1.85;
+  // Dachlinie: gerade Rampe vom Bug zur Spitze über den Vordersitzen, dann lang und flach zum Heck
+  const peak = 2.18, noseY = 1.12, tailY = 1.5;
+  const roofY = (z: number) => (z >= 0 ? peak - (peak - noseY) * (z / 2.85) : peak + (peak - tailY) * (z / 2.85));
+  b.shell({ round: 0.2,
+    z0: -2.85, z1: 2.85, bottom: 0.62, width: W, m: paint, bevel: 0.025,
+    arches: [[fz, wy, wr + 0.14], [rz, wy, wr + 0.14]],
+    top: [[2.9, 0.72], [2.9, noseY], [0, peak], [-2.85, tailY], [-2.9, 0.72]],
   });
-  b.liner(fz, wy, wr + 0.1, W - 0.12); b.liner(rz, wy, wr + 0.1, W - 0.12);
-  // langer Aufbau: schräge Frontscheibe, flaches Dach bis ganz nach hinten
-  b.shell({ z0: -2.55, z1: 1.0, bottom: 1.4, width: W - 0.12, m: paint, bevel: 0.08, top: [[1.0, 1.48], [0.3, 2.3], [-2.5, 2.32], [-2.58, 2.22]] });
-  b.pane(0.97, 1.54, 0.32, 2.25, W - 0.45);
-  b.pane(-2.58, 1.6, -2.58, 2.15, W - 0.7);
-  // drei Seitenfenster mit Säulen dazwischen
-  b.sideGlass([[0.08, 1.62], [0.78, 1.62], [0.26, 2.2], [0.08, 2.2]], W - 0.06);
-  b.sideGlass([[-1.05, 1.62], [-0.02, 1.62], [-0.02, 2.2], [-1.05, 2.2]], W - 0.06);
-  b.sideGlass([[-2.25, 1.62], [-1.15, 1.62], [-1.15, 2.2], [-2.25, 2.2]], W - 0.06);
-  // Dachreling
-  for (const s of [-1, 1]) {
-    b.box(0.05, 0.05, 2.8, M.dark(), s * 0.88, 2.45, -0.95);
-    for (const z of [0.25, -0.95, -2.2]) b.box(0.06, 0.12, 0.08, M.dark(), s * 0.88, 2.38, z);
+  // Radkästen: obere Hälfte abdecken
+  for (const z of [fz, rz]) b.liner(z, wy, wr + 0.14, W - 0.1).rotation.x = 0;
+  // riesige, flache Frontscheibe auf der Rampe und Dachglas hinter der Spitze
+  b.pane(1.2, roofY(1.2) + 0.02, 0.06, peak - 0.02, W - 0.42, 0.04);
+  b.pane(-0.06, peak - 0.02, -0.95, roofY(-0.95) + 0.02, W - 0.55, 0.04);
+  // Seitenfenster als Trapez unter der Dachlinie
+  b.sideGlass([[1.12, 1.6], [-1.12, 1.6], [-1.12, roofY(-1.12) - 0.11], [0, peak - 0.12]], W + 0.02);
+  // Abdeckung der Ladefläche: Fugen und Griffleiste
+  for (const z of [-1.25, -2.05]) {
+    const seam = b.box(W - 0.3, 0.015, 0.03, M.plastic(), 0, roofY(z) + 0.035, z);
+    seam.rotation.x = Math.atan((peak - tailY) / 2.85);
   }
-  // Seitenleiste, Türfugen, Griffe, Spiegel, Schweller
+  // Seiten: schwarze Verkleidung unten, scharfe Kante, Türfugen ohne Griffe, Kameraspiegel
   for (const s of [-1, 1]) {
     const x = s * (W / 2 + 0.01);
-    b.box(0.03, 0.12, 4.3, M.plastic(), x, 0.78, 0.0);
-    for (const z of [0.95, 0.0, -1.1]) b.box(0.01, 0.9, 0.025, M.liner(), x, 1.12, z);
-    b.box(0.03, 0.05, 0.18, M.chrome(), x + s * 0.01, 1.22, 0.65);
-    b.box(0.03, 0.05, 0.18, M.chrome(), x + s * 0.01, 1.22, -0.35);
-    b.mirror(s * (W / 2 - 0.02), 1.65, 0.85, paint);
+    b.box(0.04, 0.2, 2.2, M.plastic(), x, 0.72, 0.02);
+    b.box(0.03, 0.03, 4.75, M.dark(), x, 1.38, -0.47);
+    for (const z of [1.15, 0.0, -1.15]) b.box(0.01, 0.82, 0.025, M.liner(), x, 1.2, z);
+    b.box(0.08, 0.06, 0.14, M.plastic(), s * (W / 2 + 0.04), 1.62, 1.15);
   }
-  // Front: breiter Chromgrill, rechteckige Scheinwerfer, Stoßstange
-  b.box(1.25, 0.56, 0.05, M.plastic(), 0, 1.0, 2.7);
-  for (let i = 0; i < 5; i++) b.box(1.2, 0.04, 0.04, M.chrome(), 0, 0.8 + i * 0.1, 2.73);
-  b.box(1.32, 0.62, 0.03, M.chrome(), 0, 1.0, 2.685);
+  // Front: durchgehende Lichtleiste statt Grill, glatte Bugplatte, Unterfahrschutz
+  b.box(W - 0.05, 0.05, 0.05, M.head(), 0, noseY - 0.03, 2.94);
+  b.box(W - 0.02, 0.09, 0.03, M.plastic(), 0, noseY - 0.03, 2.925);
+  for (const s of [-1, 1]) b.box(0.3, 0.08, 0.04, M.head(), s * 0.85, 0.82, 2.93);
+  b.box(1.5, 0.12, 0.3, M.steel(), 0, 0.62, 2.82);
+  // Heck: Leuchtband über die volle Breite, glatte Klappe, Anhängerkupplung
+  b.box(W - 0.05, 0.05, 0.05, M.tail(), 0, tailY - 0.07, -2.94);
+  b.box(W - 0.02, 0.09, 0.03, M.plastic(), 0, tailY - 0.07, -2.925);
+  b.box(W - 0.3, 0.012, 0.02, M.liner(), 0, 0.92, -2.92);
+  b.box(1.8, 0.14, 0.2, M.plastic(), 0, 0.68, -2.86);
+  b.cyl(0.06, 0.2, M.steel(), 0, 0.6, -3.0, 'z', 10);
+  // Unterboden-Akku als flache Platte
+  b.box(W - 0.4, 0.1, 2.0, M.dark(), 0, 0.56, 0);
+  // Räder: große Geländereifen mit geschlossenen Aero-Felgen
   for (const s of [-1, 1]) {
-    b.box(0.34, 0.3, 0.05, M.head(), s * 0.88, 1.08, 2.68);
-    b.box(0.36, 0.32, 0.03, M.chrome(), s * 0.88, 1.08, 2.665);
-    b.box(0.1, 0.3, 0.05, M.amber(), s * 1.08, 1.08, 2.66);
+    b.wheel(s * 1.0, wy, fz, wr, 0.44, { front: true, offroad: true, spokes: 6, rim: M.dark() });
+    b.wheel(s * 1.0, wy, rz, wr, 0.44, { front: false, offroad: true, spokes: 6, rim: M.dark() });
   }
-  b.rbox(2.3, 0.26, 0.26, 0.08, M.plastic(), 0, 0.6, 2.62);
-  // Heck: hohe, schmale Rückleuchten, Griffleiste, Nummernschild, Stoßstange, Auspuff
-  for (const s of [-1, 1]) { b.box(0.14, 1.1, 0.05, M.tail(), s * 1.0, 1.55, -2.66); b.box(0.14, 0.12, 0.05, M.amber(), s * 1.0, 0.95, -2.66); }
-  b.box(0.7, 0.06, 0.04, M.chrome(), 0, 1.25, -2.64);
-  b.box(0.52, 0.14, 0.02, M.cream(), 0, 1.0, -2.65);
-  b.rbox(2.3, 0.24, 0.26, 0.08, M.plastic(), 0, 0.6, -2.6);
-  b.cyl(0.05, 0.3, M.steel(), -0.7, 0.45, -2.62, 'z', 10);
-  // Räder mit Speichenfelgen
-  for (const s of [-1, 1]) {
-    b.wheel(s * 0.95, wy, fz, wr, 0.36, { front: true, spokes: 6, rim: M.chrome() });
-    b.wheel(s * 0.95, wy, rz, wr, 0.36, { front: false, spokes: 6, rim: M.chrome() });
-  }
-  return { wheels: b.wheels, turretZ: -0.9, turretY: 2.45 };
+  return { wheels: b.wheels, turretZ: -1.75, turretY: roofY(-1.75) + 0.05 };
 }

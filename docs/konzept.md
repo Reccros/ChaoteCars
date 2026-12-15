@@ -60,7 +60,8 @@ Clans sind kosmetisch und sozial (Abzeichen, Ränge, Clan-Kriege) und geben nur 
 | Zielen | Maus |
 | Hauptwaffe | Linke Maustaste |
 | Spezialwaffe (aufgesammelt) | Rechte Maustaste |
-| Turbo | Leertaste |
+| Springen | Leertaste |
+| Nitro | F |
 | Handbremse / Drift | Shift |
 | Hupe / Emote | H, 1–4 |
 

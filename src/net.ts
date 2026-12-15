@@ -4,7 +4,9 @@
 
 export interface NetState {
   x: number; y: number; z: number; h: number; vx: number; vz: number; vy: number;
-  veh: string; wpn: string | null; hp: number; maxHp: number; alive: boolean; aim: number; boost: boolean;
+  veh: string; wpn: string | null; hp: number; maxHp: number; alive: boolean; aim: number; ap?: number; boost: boolean; rep?: boolean;
+  /** Trudeln/Überschlag: Rollen, Kippen, auf dem Dach (1/0), Seite */
+  tb?: [number, number, number, number];
 }
 export interface Peer { id: number; name: string; s: NetState; }
 type Handler = (m: any) => void;
@@ -18,7 +20,8 @@ export class Net {
   onMessage: Handler = () => {};
   private ws: WebSocket | null = null;
   private retry = 0;
-  private name = '';
+  /** eigener Spielername */
+  name = '';
 
   constructor() {
     // Lebenszeichen, auch wenn der Tab im Hintergrund ist und nicht gezeichnet wird

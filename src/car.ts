@@ -1,19 +1,36 @@
 import * as THREE from 'three';
+import { MAX_PLATES, emptyPlates, plateAccelMul, plateHp, plateLoad, plateSpeedMul, type PlateStock } from './plates';
+import { buildPlate } from './items3d';
 import { clamp, mesh, toon } from './render';
 import { HALF, MAX_SLOPE, gradAt, heightAt } from './arena';
-import type { WeaponId } from './weapons';
-import { M, buildBrummbaer, buildDuenenhai, buildSenfdose, buildWuestenwolf, buildRostbueffel, buildSandfloh, buildZischer, type WheelRig } from './carmodels';
-import { vehicleDef, type VehicleDef, type VehicleId } from './vehicles';
+import { weaponDef, type WeaponId } from './weapons';
+import { M, goldPaint, paintMats, buildBrummbaer, buildDuenenhai, buildKirschbock, buildKeilblitz, buildWuestenwolf, buildRostbueffel, buildSandfloh, buildZischer, type WheelRig } from './carmodels';
+import { gearTops, vehicleDef, type VehicleDef, type VehicleId } from './vehicles';
 
 export interface Controls {
   throttle: number; // -1..1
   steer: number;    // -1 (links) .. 1 (rechts)
   drift: boolean;
   turbo: boolean;
+  jump: boolean;
   fire: boolean;
 }
 
 const G = 26; // Schwerkraft
+/** Sekunden auf dem Dach, bis das Auto wieder aufgestellt wird */
+export const FLIP_WAIT = 3;
+/** Ab dieser Schräglage (Bogenmaß, etwa 60°) kippt das Auto beim Aufsetzen ganz aufs Dach */
+const FLIP_TILT = 1.05;
+const NO_CTL: Controls = { throttle: 0, steer: 0, drift: false, turbo: false, jump: false, fire: false };
+/** Winkel auf -PI..PI bringen */
+const wrapAng = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
+/** Dauer eines Nitro-Schubs in Sekunden (leichte Autos kurz und heftig, schwere lang) */
+export const nitroTime = (d: VehicleDef) => 0.5 / d.nitro.burn;
+/** Drehpunkt der Waffe über dem Turm und Schwenkbereich nach unten/oben (Bogenmaß) */
+export const GUN_PIVOT = 0.55;
+export const PITCH_MIN = -0.6;  // etwa 35° nach unten
+export const PITCH_MAX = 1.25;  // etwa 72° nach oben
+const JUMP_CD = 0.2; // Mindestpause zwischen zwei Sprüngen
 
 export class Car {
   group = new THREE.Group();
@@ -26,25 +43,66 @@ export class Car {
   radius = 1.8;
   mass = 1.4;
   hp = 100; maxHp = 100;
+  /** angeschraubte Panzerplatten (nur beim eigenen Auto) */
+  plates: PlateStock = emptyPlates();
+  private plateGroup = new THREE.Group();
   heat = 0; overheated = false;
-  turbo = 0.4;
+  turbo = 0; // Rest des laufenden Nitro-Schubs (1 = gerade gezündet, 0 = aus)
   weapon: WeaponId | null = null;
   fireCd = 0;
   alive = true; respawnT = 0; invuln = 0;
+  /** Nanobot-Reparatur: verbleibende Reparaturzeit und Abklingzeit (Sekunden) */
+  repairT = 0; repairCd = 0;
   deaths = 0;
   aimX = 0; aimY = 0; aimZ = 0;
   grounded = true;
   drifting = false;
   boosting = false;
+  /** Federung (alle Autos): Karosserie federt, Räder bleiben am Boden. travel = sichtbarer Federweg */
+  travel = 0;
+  suspOff = 0;
+  suspVel = 0;
+  droop = 0;
+  /** Nicken: Bremsen drückt die Nase in die Federn, Gasgeben lässt das Heck einsinken */
+  pitch = 0;
+  pitchVel = 0;
+  private accF = 0;
+  private crestCd = 0;
+  /** Drehung in der Luft (Rollen um die Längsachse, Kippen über die Nase) und Drehgeschwindigkeit */
+  airRoll = 0; airPitch = 0;
+  airRollVel = 0; airPitchVel = 0;
+  private wasGrounded = true;
+  /** Überschlagen: liegt auf dem Dach, flipT = Sekunden bis zum Zurücksetzen */
+  flipped = false;
+  flipT = 0;
+  flippedNow = false; // gerade aufs Dach gefallen (für Sound), wird vom Spiel zurückgesetzt
+  flipSide = 1;
+  private visRoll = 0; private visPitch = 0;
+  private roofH = 2; private halfW = 1; private halfL = 2;
+  /** Wie lange schon gedriftet wird (0..1): je länger, desto mehr Tempo geht verloren */
+  driftLoad = 0;
+  private prevFwd = 0;
+  private wheelBaseY: number[] = [];
+  private wheelX: number[] = [];
+  private wheelZ: number[] = [];
+  wasBoosting = false; // für den Zündsound des Nitros
   landing = 0;   // Aufprallstärke der letzten Landung (für Sound), wird vom Spiel zurückgesetzt
+  jumped = false; // gerade abgesprungen (für Sound), wird vom Spiel zurückgesetzt
+  private jumpHeld = false;
+  private jumpCd = 0;
+  private airJumpsLeft = 0;
   smokeT = 0;
   fwdSpeed = 0;
+  /** Getriebe: aktueller Gang (0 = erster) und Schaltpause */
+  gear = 0;
+  shiftT = 0;
+  gearTop: number[] = [];
   latSpeed = 0;
   wheelSpin = 0;
   private up = new THREE.Vector3(0, 1, 0);
   private tmpQ = new THREE.Quaternion();
   private tmpM = new THREE.Matrix4();
-  ctl: Controls = { throttle: 0, steer: 0, drift: false, turbo: false, fire: false };
+  ctl: Controls = { throttle: 0, steer: 0, drift: false, turbo: false, jump: false, fire: false };
 
   def: VehicleDef = vehicleDef('rostbueffel');
   turretZ = -0.9;
@@ -60,22 +118,132 @@ export class Car {
   get fx() { return Math.sin(this.heading); }
   get fz() { return Math.cos(this.heading); }
   get aimAngle() { return Math.atan2(this.aimX - this.x, this.aimZ - this.z); }
+  /** Höhe des Waffen-Drehpunkts (um ihn kippt das Rohr nach oben/unten) */
+  get pivotY() { return this.y + this.turretY + GUN_PIVOT; }
+  /** Vertikaler Zielwinkel in Bogenmaß (positiv = nach oben), begrenzt auf den Schwenkbereich der Waffe */
+  get aimPitch() {
+    const tx = this.x + this.fx * this.turretZ, tz = this.z + this.fz * this.turretZ;
+    const d = Math.hypot(this.aimX - tx, this.aimZ - tz);
+    return clamp(Math.atan2(this.aimY - this.pivotY, Math.max(d, 2)), PITCH_MIN, PITCH_MAX);
+  }
+  private shownPitch = 0;
   get color() { return this.def.color; }
+
+  /** Panzerplatten setzen: Lebenspunkte und Gewicht neu berechnen, angeschlagene Panzerung bleibt anteilig */
+  setPlates(p: PlateStock) {
+    const frac = this.maxHp > 0 ? this.hp / this.maxHp : 1;
+    this.plates = { ...p };
+    this.maxHp = this.def.maxHp + plateHp(this.plates);
+    this.mass = this.def.mass * (1 + plateLoad(this.plates));
+    this.hp = Math.max(1, Math.round(this.maxHp * frac));
+    this.updatePlateVisual();
+  }
+
+  /**
+   * Platten sichtbar an die Karosserie schrauben: Strahlen von außen suchen die Blechfläche an festen Plätzen
+   * (Seiten, Bug, Heck), dort wird die Platte flach aufgesetzt. Gold-Platten zuerst. Bei 10 Gold-Platten glänzt der Lack golden.
+   */
+  updatePlateVisual() {
+    this.plateGroup.removeFromParent();
+    this.plateGroup = new THREE.Group();
+    const goldAll = this.plates.gold >= MAX_PLATES;
+    this.body.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh) return;
+      if (m.userData.origMat) { m.material = m.userData.origMat; delete m.userData.origMat; }
+      if (goldAll && !Array.isArray(m.material) && paintMats.has(m.material)) { m.userData.origMat = m.material; m.material = goldPaint(); }
+    });
+    const kinds: ('gold' | 'silber')[] = [...Array(this.plates.gold).fill('gold'), ...Array(this.plates.silber).fill('silber')].slice(0, MAX_PLATES);
+    if (!kinds.length) return;
+    this.group.updateWorldMatrix(true, true);
+    const skip = new Set<THREE.Object3D>();
+    for (const w of this.wheels) w.steer.traverse((o) => skip.add(o));
+    this.turret.traverse((o) => skip.add(o));
+    const targets: THREE.Mesh[] = [];
+    const inv = this.body.matrixWorld.clone().invert();
+    const box = new THREE.Box3(), tmp = new THREE.Box3(), rel = new THREE.Matrix4();
+    this.body.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (!m.isMesh || skip.has(m) || !m.visible) return;
+      const mt = m.material as THREE.Material;
+      if (Array.isArray(mt) || mt.transparent) return;
+      if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
+      tmp.copy(m.geometry.boundingBox!).applyMatrix4(rel.multiplyMatrices(inv, m.matrixWorld));
+      box.union(tmp);
+      // dünne Teile (Rohre, Schnorchel, Antennen) taugen nicht als Fläche für eine Platte
+      const sz = tmp.getSize(new THREE.Vector3()), dims = [sz.x, sz.y, sz.z].sort((a, b) => a - b);
+      if (dims[1] > 0.35) targets.push(m);
+    });
+    if (box.isEmpty()) return;
+    const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+    const hl = (box.max.z - box.min.z) / 2, hw = (box.max.x - box.min.x) / 2;
+    const yMid = box.min.y + (box.max.y - box.min.y) * 0.4;
+    const yLow = box.min.y + (box.max.y - box.min.y) * 0.32;
+    // Plätze: [Ursprung x, y, z, Richtung x, z, Breite, Höhe]
+    const side = (s: number, k: number): number[] => [cx + s * (hw + 3), yMid, cz + k * hl, -s, 0, Math.min(1.0, hl * 0.5), 0.5];
+    const end = (s: number, x: number): number[] => [cx + x * hw, yLow, cz + s * (hl + 3), 0, -s, Math.min(0.62, hw * 0.55), 0.38];
+    const slots = [side(-1, 0), side(1, 0), side(-1, -0.42), side(1, -0.42), end(1, -0.35), end(1, 0.35), end(-1, -0.35), end(-1, 0.35), side(-1, 0.42), side(1, 0.42)];
+    const ray = new THREE.Raycaster();
+    const o = new THREE.Vector3(), d = new THREE.Vector3(), n = new THREE.Vector3();
+    const nm = new THREE.Matrix3();
+    const Z = new THREE.Vector3(0, 0, 1);
+    this.body.add(this.plateGroup);
+    kinds.forEach((kind, i) => {
+      const [ox, oy, oz, dx, dz, w, h] = slots[i];
+      o.set(ox, oy, oz).applyMatrix4(this.body.matrixWorld);
+      d.set(dx, 0, dz).transformDirection(this.body.matrixWorld);
+      ray.set(o, d);
+      const hit = ray.intersectObjects(targets, false)[0];
+      let px: number, py: number, pz: number;
+      if (hit && hit.face) {
+        const p = this.body.worldToLocal(hit.point.clone());
+        nm.getNormalMatrix(rel.multiplyMatrices(inv, hit.object.matrixWorld));
+        n.copy(hit.face.normal).applyMatrix3(nm).normalize();
+        // fast senkrechte Fläche erzwingen, damit die Platte nicht auf dem Dach liegt
+        n.y *= 0.3; n.normalize();
+        if (n.x * dx + n.z * dz > -0.2) n.set(-dx, 0, -dz);
+        px = p.x; py = p.y; pz = p.z;
+      } else {
+        n.set(-dx, 0, -dz);
+        px = dx ? cx - dx * hw : ox; py = oy; pz = dz ? cz - dz * hl : oz;
+      }
+      const plate = buildPlate(kind, w, h);
+      plate.quaternion.setFromUnitVectors(Z, n);
+      plate.position.set(px + n.x * 0.005, py + n.y * 0.005, pz + n.z * 0.005);
+      this.plateGroup.add(plate);
+    });
+  }
 
   /** Chassis wechseln: Werte übernehmen und Modell neu bauen */
   setVehicle(id: VehicleId) {
     const d = vehicleDef(id);
     this.def = d;
-    this.maxHp = d.maxHp;
-    this.hp = Math.min(this.hp, d.maxHp);
-    this.mass = d.mass;
+    this.maxHp = d.maxHp + plateHp(this.plates);
+    this.gearTop = gearTops(d);
+    this.gear = 0;
+    this.hp = Math.min(this.hp, this.maxHp);
+    this.mass = d.mass * (1 + plateLoad(this.plates));
     this.radius = d.radius;
     this.body.clear();
     this.wheels = [];
     this.turret.clear();
-    const build = id === 'senfdose' ? buildSenfdose : id === 'duenenhai' ? buildDuenenhai : id === 'wuestenwolf' ? buildWuestenwolf : id === 'sandfloh' ? buildSandfloh : id === 'brummbaer' ? buildBrummbaer : id === 'zischer' ? buildZischer : buildRostbueffel;
+    const build = id === 'keilblitz' ? buildKeilblitz : id === 'kirschbock' ? buildKirschbock : id === 'duenenhai' ? buildDuenenhai : id === 'wuestenwolf' ? buildWuestenwolf : id === 'sandfloh' ? buildSandfloh : id === 'brummbaer' ? buildBrummbaer : id === 'zischer' ? buildZischer : buildRostbueffel;
     const res = build(this.body, d.color);
     this.wheels = res.wheels;
+    // Autos ohne eigenen Federweg: leichte federn weicher und tiefer, schwere straffer
+    this.travel = res.travel ?? clamp(0.25 - d.mass * 0.05, 0.12, 0.2);
+    this.wheelBaseY = this.wheels.map(w => w.steer.position.y);
+    this.wheelX = this.wheels.map(w => w.steer.position.x);
+    this.wheelZ = this.wheels.map(w => w.steer.position.z);
+    // Maße der Karosserie (ohne Waffe): darauf liegt das Auto, wenn es auf dem Dach landet
+    const bb = new THREE.Box3().setFromObject(this.body);
+    if (!bb.isEmpty()) {
+      this.roofH = bb.max.y;
+      this.halfW = Math.max(-bb.min.x, bb.max.x);
+      this.halfL = Math.max(-bb.min.z, bb.max.z);
+    }
+    this.suspOff = this.suspVel = this.droop = this.pitch = this.pitchVel = this.accF = 0;
+    this.body.position.y = 0;
     this.turretZ = res.turretZ; this.turretY = res.turretY;
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.62, 0.3, 16), M.steel());
     base.castShadow = true;
@@ -86,6 +254,7 @@ export class Car {
     const w = this.weapon;
     this.gun = null;
     this.setWeapon(w);
+    this.updatePlateVisual();
   }
 
   private gun: THREE.Object3D | null = null;
@@ -98,7 +267,7 @@ export class Car {
     const g = new THREE.Group();
     const add = (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, axis: 'y' | 'z' = 'y') => {
       const o = new THREE.Mesh(geo, m);
-      o.position.set(x, y, z);
+      o.position.set(x, y - GUN_PIVOT, z);
       if (axis === 'z') o.rotation.x = Math.PI / 2;
       o.castShadow = true;
       g.add(o);
@@ -106,7 +275,8 @@ export class Car {
     };
     // Lafette mit Schutzschild
     add(new THREE.BoxGeometry(0.75, 0.3, 0.8), M.dark(), 0, 0.3, -0.05);
-    if (id === 'schrot') {
+    const kind = weaponDef(id).kind;
+    if (kind === 'schrot') {
       for (const sx of [-0.12, 0.12]) {
         add(new THREE.CylinderGeometry(0.09, 0.09, 1.5, 12), M.steel(), sx, 0.55, 0.75, 'z');
         add(new THREE.CylinderGeometry(0.11, 0.11, 0.12, 12), M.dark(), sx, 0.55, 1.45, 'z');
@@ -114,18 +284,6 @@ export class Car {
       add(new THREE.BoxGeometry(0.5, 0.36, 0.7), M.steel(), 0, 0.55, 0.05);
       add(new THREE.BoxGeometry(0.16, 0.3, 0.42), M.wood(), 0, 0.4, -0.45);
       add(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 10), M.dark(), 0, 0.33, 0.55, 'z');
-    } else if (id === 'funken') {
-      add(new THREE.CylinderGeometry(0.22, 0.26, 0.5, 14), M.dark(), 0, 0.55, -0.1, 'z');
-      for (let i = 0; i < 6; i++) add(new THREE.TorusGeometry(0.2, 0.05, 8, 18), M.paint(0xb87333), 0, 0.55, 0.25 + i * 0.12);
-      add(new THREE.CylinderGeometry(0.06, 0.06, 1.2, 10), M.steel(), 0, 0.55, 0.6, 'z');
-      const tip = add(new THREE.SphereGeometry(0.2, 16, 12), new THREE.MeshStandardMaterial({ color: 0x9ff3ff, emissive: 0x39c8ff, emissiveIntensity: 1.4, roughness: 0.2 }), 0, 0.55, 1.25);
-      tip.castShadow = false;
-    } else if (id === 'oel') {
-      add(new THREE.CylinderGeometry(0.3, 0.3, 0.8, 16), M.paint(0x3a3f2a), 0, 0.75, -0.2, 'y');
-      add(new THREE.CylinderGeometry(0.31, 0.31, 0.06, 16), M.steel(), 0, 1.0, -0.2, 'y');
-      add(new THREE.CylinderGeometry(0.08, 0.1, 1.3, 12), M.steel(), 0, 0.5, 0.6, 'z');
-      add(new THREE.CylinderGeometry(0.13, 0.09, 0.2, 12), M.dark(), 0, 0.5, 1.3, 'z');
-      add(new THREE.TorusGeometry(0.12, 0.03, 6, 14), M.dark(), 0.18, 0.75, 0.25);
     } else {
       for (const sx of [-0.25, 0.25]) {
         add(new THREE.BoxGeometry(0.42, 0.42, 1.4), M.matte(0x4a5a36), sx, 0.62, 0.3);
@@ -133,8 +291,22 @@ export class Car {
       }
       add(new THREE.BoxGeometry(0.1, 0.2, 0.2), M.dark(), 0, 0.85, 0.5);
     }
+    // Gold-Version: alles außer den dunklen Teilen glänzt golden
+    if (weaponDef(id).tier === 'gold') {
+      const gold = new THREE.MeshStandardMaterial({ color: 0xd9a82a, metalness: 0.85, roughness: 0.28, emissive: 0x3a2800 });
+      g.traverse((o) => { if (o instanceof THREE.Mesh && o.material !== M.dark()) o.material = gold; });
+    }
+    g.position.y = GUN_PIVOT;
     this.gun = g;
     this.turret.add(g);
+  }
+
+  /** Einen Nitro-Schub zünden: kurzer Tritt nach vorn, dann Vollgas mit mehr Kraft und Tempo */
+  startNitro() {
+    if (this.flipped) return;
+    this.turbo = 1;
+    const kick = 3 + 1.5 * this.def.nitro.power;
+    this.vx += this.fx * kick; this.vz += this.fz * kick;
   }
 
   placeAt(x: number, z: number, heading: number) {
@@ -142,49 +314,71 @@ export class Car {
     this.vx = this.vz = this.vy = 0;
     this.heading = heading;
     this.grounded = true;
+    this.wasGrounded = true;
+    this.flipped = false; this.flipT = 0;
+    this.airRoll = this.airPitch = this.airRollVel = this.airPitchVel = 0;
+    this.visRoll = this.visPitch = 0;
   }
 
   respawn(x: number, z: number, heading: number) {
     this.placeAt(x, z, heading);
     this.hp = this.maxHp;
     this.heat = 0; this.overheated = false;
-    this.turbo = 0.4;
+    this.turbo = 0;
     this.alive = true;
     this.invuln = 2.5;
+    this.repairT = 0;
     this.group.visible = true;
   }
 
+  /** Stoß, der das Auto ins Trudeln bringt (z. B. Explosion): Drehgeschwindigkeit um Längs- und Querachse */
+  tumble(roll: number, pitch: number) {
+    if (this.flipped) return;
+    this.airRollVel += roll;
+    this.airPitchVel += pitch;
+  }
+
   step(dt: number) {
-    const c = this.ctl;
+    // Auf dem Dach geht nichts mehr: kein Gas, kein Lenken, kein Springen, keine Waffe
+    const c = this.flipped ? NO_CTL : this.ctl;
     const d = this.def;
-    let grip = d.grip, drag = 0.25, accel = d.accel, maxSpeed = d.maxSpeed, steerRate = d.steer;
+    const spMul = plateSpeedMul(this.plates);
+    let grip = d.grip, drag = 0.25, accel = d.accel * plateAccelMul(this.plates), maxSpeed = d.maxSpeed * spMul, steerRate = d.steer;
     this.drifting = c.drift && this.grounded;
     if (this.drifting) { grip *= 0.22; steerRate *= 1.35; }
-    this.boosting = c.turbo && this.turbo > 0 && c.throttle > 0;
+    // Nitro: ein gezündeter Schub läuft von selbst durch (Dauer je nach Auto) und gibt Vollgas
+    this.boosting = this.turbo > 0;
     if (this.boosting) {
-      accel *= 1.9; maxSpeed = d.maxSpeed * 1.5;
-      this.turbo = Math.max(0, this.turbo - 0.33 * dt);
+      accel *= d.nitro.power; maxSpeed = d.maxSpeed * spMul * d.nitro.top;
+      this.turbo = Math.max(0, this.turbo - dt / nitroTime(d));
     }
+    const throttle = this.boosting ? 1 : c.throttle;
 
     const fx = this.fx, fz = this.fz;
     let fwd = this.vx * fx + this.vz * fz;
     let lat = this.vx * fz - this.vz * fx;
 
     if (this.grounded) {
-      if (c.throttle > 0) {
+      if (throttle > 0) {
         // Drehmoment lässt zur Höchstgeschwindigkeit hin nach: man zieht länger durch die Gänge
         const torque = 1 - 0.7 * clamp(fwd / maxSpeed, 0, 1) ** 1.5;
-        if (fwd < maxSpeed) fwd = Math.min(maxSpeed, fwd + accel * torque * c.throttle * dt);
-      } else if (c.throttle < 0) {
-        fwd += c.throttle * accel * (fwd > 0 ? 1.5 : 0.6) * dt;
+        const shift = this.shiftT > 0 ? 0.35 : 1; // beim Schalten kurz kein Zug
+        if (fwd < maxSpeed) fwd = Math.min(maxSpeed, fwd + accel * torque * shift * throttle * dt);
+      } else if (throttle < 0) {
+        fwd += throttle * accel * (fwd > 0 ? 1.5 : 0.6) * dt;
         fwd = Math.max(fwd, -13);
       } else {
         fwd *= Math.exp(-0.9 * dt);
       }
       if (fwd > maxSpeed) fwd *= Math.exp(-2 * dt);
       fwd *= Math.exp(-drag * dt);
-      if (Math.abs(lat) > 4 && this.speed > 10) this.turbo = Math.min(1, this.turbo + 0.16 * d.turboCharge * dt);
       lat *= Math.exp(-grip * dt);
+      // Driften kostet Tempo (Reifen rutschen quer): etwas sofort, je länger der Drift, desto mehr
+      const st = Math.abs(c.steer);
+      this.driftLoad = this.drifting && fwd > 8
+        ? Math.min(1, this.driftLoad + (0.25 + 0.25 * st) * dt)
+        : Math.max(0, this.driftLoad - 1.2 * dt);
+      if (this.drifting && fwd > 8) fwd *= Math.exp(-(0.5 + 0.5 * st) * (0.1 + 0.35 * this.driftLoad) * clamp(fwd / 30, 0.3, 1.4) * dt);
       const sf = clamp(fwd / 7, -1, 1);
       this.heading -= c.steer * steerRate * sf * dt;
       const nfx = Math.sin(this.heading), nfz = Math.cos(this.heading);
@@ -194,8 +388,26 @@ export class Car {
       const [gx, gz] = gradAt(this.x, this.z);
       this.vx -= gx * G * 0.75 * dt;
       this.vz -= gz * G * 0.75 * dt;
+    } else {
+      // in der Luft lässt sich das Auto leicht drehen
+      this.heading -= c.steer * steerRate * 0.35 * dt;
+    }
+    if (this.flipped && this.grounded) {
+      // Auf dem Dach rutscht das Auto schnell aus
+      const k = Math.exp(-2.8 * dt);
+      this.vx *= k; this.vz *= k;
+      fwd *= k; lat *= k;
     }
     this.fwdSpeed = fwd;
+    // Gang wählen: hoch bei 93 % des Gangs, runter mit Abstand
+    {
+      const gt = this.gearTop.length ? this.gearTop : (this.gearTop = gearTops(d));
+      const sp = Math.abs(fwd);
+      if (this.gear > gt.length - 1) this.gear = gt.length - 1;
+      if (this.gear < gt.length - 1 && sp > gt[this.gear] * 0.93) { this.gear++; this.shiftT = 0.16; }
+      else if (this.gear > 0 && sp < gt[this.gear - 1] * 0.62) { this.gear--; this.shiftT = 0.1; }
+      this.shiftT = Math.max(0, this.shiftT - dt);
+    }
     this.latSpeed = lat;
 
     this.x += this.vx * dt;
@@ -216,34 +428,114 @@ export class Car {
     if (Math.abs(this.x) > lim) { this.x = Math.sign(this.x) * lim; this.vx *= -0.3; }
     if (Math.abs(this.z) > lim) { this.z = Math.sign(this.z) * lim; this.vz *= -0.3; }
 
+    // Springen: ein Sprung pro Tastendruck, Höhe je nach Auto
+    this.jumpCd = Math.max(0, this.jumpCd - dt);
+    if (this.grounded) this.airJumpsLeft = d.airJumps;
+    if (c.jump && !this.jumpHeld && this.jumpCd <= 0) {
+      if (this.grounded) {
+        this.vy = Math.max(this.vy, 0) + d.jump;
+        this.grounded = false;
+        this.jumped = true;
+        this.jumpCd = JUMP_CD;
+      } else if (this.airJumpsLeft > 0) {
+        // Doppelsprung (nur leichte Buggys)
+        this.airJumpsLeft--;
+        this.vy = Math.max(this.vy, 0) + d.jump * 0.8;
+        this.jumped = true;
+        this.jumpCd = 0.2;
+      }
+    }
+    this.jumpHeld = c.jump;
+
     // Höhe: dem Gelände folgen, über Kuppen abheben
     const gh = heightAt(this.x, this.z);
     if (this.grounded) {
       const implied = (gh - this.y) / dt;
       const ballistic = this.y + (this.vy - G * dt) * dt;
-      // Nur abheben, wenn der Boden deutlich schneller wegfällt, als man fallen würde (Kuppe)
-      if (gh < ballistic - 0.03 && this.speed > 12) {
+      // Abheben, wenn der Boden schneller wegfällt, als die Reifen dem Gelände folgen können (Kuppe).
+      // Je schneller man ist, desto weniger Kuppe reicht zum Schanzen.
+      const spd = this.speed;
+      const hold = G * clamp(1.6 - spd / 40, 0.7, 1.2) * dt * dt;
+      const nv = clamp(implied, -30, 25);
+      // Schanzen: wer schnell eine Welle hochfährt, hebt oben an der Kuppe ab, statt am Boden zu kleben
+      const crestA = G * clamp((40 - spd) / 40, 0.02, 1);
+      const crest = this.crestCd <= 0 && spd > 24 && this.vy > 1.3 && (nv - this.vy) / dt < -crestA;
+      if ((gh < ballistic - hold && spd > 12) || crest) {
         this.grounded = false;
+        // Die eingefederte Federung entspannt sich an der Kuppe und schiebt das Auto zusätzlich hoch
+        this.vy += Math.max(0, -this.suspOff) * 8 + clamp((spd - 24) * 0.06, 0, 1.8);
         this.vy -= G * dt;
         this.y += this.vy * dt;
       } else {
         this.y = gh;
-        this.vy = clamp(implied, -30, 25);
+        this.suspVel -= clamp(nv - this.vy, -6, 6) * 0.12; // Bodenwellen federn
+        this.vy = nv;
       }
     } else {
       this.vy -= G * dt;
       this.y += this.vy * dt;
       if (this.y <= gh) {
         this.landing = Math.max(0, -this.vy);
+        this.suspVel -= Math.min(9, this.landing * 0.45); // Landung einfedern
         this.y = gh; this.vy = 0; this.grounded = true;
+        this.crestCd = 0.5;
+        this.land();
       }
     }
 
+    // Abheben: Seitwärtsrutschen und Hangneigung bringen das Auto ins Rollen, schnelles Abheben kippt die Nase
+    if (this.wasGrounded && !this.grounded && !this.flipped) {
+      const [gx, gz] = gradAt(this.x, this.z);
+      const side = gx * this.fz - gz * this.fx; // Seitenneigung des Hangs
+      this.airRollVel += clamp(lat * 0.14 + side * this.speed * 0.25, -5, 5);
+      this.airPitchVel += clamp(this.speed * 0.008, 0, 0.45);
+    }
+    if (!this.grounded && !this.flipped) {
+      this.airRoll += this.airRollVel * dt;
+      this.airPitch += this.airPitchVel * dt;
+      this.airRollVel *= Math.exp(-0.3 * dt);
+      this.airPitchVel *= Math.exp(-0.3 * dt);
+    }
+    // Explosion am Boden ohne Abheben: Drehimpuls verfällt
+    if (this.grounded && !this.flipped) { this.airRollVel = this.airPitchVel = 0; }
+    if (this.flipped) {
+      this.flipT -= dt;
+      if (this.flipT <= 0) {
+        // nach der Wartezeit wieder auf die Räder stellen, an derselben Stelle
+        this.placeAt(this.x, this.z, this.heading);
+        this.invuln = Math.max(this.invuln, 1);
+        this.suspVel = -3;
+      }
+    }
+    this.wasGrounded = this.grounded;
+
+    this.crestCd -= dt;
     this.fireCd -= dt;
     this.heat = Math.max(0, this.heat - (c.fire ? 0.28 : 0.55) * dt);
     if (this.overheated && this.heat < 0.35) this.overheated = false;
     this.invuln = Math.max(0, this.invuln - dt);
     this.wheelSpin += fwd * dt / 0.7;
+  }
+
+  /** Aufsetzen: zu schief gelandet = Überschlag aufs Dach, sonst fängt die Federung das Auto ab */
+  private land() {
+    if (this.flipped) return;
+    const r = wrapAng(this.airRoll), p = wrapAng(this.airPitch);
+    if (Math.abs(r) > FLIP_TILT || Math.abs(p) > FLIP_TILT * 1.3) {
+      this.flipped = true;
+      this.flippedNow = true;
+      this.flipT = FLIP_WAIT;
+      this.turbo = 0; // Nitro geht aus
+      this.flipSide = Math.abs(r) >= Math.abs(p) * 0.77 ? Math.sign(r || 1) : 0;
+      // Überschlag frisst Tempo
+      this.vx *= 0.55; this.vz *= 0.55;
+    } else {
+      // schief gelandet, aber noch auf den Rädern: kräftig einfedern
+      this.suspVel -= (Math.abs(r) + Math.abs(p)) * 6;
+    }
+    this.airRoll = r; this.airPitch = p;
+    this.airRollVel = this.airPitchVel = 0;
+    if (!this.flipped) { this.airRoll = this.airPitch = 0; }
   }
 
   syncVisual(time: number, dt: number) {
@@ -258,8 +550,60 @@ export class Car {
     this.tmpQ.setFromRotationMatrix(this.tmpM);
     this.group.quaternion.slerp(this.tmpQ, 1 - Math.exp(-14 * dt));
     this.turret.rotation.y = this.aimAngle - this.heading;
-    this.body.rotation.z = clamp(this.latSpeed * 0.012, -0.12, 0.12);
-    this.body.rotation.x = this.grounded ? 0 : clamp(-this.vy * 0.02, -0.3, 0.3);
+    // Rohr weich nach oben/unten schwenken
+    this.shownPitch += (this.aimPitch - this.shownPitch) * (1 - Math.exp(-18 * dt));
+    if (this.gun) this.gun.rotation.x = -this.shownPitch;
+    const roll = this.flipped ? 0 : clamp(this.latSpeed * 0.012, -0.12, 0.12);
+    // Drehung in der Luft und Überschlag: auf dem Dach liegt das Auto um 180° gedreht
+    {
+      const k = Math.min(dt, 0.05);
+      let tr = this.airRoll, tp = this.airPitch;
+      if (this.flipped) {
+        if (this.flipSide !== 0) { tr = this.flipSide * Math.PI; tp = 0; }
+        else { tr = 0; tp = Math.sign(this.airPitch || 1) * Math.PI; }
+      }
+      const fast = this.flipped || !this.grounded ? 9 : 14;
+      // in der Luft genau folgen, sonst auf kürzestem Weg weiterrollen (nie zurückdrehen)
+      if (!this.grounded && !this.flipped && this.isPlayer) { this.visRoll = tr; this.visPitch = tp; }
+      else {
+        this.visRoll += wrapAng(tr - this.visRoll) * (1 - Math.exp(-fast * k));
+        this.visPitch += wrapAng(tp - this.visPitch) * (1 - Math.exp(-fast * k));
+      }
+    }
+    this.body.rotation.z = roll + this.visRoll;
+    {
+      // Feder-Dämpfer: Karosserie schwingt, Räder bleiben am Boden und hängen in der Luft aus
+      const t = this.travel, k = Math.min(dt, 0.05);
+      // Längsbeschleunigung (auch für Mitspieler aus ihrer Geschwindigkeit abgeleitet)
+      const acc = k > 0 ? clamp((this.fwdSpeed - this.prevFwd) / k, -60, 60) : 0;
+      this.prevFwd = this.fwdSpeed;
+      this.accF += (acc - this.accF) * (1 - Math.exp(-10 * k));
+      // Bremsen: Nase taucht ein, Gas: Heck sinkt ein; nach dem Stillstand wippt das Auto zurück
+      const want = this.grounded ? clamp(-this.accF * 0.0028, -0.06, 0.1) : 0;
+      this.pitchVel += (110 * (want - this.pitch) - 9 * this.pitchVel) * k;
+      this.pitch = clamp(this.pitch + this.pitchVel * k, -0.12, 0.16);
+      this.suspVel += (-160 * this.suspOff - 11 * this.suspVel) * k;
+      this.suspOff = clamp(this.suspOff + this.suspVel * k, -t, t * 0.6);
+      this.droop += ((this.grounded && !this.flipped ? 0 : t) - this.droop) * (1 - Math.exp(-8 * k));
+      const air = this.grounded ? 0 : clamp(-this.vy * 0.02, -0.3, 0.3);
+      this.body.rotation.x = this.pitch + air + this.visPitch;
+      // Beim Eintauchen sinkt die Karosserie insgesamt etwas tiefer in die Federn
+      const sink = Math.abs(this.pitch) * 0.45;
+      // Gedrehtes Auto anheben, damit es auf Seite, Nase oder Dach liegt statt im Boden
+      const vr = Math.abs(wrapAng(this.visRoll)), vp = Math.abs(wrapAng(this.visPitch));
+      const lift = Math.max(
+        (1 - Math.cos(vr)) / 2 * this.roofH + Math.sin(Math.min(vr, Math.PI)) * this.halfW * 0.9,
+        (1 - Math.cos(vp)) / 2 * this.roofH + Math.sin(Math.min(vp, Math.PI)) * this.halfL * 0.8,
+      );
+      this.body.position.y = this.suspOff - sink + lift;
+      this.turret.visible = Math.cos(this.visRoll) * Math.cos(this.visPitch) > -0.3; // auf dem Dach steckt die Waffe unten
+      // Räder gleichen Nicken und Wanken aus, damit sie auf dem Boden bleiben und die Karosserie sich darüber neigt
+      const sp = Math.sin(this.pitch), sr = Math.sin(roll);
+      this.wheels.forEach((w, i) => {
+        const comp = this.grounded && !this.flipped ? this.wheelZ[i] * sp - this.wheelX[i] * sr : 0;
+        w.steer.position.y = this.wheelBaseY[i] - this.suspOff + sink - this.droop + clamp(comp, -t, t * 1.4);
+      });
+    }
     for (const w of this.wheels) {
       w.spin.rotation.x = this.wheelSpin;
       if (w.front) w.steer.rotation.y += (-this.ctl.steer * 0.38 - w.steer.rotation.y) * (1 - Math.exp(-12 * dt));

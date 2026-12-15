@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-title Blechbrand - Mehrspieler-Server
+title Chaoten Cars - Mehrspieler-Server
 cd /d "%~dp0"
 if not exist node_modules (
   echo Installiere Abhaengigkeiten, das passiert nur beim ersten Start...

@@ -1,12 +1,15 @@
 import type { Thumbs } from './preview';
 import type { Settings } from './settings';
-import { HALF, heightAt } from './arena';
 import type { Car } from './car';
 import type { Tower } from './tower';
-import { TOWER_RANGE } from './tower';
 import type { SaveData } from './save';
-import { WEAPONS, weaponDef } from './weapons';
-import { VEHICLES } from './vehicles';
+import { GRENADES } from './grenades';
+import { AMMO, WEAPONS, WEAPON_KINDS, activeAmmo, ammoDef, ammoOf, ammoPrice, weaponDef } from './weapons';
+import type { RemoteCar } from './remotes';
+import { NITRO_PACKS, VEHICLES } from './vehicles';
+import { Chat } from './chat';
+import { MAX_PLATES, PLATES, plateAccelMul, plateHp, plateLoad, plateSpeedMul } from './plates';
+import { REPAIR_COOLDOWN } from './nanobots';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -15,6 +18,8 @@ export class Hud {
   private heat = $('heat');
   private turbo = $('turbo');
   private weapon = $('weapon');
+  private ammo = $('ammo');
+  private ammoTxt = '';
   private silber = $('silber');
   private gold = $('gold');
   private towers = $('towers');
@@ -24,18 +29,148 @@ export class Hud {
   private centerEl = $('center');
   private pops = $('pops');
   overlay = $('overlay');
+  /** Chat mit Zerstörungs-Log unten links */
+  chat = new Chat($('hud'));
   private map = $<HTMLCanvasElement>('minimap').getContext('2d')!;
   private mapBg: HTMLCanvasElement | null = null;
   private fritzT = 0;
+  private hpNum = $('hpnum');
+  private hpMax = $('hpmax');
+  private speedEl = $('speed');
+  private turboNum = $('turbonum');
+  private repair = $('repair');
+  private repairNum = $('repairnum');
+  private heatTxt = $('heattxt');
+  private tName = $('tname');
+  private tHp = $('thp');
+  private last: Record<string, string> = {};
 
-  bars(car: Car) {
-    this.hp.style.width = `${Math.max(0, car.hp / car.maxHp) * 100}%`;
-    this.hp.style.background = car.hp < 35 ? '#d62b1f' : '#3fae4b';
+  /** Text nur setzen, wenn er sich geändert hat (spart Layout-Arbeit pro Bild) */
+  private set(el: HTMLElement, key: string, v: string) {
+    if (this.last[key] === v) return;
+    this.last[key] = v;
+    el.textContent = v;
+  }
+
+  private dmgBox = $('dmg');
+  private dmgCtx = $<HTMLCanvasElement>('dmgcar').getContext('2d')!;
+  private dmgTxt = $('dmgtxt');
+  private dmgKey = '';
+  private dmgLastHp = -1;
+
+  /** Schadensanzeige: Auto von oben. Je mehr Schaden, desto mehr Teile werden gelb und dann rot (vorne zuerst, Dach zuletzt). */
+  damage(car: Car, time: number) {
+    const d = car.alive ? Math.min(1, Math.max(0, 1 - car.hp / car.maxHp)) : 1;
+    if (this.dmgLastHp >= 0 && car.alive && car.hp < this.dmgLastHp - 0.5) {
+      this.dmgBox.classList.remove('hit'); void this.dmgBox.offsetWidth; this.dmgBox.classList.add('hit');
+    }
+    this.dmgLastHp = car.hp;
+    const pct = Math.round(d * 100);
+    const blink = car.alive && d > 0.7 && Math.floor(time * 4) % 2 === 0;
+    const key = `${pct}|${car.alive}|${blink}`;
+    if (key === this.dmgKey) return;
+    this.dmgKey = key;
+    this.dmgTxt.textContent = car.alive ? `Schaden ${pct} %` : 'verschrottet';
+    this.dmgTxt.className = d > 0.65 ? 'high' : d > 0.3 ? 'mid' : '';
+
+    const g = this.dmgCtx, W = 96, H = 164, cx = W / 2;
+    g.clearRect(0, 0, W, H);
+    // Farbe eines Teils: grün → gelb → rot, jedes Teil beginnt bei einem anderen Schadenswert
+    const col = (start: number) => {
+      if (!car.alive) return '#3a3f46';
+      const k = Math.min(1, Math.max(0, (d - start) / 0.5));
+      const mix = (a: number[], b: number[], t: number) => a.map((v, i) => Math.round(v + (b[i] - v) * t));
+      const c = k < 0.5 ? mix([79, 194, 90], [232, 194, 42], k * 2) : mix([232, 194, 42], [224, 40, 28], (k - 0.5) * 2);
+      const glow = blink && k > 0.6 ? 40 : 0;
+      return `rgb(${Math.min(255, c[0] + glow)},${c[1]},${c[2]})`;
+    };
+    const part = (x: number, y: number, w: number, h: number, r: number, start: number) => {
+      g.fillStyle = col(start);
+      g.beginPath(); g.roundRect(x, y, w, h, r); g.fill(); g.stroke();
+      // Dellen und Risse ab starkem Schaden an diesem Teil
+      if (car.alive && d - start > 0.3) {
+        g.save(); g.strokeStyle = 'rgba(20,8,4,0.75)'; g.lineWidth = 1;
+        g.beginPath(); g.moveTo(x + w * 0.25, y + h * 0.3); g.lineTo(x + w * 0.5, y + h * 0.55); g.lineTo(x + w * 0.4, y + h * 0.8);
+        g.moveTo(x + w * 0.5, y + h * 0.55); g.lineTo(x + w * 0.78, y + h * 0.45); g.stroke(); g.restore();
+      }
+    };
+    g.strokeStyle = '#0b0f14'; g.lineWidth = 1.5;
+    // Räder
+    for (const [wx, wy] of [[cx - 33, 26], [cx + 23, 26], [cx - 33, 112], [cx + 23, 112]]) part(wx, wy, 10, 26, 3, 0.3);
+    // Seitenwände links / rechts
+    part(cx - 25, 18, 8, 128, 3, 0.15);
+    part(cx + 17, 18, 8, 128, 3, 0.2);
+    // Frontstoßstange, Motorhaube
+    part(cx - 24, 4, 48, 12, 5, 0);
+    part(cx - 17, 16, 34, 34, 3, 0.05);
+    // Frontscheibe (dunkel), Kabine/Dach
+    g.fillStyle = car.alive ? '#1d2a36' : '#25292e';
+    g.beginPath(); g.roundRect(cx - 16, 51, 32, 10, 2); g.fill(); g.stroke();
+    part(cx - 16, 62, 32, 34, 4, 0.4);
+    // Heck / Ladefläche, Heckstoßstange
+    part(cx - 17, 97, 34, 47, 3, 0.25);
+    part(cx - 24, 146, 48, 12, 5, 0.1);
+    // Scheinwerfer
+    g.fillStyle = car.alive ? '#fff6c8' : '#55585c';
+    g.fillRect(cx - 20, 6, 7, 4); g.fillRect(cx + 13, 6, 7, 4);
+    g.fillStyle = car.alive ? '#ff4a3a' : '#55585c';
+    g.fillRect(cx - 20, 152, 7, 3); g.fillRect(cx + 13, 152, 7, 3);
+  }
+
+  bars(car: Car, save: SaveData) {
+    const hp = Math.max(0, car.hp);
+    this.hp.style.width = `${(hp / car.maxHp) * 100}%`;
+    this.set(this.hpNum, 'hp', String(Math.ceil(hp)));
+    this.set(this.hpMax, 'hpmax', String(car.maxHp));
+    this.hpNum.parentElement!.classList.toggle('low', hp < car.maxHp * 0.35);
     this.heat.style.width = `${car.heat * 100}%`;
     this.heat.classList.toggle('hot', car.overheated);
+    this.set(this.heatTxt, 'heat', car.overheated ? 'überhitzt!' : car.heat > 0.6 ? 'heiß' : car.heat > 0.25 ? 'warm' : 'kalt');
     this.turbo.style.width = `${car.turbo * 100}%`;
-    this.carname.textContent = car.def.name.toUpperCase();
-    this.weapon.textContent = car.weapon ? weaponDef(car.weapon).name : 'keine – B für den Shop';
+    this.set(this.turboNum, 'turbo', `${save.nitro} ×`);
+    this.turboNum.parentElement!.classList.toggle('low', save.nitro === 0 && car.turbo <= 0);
+    // Nanobot-Reparatur: arbeitet → pulsiert, danach füllt sich der Balken bis zur nächsten Bereitschaft
+    this.repair.style.width = `${(car.repairT > 0 ? 1 : 1 - car.repairCd / REPAIR_COOLDOWN) * 100}%`;
+    this.repair.classList.toggle('busy', car.repairT > 0);
+    this.repair.classList.toggle('ready', car.repairT <= 0 && car.repairCd <= 0);
+    this.set(this.repairNum, 'repair', car.repairT > 0 ? 'flickt …' : car.repairCd > 0 ? `${Math.ceil(car.repairCd)} s` : 'bereit');
+    this.set(this.speedEl, 'speed', String(Math.round(car.speed * 3.6)));
+    if (this.speedEl.nextElementSibling) this.set(this.speedEl.nextElementSibling as HTMLElement, 'gear', `km/h · ${car.gear + 1}. Gang`);
+    this.set(this.carname, 'car', car.def.name.toUpperCase());
+    const wi = car.weapon ? WEAPONS.findIndex((w) => w.id === car.weapon) : -1;
+    this.set(this.weapon, 'weapon', car.weapon ? `${wi + 1} · ${weaponDef(car.weapon).name}` : 'keine (B = Shop)');
+    let t = '–', cls = '';
+    if (car.weapon) {
+      const a = activeAmmo(save.ammo, car.weapon, save.ammoSel);
+      if (a) { t = `${ammoDef(a).short}: ${ammoOf(save.ammo, car.weapon)[a]}`; cls = a === 'elite' ? 'elite' : ''; }
+      else { t = 'leer! (B = Shop)'; cls = 'empty'; }
+    }
+    t += ` | Rauch ${save.grenades.rauch} · Blend ${save.grenades.blend}`;
+    if (t + cls !== this.ammoTxt) { this.ammoTxt = t + cls; this.ammo.textContent = t; this.ammo.className = cls; }
+  }
+
+  /** Oben rechts: nächster Turm, der dich erreichen kann, oder nächster Mitspieler in der Nähe */
+  target(p: Car, towers: Tower[], remotes: Iterable<RemoteCar>) {
+    let best = Infinity, name = '', frac = 0;
+    if (p.alive) {
+      for (const t of towers) {
+        if (!t.alive) continue;
+        const d = Math.hypot(t.x - p.x, t.z - p.z);
+        if (d < t.def.range + 15 && d < best) {
+          best = d; frac = t.hp / t.def.hp;
+          name = `${t.kind === 'stark' ? 'Goldturm' : t.kind === 'feuer' ? 'Feuerturm' : 'Wachturm'} · ${Math.max(0, Math.ceil(t.hp))} / ${t.def.hp}`;
+        }
+      }
+      for (const r of remotes) {
+        const c = r.car;
+        if (!c.alive) continue;
+        const d = Math.hypot(c.x - p.x, c.z - p.z);
+        if (d < 90 && d < best) { best = d; frac = c.hp / c.maxHp; name = `${r.name} · ${Math.max(0, Math.ceil(c.hp))} / ${c.maxHp}`; }
+      }
+    }
+    this.set(this.tName, 'target', name || 'kein Ziel in Reichweite');
+    this.tName.classList.toggle('none', !name);
+    this.tHp.style.width = `${name ? Math.max(0, frac) * 100 : 0}%`;
   }
 
   private onlineEl: HTMLElement | null = null;
@@ -45,10 +180,11 @@ export class Hud {
     if (!this.onlineEl) {
       this.onlineEl = document.createElement('span');
       this.onlineEl.className = 'tw online';
+      this.onlineEl.innerHTML = '<i>Spieler</i><b></b>';
       document.getElementById('top')!.appendChild(this.onlineEl);
     }
-    const t = full ? `Server voll (${max})` : connected ? `Online: <b>${count}/${max}</b>` : 'Offline';
-    if (t !== this.onlineTxt) { this.onlineTxt = t; this.onlineEl.innerHTML = t; this.onlineEl.classList.toggle('off', !connected); }
+    const t = full ? `voll (${max})` : connected ? `${count}/${max}` : 'offline';
+    if (t !== this.onlineTxt) { this.onlineTxt = t; this.onlineEl.lastElementChild!.textContent = t; this.onlineEl.classList.toggle('off', !connected); }
   }
 
   wallet(save: SaveData, sessionTowers: number, crates: number, total: number) {
@@ -58,8 +194,40 @@ export class Hud {
     this.towers.textContent = String(sessionTowers);
   }
 
+  private rewardsEl = $('rewards');
+  private topEl = $('top');
+  /**
+   * Deutlich sichtbares Belohnungs-Banner oben unter der Geldanzeige.
+   * Mehrere Belohnungen kurz hintereinander werden untereinander gestapelt (max. 4),
+   * die passende Münzanzeige oben leuchtet kurz auf.
+   */
+  reward(silber: number, gold: number, source: string) {
+    if (silber <= 0 && gold <= 0) return;
+    const el = document.createElement('div');
+    el.className = gold > 0 ? 'reward goldy' : 'reward';
+    const parts: string[] = [];
+    if (silber > 0) parts.push(`<span class="coin silber"><b>+${silber}</b> Silber</span>`);
+    if (gold > 0) parts.push(`<span class="coin gold"><b>+${gold}</b> Gold</span>`);
+    el.innerHTML = `<small>${source}</small>${parts.join('')}`;
+    this.rewardsEl.prepend(el);
+    while (this.rewardsEl.children.length > 4) this.rewardsEl.lastElementChild!.remove();
+    setTimeout(() => el.remove(), 3200);
+    const flash = (node: HTMLElement | null, cls: string) => {
+      if (!node) return;
+      node.classList.remove(cls);
+      void node.offsetWidth; // Animation neu starten
+      node.classList.add(cls);
+    };
+    if (silber > 0) flash($('silberBox'), 'bump');
+    if (gold > 0) flash($('goldBox'), 'bump');
+    flash(this.topEl, gold > 0 ? 'glowGold' : 'glow');
+  }
+
   fritz(text: string, sec = 3.5) {
     this.fritzEl.textContent = text;
+    this.fritzEl.title = text;
+    // Animation neu starten, damit jede neue Meldung kurz aufblitzt
+    this.fritzEl.classList.remove('on'); void this.fritzEl.offsetWidth;
     this.fritzEl.classList.add('on');
     this.fritzT = sec;
   }
@@ -79,87 +247,114 @@ export class Hud {
   update(dt: number) {
     if (this.fritzT > 0) {
       this.fritzT -= dt;
-      if (this.fritzT <= 0) this.fritzEl.classList.remove('on');
+      if (this.fritzT <= 0) { this.fritzEl.classList.remove('on'); this.fritzEl.textContent = 'Kein Funkspruch'; }
     }
   }
 
-  /** Höhenkarte einmal vorberechnen: helle Kämme, dunkle Täler */
-  private background(W: number): HTMLCanvasElement {
-    if (this.mapBg) return this.mapBg;
-    const c = document.createElement('canvas');
-    c.width = c.height = W;
-    const g = c.getContext('2d')!;
-    const img = g.createImageData(W, W);
-    for (let py = 0; py < W; py++) {
-      for (let px = 0; px < W; px++) {
-        const x = (px / W) * HALF * 2 - HALF, z = (py / W) * HALF * 2 - HALF;
-        const h = heightAt(x, z);
-        const shade = h - heightAt(x - 1, z - 1); // Licht von Nordwest
-        const t = Math.max(0, Math.min(1, (h + 5) / 12 + shade * 0.6));
-        const i = (py * W + px) * 4;
-        img.data[i] = 90 + t * 100;
-        img.data[i + 1] = 75 + t * 88;
-        img.data[i + 2] = 60 + t * 70;
-        img.data[i + 3] = 255;
-      }
-    }
-    g.putImageData(img, 0, 0);
-    this.mapBg = c;
-    return c;
-  }
-
-  minimap(cars: Car[], towers: Tower[], crates: { x: number; z: number; taken: boolean }[]) {
+  private sweep = 0;
+  /** Rundes Radar: du in der Mitte, Fahrtrichtung zeigt nach oben */
+  minimap(p: Car, towers: Tower[], crates: { x: number; z: number; taken: boolean }[], remotes: Iterable<RemoteCar>, dt: number) {
     const g = this.map;
-    const W = 170;
-    const s = W / (HALF * 2);
-    const X = (x: number) => (x + HALF) * s;
-    g.drawImage(this.background(W), 0, 0);
+    const W = 190, R = W / 2, RANGE = 170; // Meter bis zum Rand
+    const s = (R - 6) / RANGE;
+    this.sweep = (this.sweep + dt * 2.4) % (Math.PI * 2);
+    g.clearRect(0, 0, W, W);
+    g.save();
+    g.beginPath(); g.arc(R, R, R, 0, Math.PI * 2); g.clip();
+    const bg = g.createRadialGradient(R, R, 10, R, R, R);
+    bg.addColorStop(0, '#16261c'); bg.addColorStop(1, '#070d09');
+    g.fillStyle = bg; g.fillRect(0, 0, W, W);
+    // Gitter: Ringe und Speichen
+    g.strokeStyle = 'rgba(110, 200, 130, 0.22)'; g.lineWidth = 1;
+    for (const f of [0.25, 0.5, 0.75]) { g.beginPath(); g.arc(R, R, R * f, 0, Math.PI * 2); g.stroke(); }
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      g.beginPath(); g.moveTo(R, R); g.lineTo(R + Math.cos(a) * R, R + Math.sin(a) * R); g.stroke();
+    }
+    // Abtaststrahl mit Nachleuchten
+    for (let i = 0; i < 14; i++) {
+      const a0 = this.sweep - i * 0.045;
+      g.fillStyle = `rgba(120, 230, 140, ${0.16 * (1 - i / 14)})`;
+      g.beginPath(); g.moveTo(R, R); g.arc(R, R, R, a0 - 0.05, a0); g.closePath(); g.fill();
+    }
+    // Welt so drehen, dass die Fahrtrichtung oben ist
+    g.translate(R, R);
+    g.rotate(p.heading - Math.PI);
+    const inR = (dx: number, dz: number, pad = 0) => dx * dx + dz * dz < ((RANGE + pad) ** 2);
     for (const t of towers) {
       if (!t.alive) continue;
-      g.strokeStyle = 'rgba(214,43,31,0.6)'; g.lineWidth = 1;
-      g.beginPath(); g.arc(X(t.x), X(t.z), TOWER_RANGE * s, 0, 7); g.stroke();
-      g.fillStyle = '#d62b1f';
-      g.fillRect(X(t.x) - 3, X(t.z) - 3, 6, 6);
+      const dx = t.x - p.x, dz = t.z - p.z;
+      if (!inR(dx, dz, t.def.range)) continue;
+      g.strokeStyle = 'rgba(255, 80, 60, 0.35)';
+      g.beginPath(); g.arc(dx * s, dz * s, t.def.range * s, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = t.kind === 'stark' ? '#ffcc33' : t.kind === 'feuer' ? '#ff7a2a' : '#ff4a3a';
+      g.fillRect(dx * s - 3.5, dz * s - 3.5, 7, 7);
     }
+    g.fillStyle = '#fff2a0';
     for (const c of crates) {
       if (c.taken) continue;
-      g.fillStyle = '#ffd21a';
-      g.fillRect(X(c.x) - 2.5, X(c.z) - 2.5, 5, 5);
+      const dx = c.x - p.x, dz = c.z - p.z;
+      if (!inR(dx, dz)) continue;
+      g.beginPath(); g.arc(dx * s, dz * s, 2.2, 0, Math.PI * 2); g.fill();
     }
-    for (const c of cars) {
+    for (const r of remotes) {
+      const c = r.car;
       if (!c.alive) continue;
+      const dx = c.x - p.x, dz = c.z - p.z;
+      if (!inR(dx, dz)) continue;
       g.fillStyle = '#' + c.color.toString(16).padStart(6, '0');
-      g.strokeStyle = '#1e140c'; g.lineWidth = 1.5;
-      g.save();
-      g.translate(X(c.x), X(c.z));
-      g.rotate(-c.heading + Math.PI);
-      g.beginPath();
-      g.moveTo(0, -6); g.lineTo(4.5, 5); g.lineTo(-4.5, 5); g.closePath();
+      g.strokeStyle = '#000'; g.lineWidth = 1;
+      g.beginPath(); g.arc(dx * s, dz * s, 3.6, 0, Math.PI * 2); g.fill(); g.stroke();
+    }
+    g.restore();
+    // eigenes Auto: grüner Pfeil in der Mitte
+    if (p.alive) {
+      g.fillStyle = '#7dff8a'; g.strokeStyle = '#04210b'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(R, R - 8); g.lineTo(R + 5.5, R + 6); g.lineTo(R, R + 3); g.lineTo(R - 5.5, R + 6); g.closePath();
       g.fill(); g.stroke();
-      g.restore();
     }
   }
 
   showStart() {
     this.overlay.innerHTML = `
       <div class="paper"><div class="tape"></div><div class="stamp">PROTOTYP 0.5</div>
-        <h1>BLECHBRAND</h1>
+        <h1>CHAOTEN CARS</h1>
         <h2>Glutkessel – eine zerbombte Dünenwüste voller Wachtürme</h2>
         <table class="keys">
           <tr><td>W A S D / Pfeile</td><td>Fahren und lenken</td></tr>
           <tr><td>Maus</td><td>Zielen</td></tr>
           <tr><td>Linke Maustaste</td><td>Schießen (gekaufte Waffe)</td></tr>
           <tr><td>1 – 4</td><td>Gekaufte Waffe wechseln</td></tr>
-          <tr><td>Leertaste</td><td>Turbo · Driften lädt ihn auf</td></tr>
+          <tr><td>T</td><td>Munition wechseln: Silber oder Gold</td></tr>
+          <tr><td>G · Q</td><td>Rauchgranate · Blendgranate werfen (dorthin, wo die Maus zielt)</td></tr>
+          <tr><td>Leertaste</td><td>Springen (Höhe je nach Auto, Sandfloh: Doppelsprung)</td></tr>
+          <tr><td>F</td><td>Nitro-Schub zünden (Schübe gibt es im Shop für Gold)</td></tr>
           <tr><td>Shift</td><td>Handbremse / Drift</td></tr>
           <tr><td>B</td><td>Shop-Seite: Autos und Waffen</td></tr>
           <tr><td>V</td><td>Kamera: hinter dem Auto / von oben</td></tr>
           <tr><td>Esc / P</td><td>Menü: Weiterspielen, Optionen, Freunde, Verlassen</td></tr>
-          <tr><td>H · M · R</td><td>Hupe · Ton aus · Neustart</td></tr>
+          <tr><td>Enter</td><td>Chat: Nachricht schreiben</td></tr>
+          <tr><td>R</td><td>Nanobot-Reparatur: ein Schwarm flickt deine Panzerung</td></tr>
+          <tr><td>H · M · N</td><td>Hupe · Ton aus · Neustart</td></tr>
         </table>
-        <div>Du startest ohne Waffe. Sammle Kisten ein, kauf dir im Shop (B) die erste Waffe und leg die Türme um. Jeder Turm greift dich an, sobald du in seinem roten Kreis bist. Ein zerstörter Turm bringt Silber und Gold. Ohne Waffe kannst du Türme auch mit Schwung rammen. Kisten sind die einzigen Drops: einfach drüberfahren, jede gibt etwas Silber. Die gelbe Lichtsäule zeigt die nächste Kiste. Rostige Tanklager gehen mit einer riesigen Explosion hoch.</div>
+        <details class="padhelp"><summary>Mit Controller spielen (Xbox / PlayStation)</summary>
+        <table class="keys padkeys">
+          <tr><td>RT · LT</td><td>Gas · Bremse und Rückwärts (stufenlos)</td></tr>
+          <tr><td>Linker Stick</td><td>Lenken</td></tr>
+          <tr><td>Rechter Stick</td><td>Zielen (loslassen = geradeaus)</td></tr>
+          <tr><td>RB</td><td>Schießen</td></tr>
+          <tr><td>LB</td><td>Nitro-Schub (Turbo)</td></tr>
+          <tr><td>A · B</td><td>Springen · Handbremse / Drift</td></tr>
+          <tr><td>X · Y</td><td>Reparatur · Munition wechseln</td></tr>
+          <tr><td>Steuerkreuz ◀ ▶</td><td>Waffe wechseln</td></tr>
+          <tr><td>Steuerkreuz ▲ ▼</td><td>Rauchgranate · Blendgranate</td></tr>
+          <tr><td>Linker Stick drücken · Rechter Stick drücken</td><td>Hupe · Kamera wechseln</td></tr>
+          <tr><td>Start · Back (Select)</td><td>Menü · Shop</td></tr>
+          <tr><td>In Menüs</td><td>Steuerkreuz/Stick wählen, A drücken, B zurück, LB/RB Shop-Reiter</td></tr>
+        </table></details>
+        <div>Du startest ohne Waffe. Sammle Kisten ein, kauf dir im Shop (B) die erste Waffe und leg die Türme um. Jeder Turm greift dich an, sobald du in seinem roten Kreis bist. Ein zerstörter Turm bringt Silber und Gold. Ohne Waffe kannst du Türme auch mit Schwung rammen. Kisten sind die einzigen Drops: einfach drüberfahren, jede gibt etwas Silber. Rostige Tanklager gehen mit einer riesigen Explosion hoch.</div>
         <div class="namerow">Dein Name: <input id="pname" maxlength="16" placeholder="Fahrer" value="${(localStorage.getItem('blechbrand-name') ?? '').replace(/"/g, '')}"> <span class="hint">Mitspieler sehen ihn über deinem Auto, wenn sie dich sehen können.</span></div>
-        <div class="go">Klicken zum Losfahren!</div>
+        <div class="go">Klicken zum Losfahren! (Controller: A)</div>
       </div>`;
     this.overlay.classList.add('on');
   }
@@ -203,7 +398,7 @@ export class Hud {
         <div class="friends">
           <p><b>Freunde kommen mit dem Mehrspieler.</b></p>
           <p>Hier wirst du später Freunde hinzufügen, sehen wer gerade online ist und sie direkt in deine Arena einladen.
-          Dafür braucht Blechbrand noch einen Spielserver, Spielerkonten und den Mehrspielermodus. Bis dahin fährst du allein gegen die Türme.</p>
+          Dafür braucht Chaoten Cars noch einen Spielserver, Spielerkonten und den Mehrspielermodus. Bis dahin fährst du allein gegen die Türme.</p>
           <div class="friend-box"><input placeholder="Spielername eingeben" disabled><button disabled>Hinzufügen</button></div>
           <p class="muted">Noch keine Freunde.</p>
         </div>
@@ -214,9 +409,10 @@ export class Hud {
     this.overlay.classList.add('on', 'page', 'menu');
   }
 
-  /** Eigene Shop-Seite mit den Reitern Autos und Waffen */
-  showShop(save: SaveData, tab: 'autos' | 'waffen', thumbs: Thumbs) {
+  /** Eigene Shop-Seite mit den Reitern Autos, Waffen und Munition */
+  showShop(save: SaveData, tab: 'autos' | 'waffen' | 'munition', thumbs: Thumbs) {
     const coin = (cur: 'silber' | 'gold', n: number) => `<span class="coin ${cur}">${n} ${cur === 'gold' ? 'Gold' : 'Silber'}</span>`;
+    const pic = (url?: string) => url ? `<img src="${url}" alt="">` : '<div class="thumbwait">Bild wird gebaut…</div>';
     const bar = (label: string, n: number) => `<div class="stat"><span>${label}</span><i><b style="width:${n * 20}%"></b></i></div>`;
     let cards = '';
     if (tab === 'autos') {
@@ -229,11 +425,60 @@ export class Hud {
           : `<button data-buycar="${v.id}" ${afford ? '' : 'disabled'}>Kaufen</button>`;
         const price = owned ? '<span class="owned">✓ in der Garage</span>' : v.price === 0 ? 'gratis' : coin(v.currency, v.price);
         return `<div class="card ${sel ? 'sel' : ''}">
-          <img src="${thumbs.cars[v.id]}" alt="">
+          ${pic(thumbs.cars[v.id])}
           <div class="body"><h4>${v.name} <small>${v.klasse}</small></h4><p>${v.desc}</p>
-            ${bar('Tempo', v.stars.tempo)}${bar('Panzerung', v.stars.panzerung)}${bar('Masse', v.stars.masse)}
+            <p class="carfacts">${v.maxHp} Panzerung · ${v.gears} Gänge · bis ${Math.round(v.maxSpeed * 3.6)} km/h</p>
+            ${bar('Tempo', v.stars.tempo)}${bar('Panzerung', v.stars.panzerung)}${bar('Masse', v.stars.masse)}${bar('Sprung', v.stars.sprung)}${bar('Nitro', v.stars.nitro)}
             <div class="buy"><span class="price">${price}</span>${action}</div></div></div>`;
       }).join('');
+      const pl = save.plates, total = pl.silber + pl.gold;
+      const pct = (x: number) => Math.round(x * 100);
+      cards += `<h3 class="nade-head">PANZERPLATTEN</h3>
+        <div class="ammo-intro plate-sum">Angeschraubt: <b>${total} / ${MAX_PLATES}</b> Platten · <b>+${plateHp(pl)}</b> Panzerung ·
+          <b>${pct(plateLoad(pl))} %</b> schwerer · Höchsttempo <b>−${pct(1 - plateSpeedMul(pl))} %</b> · Beschleunigung <b>−${pct(1 - plateAccelMul(pl))} %</b>
+          <small>Die Platten gelten für jedes Auto. Abbauen gibt die Hälfte des Preises zurück.</small></div>` + PLATES.map((d) => {
+        const afford = (d.currency === 'gold' ? save.gold : save.silber) >= d.price;
+        const back = Math.floor(d.price / 2);
+        return `<div class="card nade-card plate ${d.id}">
+          ${thumbs.items[`plate_${d.id}`] ? pic(thumbs.items[`plate_${d.id}`]) : `<div class="nade-pic plate-pic ${d.id}"><i></i></div>`}
+          <div class="body"><h4>${d.name} <small>${d.currency === 'gold' ? 'Gold' : 'Silber'}</small></h4><p>${d.desc}</p>
+            <p class="carfacts">+${d.hp} Panzerung · ${Math.round(d.weight * 1000) / 10} % schwerer je Platte</p>
+            <div class="buy"><span class="price"><span class="have">${pl[d.id]}</span> angeschraubt</span>
+            <span class="packs"><button data-dropplate="${d.id}" ${pl[d.id] > 0 ? '' : 'disabled'}>Abbauen${back > 0 ? ` (+${back})` : ''}</button>
+            <button data-buyplate="${d.id}" ${afford && total < MAX_PLATES ? '' : 'disabled'}>+1 · ${coin(d.currency, d.price)}</button></span></div></div></div>`;
+      }).join('');
+    } else if (tab === 'munition') {
+      const sorts = AMMO.map((a) => `<button data-ammosel="${a.id}" class="${save.ammoSel === a.id ? 'on' : ''}">${a.short}</button>`).join('');
+      cards = `<div class="ammo-intro">Jede Waffe braucht Munition, und es gibt sie immer in zwei Ausführungen: <b>Silber-Munition</b> für Silber und die viel stärkere <b>Gold-Munition</b> für Gold.
+        Verschossen wird die gewählte Sorte, ist sie leer, die andere. Wechseln im Spiel mit <b>T</b>.
+        <div class="ammo-sel">Gewählte Sorte: ${sorts}</div></div>` + WEAPON_KINDS.map((w) => {
+        const owned = WEAPONS.some((x) => x.kind === w.kind && save.owned.includes(x.id));
+        const rows = AMMO.map((a) => {
+          const price = ammoPrice(w, a.id);
+          const afford = (a.currency === 'gold' ? save.gold : save.silber) >= price;
+          return `<div class="ammo-row ${a.id}"><span class="aname">${a.short}<small>${a.desc}</small></span>
+            <span class="have">${save.ammo[w.kind][a.id]}</span>
+            <button data-buyammo="${w.id}:${a.id}" ${owned && afford ? '' : 'disabled'}>+${w.pack} · ${coin(a.currency, price)}</button></div>`;
+        }).join('');
+        return `<div class="card ammo-card">
+          ${pic(thumbs.weapons[w.id])}
+          <div class="body"><h4>${w.name} <small>${w.unit} · für Silber- und Gold-Version</small></h4>
+            ${owned ? '' : '<p class="muted">Erst die Waffe kaufen, dann gibt es Munition dafür.</p>'}
+            ${rows}</div></div>`;
+      }).join('');
+      cards += `<h3 class="nade-head">GRANATEN</h3>` + GRENADES.map((g) => {
+        const afford = (g.currency === 'gold' ? save.gold : save.silber) >= g.price;
+        return `<div class="card nade-card ${g.id}">
+          ${thumbs.items[g.id] ? pic(thumbs.items[g.id]) : '<div class="nade-pic"><i></i></div>'}
+          <div class="body"><h4>${g.name} <small>Taste ${g.key}</small></h4><p>${g.desc}</p>
+            <div class="buy"><span class="price"><span class="have">${save.grenades[g.id]}</span> auf Lager</span>
+            <button data-buynade="${g.id}" ${afford ? '' : 'disabled'}>+${g.pack} · ${coin(g.currency, g.price)}</button></div></div></div>`;
+      }).join('');
+      cards += `<h3 class="nade-head">NITRO</h3><div class="card nade-card nitro">
+          ${thumbs.items.nitro ? pic(thumbs.items.nitro) : '<div class="nade-pic"><i></i></div>'}
+          <div class="body"><h4>Nitro-Schub <small>Taste F</small></h4><p>Jeder Druck auf F zündet einen Schub: kurzer Tritt nach vorn, danach Vollgas mit mehr Kraft und Höchsttempo. Wie lange und wie stark, hängt vom Auto ab. Nitro gibt es nur für Gold.</p>
+            <div class="buy"><span class="price"><span class="have">${save.nitro}</span> auf Lager</span>
+            <span class="packs">${NITRO_PACKS.map((pk, i) => `<button data-buynitro="${i}" ${save.gold >= pk.gold ? '' : 'disabled'}>+${pk.n} · ${coin('gold', pk.gold)}</button>`).join('')}</span></div></div></div>`;
     } else {
       cards = WEAPONS.map((w, i) => {
         const owned = save.owned.includes(w.id);
@@ -242,10 +487,10 @@ export class Hud {
         const action = equipped ? '<span class="tag">ausgerüstet</span>'
           : owned ? `<button data-equip="${w.id}">Ausrüsten</button>`
           : `<button data-buy="${w.id}" ${afford ? '' : 'disabled'}>Kaufen</button>`;
-        return `<div class="card ${equipped ? 'sel' : ''}">
-          <img src="${thumbs.weapons[w.id]}" alt="">
-          <div class="body"><h4>${w.name} <small>Taste ${i + 1}</small></h4><p>${w.desc}</p>
-            ${bar('Feuerrate', Math.max(1, Math.min(5, Math.round(1.6 / w.cooldown))))}${bar('Hitze', Math.max(1, Math.min(5, Math.round(w.heat * 16))))}
+        return `<div class="card ${equipped ? 'sel' : ''} ${w.tier === 'gold' ? 'goldver' : ''}">
+          ${pic(thumbs.weapons[w.id])}
+          <div class="body"><h4>${w.name} <small>Taste ${i + 1}</small></h4><p>${w.desc} Inklusive ${w.starter} ${w.unit} Silber-Munition.</p>
+            ${bar('Schaden', w.power > 1 ? 5 : 2)}${bar('Feuerrate', Math.max(1, Math.min(5, Math.round(1.6 / w.cooldown))))}${bar('Hitze', Math.max(1, Math.min(5, Math.round(w.heat * 16))))}
             <div class="buy"><span class="price">${owned ? '<span class="owned">✓ gekauft</span>' : coin(w.currency, w.price)}</span>${action}</div></div></div>`;
       }).join('');
     }
@@ -259,6 +504,7 @@ export class Hud {
         <nav>
           <button data-tab="autos" class="${tab === 'autos' ? 'on' : ''}">Autos</button>
           <button data-tab="waffen" class="${tab === 'waffen' ? 'on' : ''}">Waffen</button>
+          <button data-tab="munition" class="${tab === 'munition' ? 'on' : ''}">Munition</button>
         </nav>
         <div class="cards">${cards}</div>
         <footer><button class="ghost" data-reset>Spielstand zurücksetzen</button>

@@ -1,22 +1,26 @@
 // Die vier Chassis aus dem Konzept (eigene Entwürfe). Der Rostbüffel ist gratis, die anderen gibt es im Shop.
 
-export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer' | 'wuestenwolf' | 'duenenhai' | 'senfdose';
+export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer' | 'wuestenwolf' | 'duenenhai' | 'kirschbock' | 'keilblitz';
 
 export interface VehicleDef {
   id: VehicleId;
   name: string;
   klasse: string;
   desc: string;
-  stars: { tempo: number; panzerung: number; masse: number };
+  stars: { tempo: number; panzerung: number; masse: number; sprung: number; nitro: number };
   maxHp: number;
-  maxSpeed: number;   // m/s ohne Turbo
+  maxSpeed: number;   // m/s ohne Nitro
   accel: number;
   grip: number;
   steer: number;
   mass: number;
   radius: number;
-  turboCharge: number; // Faktor für das Aufladen beim Driften
+  turboCharge: number; // (nicht mehr genutzt: Nitro wird gekauft statt durch Driften geladen)
+  jump: number;        // Absprunggeschwindigkeit in m/s (11 ≈ 2,3 m hoch)
+  airJumps: number;    // zusätzliche Sprünge in der Luft (Doppelsprung)
+  nitro: { power: number; top: number; burn: number }; // Beschleunigung ×, Höchsttempo ×, Schubdauer = 0,5 / burn Sekunden
   ramBonus: number;    // Faktor für Rammschaden
+  gears: number;       // Gänge: schnellere Autos haben mehr Gänge und fahren am Ende schneller
   color: number;
   price: number;
   currency: 'silber' | 'gold';
@@ -24,40 +28,57 @@ export interface VehicleDef {
 
 export const VEHICLES: VehicleDef[] = [
   {
-    id: 'sandfloh', name: 'Sandfloh', klasse: 'Buggy', desc: 'Sehr schnell und leicht, hält aber wenig aus. Springt am weitesten.',
-    stars: { tempo: 5, panzerung: 2, masse: 1 },
-    maxHp: 70, maxSpeed: 47, accel: 30, grip: 6.2, steer: 2.9, mass: 0.9, radius: 1.6, turboCharge: 1, ramBonus: 0.8, color: 0xd9902a, price: 250, currency: 'silber',
+    id: 'sandfloh', name: 'Sandfloh', klasse: 'Buggy', desc: 'Federleichter Springer: springt am höchsten, hat einen Doppelsprung und 6 Gänge. Dafür hält er fast nichts aus, rutscht in Kurven und rammt kaum.',
+    stars: { tempo: 5, panzerung: 1, masse: 1, sprung: 5, nitro: 3 },
+    maxHp: 55, maxSpeed: 48, accel: 33, grip: 5.8, steer: 3.2, mass: 0.75, radius: 1.6, turboCharge: 1.1, jump: 14, airJumps: 1, nitro: { power: 1.9, top: 1.45, burn: 0.4 }, ramBonus: 0.6, gears: 6, color: 0xd9902a, price: 250, currency: 'silber',
   },
   {
-    id: 'rostbueffel', name: 'Rostbüffel', klasse: 'Pickup', desc: 'Der Allrounder. Rammschaden +25 %.',
-    stars: { tempo: 3, panzerung: 4, masse: 4 },
-    maxHp: 100, maxSpeed: 39, accel: 24, grip: 7, steer: 2.7, mass: 1.4, radius: 1.8, turboCharge: 1, ramBonus: 1.25, color: 0x3a9a92, price: 0, currency: 'silber',
+    id: 'rostbueffel', name: 'Rostbüffel', klasse: 'Wüsten-Kampfpickup', desc: 'Verbeulter Pickup mit Waffensockel. Der Allrounder ohne Ausreißer: alles mittel, nichts richtig gut, nichts richtig schlecht. 4 Gänge, Rammschaden +25 %.',
+    stars: { tempo: 2, panzerung: 3, masse: 3, sprung: 3, nitro: 3 },
+    maxHp: 100, maxSpeed: 38, accel: 23, grip: 7, steer: 2.7, mass: 1.4, radius: 1.8, turboCharge: 1, jump: 10.5, airJumps: 0, nitro: { power: 1.9, top: 1.45, burn: 0.33 }, ramBonus: 1.25, gears: 4, color: 0xd9a21e, price: 0, currency: 'silber',
   },
   {
-    id: 'brummbaer', name: 'Brummbär', klasse: 'Lastwagen', desc: 'Langsam und träge, aber ein Panzer auf Rädern.',
-    stars: { tempo: 2, panzerung: 5, masse: 5 },
-    maxHp: 160, maxSpeed: 31, accel: 18, grip: 8, steer: 2.2, mass: 2.2, radius: 2.1, turboCharge: 0.9, ramBonus: 1.5, color: 0x5d6e3a, price: 4, currency: 'gold',
+    id: 'brummbaer', name: 'Brummbär', klasse: 'Lastwagen', desc: 'Rammbock auf Rädern: schwerster Wagen, doppelter Rammschaden, schiebt alles weg. Dafür nur 3 Gänge, lahm, träge in Kurven und klebt am Boden.',
+    stars: { tempo: 1, panzerung: 5, masse: 5, sprung: 1, nitro: 2 },
+    maxHp: 175, maxSpeed: 29, accel: 16, grip: 8, steer: 2.0, mass: 2.7, radius: 2.1, turboCharge: 0.8, jump: 7.5, airJumps: 0, nitro: { power: 2.4, top: 1.25, burn: 0.2 }, ramBonus: 2.0, gears: 3, color: 0x5d6e3a, price: 16, currency: 'gold',
   },
   {
-    id: 'zischer', name: 'Zischer', klasse: 'Sportcoupé', desc: 'Schnell und wendig. Der Turbo lädt doppelt so schnell.',
-    stars: { tempo: 4, panzerung: 3, masse: 2 },
-    maxHp: 85, maxSpeed: 43, accel: 27, grip: 7.6, steer: 3.1, mass: 1.1, radius: 1.7, turboCharge: 2, ramBonus: 1, color: 0xb8222e, price: 450, currency: 'silber',
+    id: 'zischer', name: 'Zischer', klasse: 'Sportcoupé', desc: 'Kurvenkönig mit 6 Gängen und dem stärksten Nitro-Schub von allen. Dünnes Blech, springt schlecht und rammt schwach.',
+    stars: { tempo: 4, panzerung: 2, masse: 2, sprung: 2, nitro: 5 },
+    maxHp: 70, maxSpeed: 46, accel: 29, grip: 8.6, steer: 3.5, mass: 1.0, radius: 1.7, turboCharge: 2.5, jump: 9.5, airJumps: 0, nitro: { power: 2.5, top: 1.7, burn: 0.45 }, ramBonus: 0.8, gears: 6, color: 0xb8222e, price: 450, currency: 'silber',
   },
   {
-    id: 'wuestenwolf', name: 'Wüstenwolf', klasse: 'Militär-Geländewagen', desc: 'Breit, flach und gepanzert. Liegt satt auf der Piste und steckt viel weg.',
-    stars: { tempo: 4, panzerung: 4, masse: 4 },
-    maxHp: 135, maxSpeed: 40, accel: 26, grip: 8.2, steer: 2.6, mass: 1.8, radius: 2.0, turboCharge: 1.1, ramBonus: 1.35, color: 0xb59a6a, price: 900, currency: 'silber',
+    id: 'wuestenwolf', name: 'Wüstenwolf', klasse: 'Militär-Geländewagen', desc: 'Breiter Militär-Geländewagen in dunklem Waldtarn. Nach dem Dünenhai der zäheste Wagen, 5 Gänge, kräftig beim Rammen. Dafür schwerfällig beim Springen und kein Kurvenkünstler.',
+    stars: { tempo: 3, panzerung: 5, masse: 4, sprung: 2, nitro: 3 },
+    maxHp: 195, maxSpeed: 42, accel: 25, grip: 8.4, steer: 2.5, mass: 1.9, radius: 2.0, turboCharge: 1.0, jump: 10, airJumps: 0, nitro: { power: 2, top: 1.45, burn: 0.3 }, ramBonus: 1.45, gears: 5, color: 0x3a4829, price: 20, currency: 'gold',
   },
   {
-    id: 'duenenhai', name: 'Dünenhai', klasse: 'Langstrecken-Buggy', desc: 'Langer Radstand, riesiger Federweg. Fliegt über Dünen und landet weich.',
-    stars: { tempo: 5, panzerung: 3, masse: 2 },
-    maxHp: 90, maxSpeed: 49, accel: 28, grip: 6.8, steer: 2.75, mass: 1.1, radius: 1.9, turboCharge: 1.3, ramBonus: 0.9, color: 0x2f6f8f, price: 650, currency: 'silber',
+    id: 'duenenhai', name: 'Dünenhai', klasse: 'Schwarzer Top-Buggy', desc: 'Pechschwarzer Top-Buggy mit Langhub-Federung und 7 Gängen. Das schnellste Auto und das mit der meisten Panzerung. Federt jede Landung weg.',
+    stars: { tempo: 5, panzerung: 5, masse: 3, sprung: 4, nitro: 4 },
+    maxHp: 220, maxSpeed: 52, accel: 31, grip: 7.4, steer: 2.8, mass: 1.5, radius: 1.9, turboCharge: 1.3, jump: 12.5, airJumps: 0, nitro: { power: 2, top: 1.62, burn: 0.34 }, ramBonus: 1.2, gears: 7, color: 0x121214, price: 30, currency: 'gold',
   },
   {
-    id: 'senfdose', name: 'Senfdose', klasse: 'Großraum-SUV', desc: 'Großer, gelber Kombi mit Dachträger. Bequem, schwer und erstaunlich zäh.',
-    stars: { tempo: 3, panzerung: 4, masse: 4 },
-    maxHp: 120, maxSpeed: 40, accel: 25, grip: 7.2, steer: 2.6, mass: 1.6, radius: 2.0, turboCharge: 1, ramBonus: 1.2, color: 0xe8a514, price: 500, currency: 'silber',
+    id: 'kirschbock', name: 'Jeep', klasse: 'Kasten-Geländewagen', desc: 'Kantiger Luxus-Geländewagen in Hellrot. Liegt wie ein Brett: bester Grip, kaum ins Rutschen zu bringen, rammt kräftig, 5 Gänge. Springt dafür kaum und hat schwaches Nitro.',
+    stars: { tempo: 3, panzerung: 4, masse: 4, sprung: 1, nitro: 2 },
+    maxHp: 135, maxSpeed: 41, accel: 25, grip: 8.8, steer: 2.6, mass: 1.7, radius: 1.95, turboCharge: 1.0, jump: 9, airJumps: 0, nitro: { power: 1.8, top: 1.4, burn: 0.3 }, ramBonus: 1.5, gears: 5, color: 0xf0605a, price: 800, currency: 'silber',
+  },
+  {
+    id: 'keilblitz', name: 'Blaues Wunder', klasse: 'Elektro-Pickup', desc: 'Kantiger blauer Elektro-Truck. Zieht schneller los als jedes andere Auto und hat den längsten Nitro-Schub. Oben raus aber nur mittelschnell, schwer und sprungfaul.',
+    stars: { tempo: 3, panzerung: 4, masse: 4, sprung: 1, nitro: 4 },
+    maxHp: 145, maxSpeed: 40, accel: 44, grip: 7.6, steer: 2.4, mass: 1.9, radius: 2.1, turboCharge: 1.2, jump: 9, airJumps: 0, nitro: { power: 2.2, top: 1.4, burn: 0.22 }, ramBonus: 1.4, gears: 5, color: 0x1f5fc4, price: 1200, currency: 'silber',
   },
 ];
 
 export const vehicleDef = (id: VehicleId) => VEHICLES.find((v) => v.id === id) ?? VEHICLES[1];
+
+/** Höchsttempo je Gang (m/s). Ohne Nitro erreicht man oben den letzten Gang, mit Nitro dreht er höher. */
+export function gearTops(d: VehicleDef): number[] {
+  const top = d.maxSpeed * 1.04;
+  return Array.from({ length: d.gears }, (_, i) => top * ((i + 1) / d.gears) ** 0.8);
+}
+
+/** Nitro gibt es nur für Gold, als einzelne Schübe (F zündet einen) */
+export const NITRO_PACKS = [
+  { n: 3, gold: 1 },
+  { n: 10, gold: 3 },
+];

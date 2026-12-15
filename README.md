@@ -1,4 +1,4 @@
-﻿# Blechbrand
+﻿# Chaoten Cars
 
 Browser-Autokampfspiel (eigenes Konzept, siehe [docs/konzept.md](docs/konzept.md)).
 Aktueller Stand: **Prototyp 0.4** – vier detaillierte Fahrzeuge in einer 800 x 800 m großen zerbombten Dünenwüste mit Wachtürmen, Ruinen als Deckung, Tanklagern und Kisten.
@@ -32,7 +32,8 @@ Details und V-Server-Betrieb: `docs/UEBERGABE.md`.
 | Maus | Zielen |
 | Linke Maustaste | Schießen (gekaufte Waffe) |
 | 1 – 4 | Gekaufte Waffe wechseln |
-| Leertaste | Turbo (Driften lädt ihn auf) |
+| Leertaste | Springen |
+| F | Nitro (Driften lädt es auf) |
 | Shift | Handbremse / Drift |
 | B | Shop-Seite (Werkstatt) mit den Reitern Autos und Waffen |
 | V | Kamera: hinter dem Auto (Standard) / von oben |

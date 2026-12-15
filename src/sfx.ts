@@ -174,31 +174,6 @@ export function shotgun(vol = 1) {
   }
 }
 
-/** Funkenbogen: knisternder Lichtbogen mit Netzbrummen */
-export function zap(vol = 1) {
-  if (!ctx || vol < 0.02) return;
-  const g = ctx.createGain();
-  const steps = 14, t = now();
-  g.gain.setValueAtTime(0, t);
-  for (let i = 1; i <= steps; i++) g.gain.setValueAtTime(Math.random() * Math.random() * 0.8 * vol, t + (i / steps) * 0.13);
-  g.gain.setValueAtTime(0, t + 0.14);
-  g.connect(fxBus);
-  noiseSrc(0.15).connect(filter('bandpass', 2600 + Math.random() * 1500, 2600, 0.1, 1.2)).connect(g);
-  const buzz = env(0.13 * vol, 0.005, 0.13, 0, 0.2);
-  const hp = filter('highpass', 300);
-  hp.connect(buzz);
-  tone('sawtooth', 100, 100, 0.14, hp);
-  tone('sawtooth', 150.5, 150.5, 0.14, hp);
-}
-
-/** Ölwerfer: Fauchen beim Abschuss */
-export function oilLaunch(vol = 1) {
-  if (!ctx || vol < 0.02) return;
-  noiseSrc(0.5).connect(filter('bandpass', 350, 1600, 0.35, 1.5)).connect(env(0.7 * vol, 0.04, 0.45, 0, 0.3));
-  noiseSrc(0.6).connect(filter('lowpass', 260)).connect(env(0.6 * vol, 0.03, 0.5));
-  noiseSrc(0.05).connect(filter('highpass', 2000)).connect(env(0.3 * vol, 0.001, 0.05));
-}
-
 /** Entzünden: dumpfes "Wumms" mit Flammenrauschen */
 export function ignite(vol = 1) {
   if (!ctx || vol < 0.02) return;
@@ -242,6 +217,62 @@ export function towerShot(vol = 1) {
   tone('sine', 110, 45, 0.22, env(0.8 * vol, 0.001, 0.24));
 }
 
+/** Goldturm-Laser: kräftiges, fallendes Surren mit Bass und Hall */
+export function laserShot(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  const v = vol;
+  // scharfer Einsatz
+  noiseSrc(0.03).connect(filter('highpass', 4000)).connect(env(0.35 * v, 0.001, 0.03));
+  // Hauptton: Sägezahn rauscht von hoch nach tief durch ein mitlaufendes Bandpassfilter
+  const dist = distortion(3);
+  dist.connect(env(0.32 * v, 0.004, 0.32, 0, 0.7));
+  const bp = filter('bandpass', 3200, 420, 0.3, 3);
+  bp.connect(dist);
+  tone('sawtooth', 1500, 160, 0.3, bp);
+  tone('square', 760, 95, 0.28, env(0.07 * v, 0.003, 0.28));
+  // Bassdruck
+  tone('sine', 140, 48, 0.25, env(0.55 * v, 0.002, 0.26));
+  // leichtes Schimmern hinterher
+  tone('sine', 2400, 1800, 0.18, env(0.05 * v, 0.01, 0.18, 0.05, 0.8), 0.05);
+}
+
+/** Laser trifft das eigene Auto: Zischen, harter Blechschlag, dumpfer Wumms, Knistern */
+export function laserHit(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  const v = vol;
+  tone('sine', 120, 38, 0.22, env(0.9 * v, 0.001, 0.25));
+  noiseSrc(0.05).connect(filter('highpass', 2000)).connect(env(0.55 * v, 0.001, 0.05));
+  metal(v * 1.3, 300 + Math.random() * 120, 0.45);
+  // Brutzeln des glühenden Blechs
+  noiseSrc(0.45).connect(filter('bandpass', 5200, 2200, 0.45, 1.4)).connect(env(0.3 * v, 0.01, 0.45, 0.02, 0.3));
+  for (let i = 0; i < 6; i++) {
+    const dl = 0.05 + Math.random() * 0.35;
+    noiseSrc(0.02, dl).connect(filter('highpass', 3500, 3500, 0.02, 0.7, dl)).connect(env(0.22 * v * Math.random(), 0.001, 0.02, dl));
+  }
+  const lp = filter('lowpass', 1800);
+  lp.connect(env(0.12 * v, 0.001, 0.12));
+  tone('sawtooth', 900, 120, 0.12, lp);
+}
+
+/** Laser schlägt in Sand oder Deckung ein: kurzes Zischen mit dumpfem Puff */
+export function laserImpact(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  noiseSrc(0.3).connect(filter('bandpass', 4200, 1400, 0.3, 1.2)).connect(env(0.28 * vol, 0.003, 0.3, 0, 0.3));
+  noiseSrc(0.15).connect(filter('lowpass', 600, 180, 0.12)).connect(env(0.35 * vol, 0.002, 0.14));
+  tone('sine', 95, 40, 0.15, env(0.35 * vol, 0.001, 0.16));
+}
+
+/** Treffer am Goldturm: schwerer Panzerstahl, tiefes Dröhnen mit Nachhall */
+export function goldTowerHit(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  const v = vol;
+  noiseSrc(0.04).connect(filter('highpass', 2800)).connect(env(0.45 * v, 0.001, 0.04));
+  metal(v * 1.4, 150 + Math.random() * 40, 0.7);
+  metal(v * 0.6, 620 + Math.random() * 120, 0.25);
+  tone('sine', 82, 36, 0.3, env(0.7 * v, 0.001, 0.32, 0, 0.5));
+  noiseSrc(0.2).connect(filter('lowpass', 900, 250, 0.18)).connect(env(0.3 * v, 0.002, 0.2, 0, 0.6));
+}
+
 /** Treffer auf Blech */
 export function hitMetal(vol = 1) {
   if (!ctx || vol < 0.02) return;
@@ -261,6 +292,21 @@ export function land(vol = 1) {
   tone('sine', 90, 38, 0.25, env(0.9 * vol, 0.002, 0.25));
   noiseSrc(0.2).connect(filter('lowpass', 500)).connect(env(0.6 * vol, 0.002, 0.18));
   metal(0.6 * vol, 160, 0.3, 0.02);
+}
+
+/** Absprung: Federung entlädt sich, kurzes Wusch */
+export function jump(vol = 1) {
+  if (!ctx || vol < 0.05) return;
+  tone('sine', 70, 150, 0.18, env(0.7 * vol, 0.002, 0.18));
+  noiseSrc(0.25).connect(filter('bandpass', 400, 1400, 0.22, 0.9)).connect(env(0.35 * vol, 0.01, 0.2));
+  metal(0.25 * vol, 260, 0.15, 0.01);
+}
+
+/** Nitro zünden: Fauchen mit Zischen */
+export function nitro(vol = 1) {
+  if (!ctx || vol < 0.05) return;
+  noiseSrc(0.5).connect(filter('bandpass', 600, 2600, 0.4, 1.2)).connect(env(0.45 * vol, 0.02, 0.45));
+  tone('sawtooth', 55, 110, 0.35, env(0.25 * vol, 0.01, 0.35));
 }
 
 /** Zusammenstoß */
@@ -297,11 +343,82 @@ export function pickup() {
   noiseSrc(0.25).connect(filter('bandpass', 1200, 4000, 0.2, 1)).connect(env(0.3, 0.01, 0.2));
 }
 
+/** Nanobot-Schwarm: helles, flirrendes Surren vieler kleiner Motoren, dazu feines Zirpen und Schweißknistern */
+export function nanobots(dur = 4) {
+  if (!ctx) return;
+  const t = now();
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t);
+  g.gain.linearRampToValueAtTime(0.05, t + 0.35);
+  g.gain.setValueAtTime(0.05, t + dur - 0.5);
+  g.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+  const bp = ctx.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2400; bp.Q.value = 1.2;
+  bp.connect(g).connect(fxBus);
+  // Schwebung: viele leicht verstimmte Summer
+  for (let i = 0; i < 6; i++) {
+    const o = ctx.createOscillator();
+    o.type = i % 2 ? 'square' : 'sawtooth';
+    const f = 520 + i * 37 + Math.random() * 20;
+    o.frequency.setValueAtTime(f * 0.7, t);
+    o.frequency.exponentialRampToValueAtTime(f, t + 0.4);
+    // Flattern wie Flügel
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 14 + Math.random() * 10;
+    const lg = ctx.createGain(); lg.gain.value = f * 0.04;
+    lfo.connect(lg).connect(o.frequency);
+    o.connect(bp);
+    o.start(t); lfo.start(t);
+    o.stop(t + dur + 0.05); lfo.stop(t + dur + 0.05);
+  }
+  // Zirpen und Knistern der Schweißpunkte
+  for (let i = 0; i < Math.round(dur * 7); i++) {
+    const dl = 0.2 + Math.random() * (dur - 0.4);
+    const f0 = 3000 + Math.random() * 2500;
+    tone('sine', f0, f0 * (Math.random() < 0.5 ? 1.6 : 0.6), 0.05, env(0.05, 0.002, 0.05, dl), dl);
+    if (Math.random() < 0.5) noiseSrc(0.04, dl).connect(filter('highpass', 4000, 4000, 0.04, 1, dl)).connect(env(0.12, 0.001, 0.04, dl));
+  }
+}
+
+/** Reparatur fertig: kurzes, aufsteigendes Klingeln */
+export function repairDone() {
+  if (!ctx) return;
+  [880, 1175, 1568].forEach((f, i) => tone('triangle', f, f, 0.25, env(0.12, 0.005, 0.3, i * 0.08, 0.3), i * 0.08));
+  metal(0.4, 2600, 0.3, 0.22);
+}
+
 /** Kasse im Shop */
 export function buy() {
   if (!ctx) return;
   coins();
   metal(0.9, 1800, 0.5, 0.15);
+}
+
+/** Granate: Abzug des Splints und Wurf-Wusch */
+export function grenadeThrow(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  metal(0.5 * vol, 2100, 0.07);
+  noiseSrc(0.35, 0.08).connect(filter('bandpass', 500, 1400, 0.3, 1.2, 0.08)).connect(env(0.35 * vol, 0.08, 0.25, 0.08));
+}
+
+/** Rauchgranate: Plopp und langes Zischen */
+export function smokeHiss(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  tone('sine', 160, 70, 0.12, env(0.5 * vol, 0.002, 0.12));
+  noiseSrc(3.2).connect(filter('highpass', 2400, 1200, 3, 0.8)).connect(env(0.3 * vol, 0.15, 3.0, 0, 0.3));
+  noiseSrc(2.5).connect(filter('bandpass', 900, 500, 2.5, 0.9)).connect(env(0.2 * vol, 0.2, 2.2));
+}
+
+/** Blendgranate: harter, trockener Knall mit hellem Klingeln */
+export function flashBang(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  noiseSrc(0.4).connect(filter('lowpass', 9000, 600, 0.35, 0.7)).connect(env(1.1 * vol, 0.001, 0.35, 0, 0.5));
+  tone('sine', 110, 40, 0.3, env(0.9 * vol, 0.001, 0.3));
+  tone('sine', 3800, 3700, 2.2, env(0.05 * vol, 0.05, 2.2, 0.1));
+}
+
+/** Leeres Klicken: keine Munition mehr */
+export function dryFire() {
+  if (!ctx) return;
+  metal(0.35, 2600, 0.06);
 }
 
 export function horn() {
