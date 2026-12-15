@@ -36,6 +36,8 @@ export class Net {
     // Android-App: das Spiel liegt in der App, der Mehrspieler-Server läuft auf dem PC (Adresse im Startbildschirm änderbar)
     if (isApp()) return `ws://${appServer()}`;
     if (import.meta.env.DEV) return `ws://${location.hostname}:8787`;
+    // Website: das Spiel liegt auf dem Webspace, der Mehrspieler-Server auf dem vServer (nginx-Pfad /chaotencars)
+    if (/(^|\.)sonnenhainrpg\.de$/.test(location.hostname)) return 'wss://multiplayer.sonnenhainrpg.de/chaotencars';
     return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
   }
 
