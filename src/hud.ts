@@ -7,6 +7,7 @@ import { TOWER_RANGE } from './tower';
 import type { SaveData } from './save';
 import { WEAPONS, weaponDef } from './weapons';
 import { VEHICLES } from './vehicles';
+import { Chat } from './chat';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
@@ -24,6 +25,8 @@ export class Hud {
   private centerEl = $('center');
   private pops = $('pops');
   overlay = $('overlay');
+  /** Chat mit Zerstörungs-Log unten links */
+  chat = new Chat($('hud'));
   private map = $<HTMLCanvasElement>('minimap').getContext('2d')!;
   private mapBg: HTMLCanvasElement | null = null;
   private fritzT = 0;
@@ -155,6 +158,7 @@ export class Hud {
           <tr><td>B</td><td>Shop-Seite: Autos und Waffen</td></tr>
           <tr><td>V</td><td>Kamera: hinter dem Auto / von oben</td></tr>
           <tr><td>Esc / P</td><td>Menü: Weiterspielen, Optionen, Freunde, Verlassen</td></tr>
+          <tr><td>Enter</td><td>Chat: Nachricht schreiben</td></tr>
           <tr><td>H · M · R</td><td>Hupe · Ton aus · Neustart</td></tr>
         </table>
         <div>Du startest ohne Waffe. Sammle Kisten ein, kauf dir im Shop (B) die erste Waffe und leg die Türme um. Jeder Turm greift dich an, sobald du in seinem roten Kreis bist. Ein zerstörter Turm bringt Silber und Gold. Ohne Waffe kannst du Türme auch mit Schwung rammen. Kisten sind die einzigen Drops: einfach drüberfahren, jede gibt etwas Silber. Rostige Tanklager gehen mit einer riesigen Explosion hoch.</div>

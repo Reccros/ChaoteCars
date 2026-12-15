@@ -48,6 +48,15 @@ const FRITZ_DEATH = [
 const ROCKET_SPEED = 44;
 const POPS = ['KRAWUMM!', 'BÄMM!', 'RUMMS!', 'KABUMM!'];
 
+/** Texte im Zerstörungs-Log (gleich wie im Server) */
+const LOG_TEXT = {
+  turm: 'hat einen Wachturm zerstört.',
+  goldturm: 'hat einen Goldturm zerstört.',
+  feuerturm: 'hat einen Feuerturm auf dem Berg zerstört.',
+  tank: 'hat ein Tanklager gesprengt.',
+  schrott: 'wurde verschrottet.',
+};
+
 export class Game {
   arena: Arena;
   cars: Car[] = [];
@@ -134,6 +143,12 @@ export class Game {
     if (dmg > 0) this.net.send({ t: 'hit', to: id, dmg: Math.round(dmg * 10) / 10 });
   }
 
+  /** Zerstörungs-Log: online an alle (der Server setzt den Namen ein), offline nur im eigenen Chat */
+  private logDestroy(what: keyof typeof LOG_TEXT) {
+    if (this.net.connected) this.net.send({ t: 'log', what });
+    else this.hud.chat.log(this.net.name || 'Du', LOG_TEXT[what]);
+  }
+
   private fx(fx: unknown) { if (this.net.connected) this.net.send({ t: 'fx', fx }); }
 
   private onNet(m: any) {
@@ -149,8 +164,12 @@ export class Game {
         this.save.silber += 25;
         storeSave(this.save);
         this.hud.fritz(`Du hast ${m.victimName} erledigt! +25 Silber`, 3);
-      } else if (m.victim !== this.net.id) this.hud.fritz(`${m.byName} hat ${m.victimName} erledigt.`, 2.5);
-    } else if (m.t === 'chat') this.hud.fritz(m.text, 2.5);
+      }
+      this.hud.chat.log(m.byName, `hat ${m.victimName} erledigt.`);
+    } else if (m.t === 'chat') {
+      if (m.name) this.hud.chat.add('chat', m.text, m.name);
+      else this.hud.chat.add('info', m.text);
+    } else if (m.t === 'log') this.hud.chat.log(m.name, m.text);
     else if (m.t === 'fx') {
       const f = m.fx;
       if (f.k === 'boom') this.boom(f.x, f.y, f.z, f.size, false);
@@ -359,6 +378,7 @@ export class Game {
       storeSave(this.save);
       this.popAt(t.x, t.baseY + t.def.height + 3, t.z, [t.def.silber ? `+${t.def.silber} Silber` : '', t.def.gold ? `+${t.def.gold} Gold` : ''].filter(Boolean).join('  '), true);
       this.hud.fritz(FRITZ_TOWER[Math.floor(Math.random() * FRITZ_TOWER.length)]);
+      this.logDestroy(t.kind === 'stark' ? 'goldturm' : t.kind === 'feuer' ? 'feuerturm' : 'turm');
     }
   }
 
@@ -752,7 +772,10 @@ export class Game {
     this.boom(c.x, c.y + 0.8, c.z, 'gross');
     if (c.isPlayer) {
       if (this.lastHitT > 0 && this.lastHitBy) this.net.send({ t: 'kill', by: this.lastHitBy });
-      else this.hud.fritz(FRITZ_DEATH[Math.floor(Math.random() * FRITZ_DEATH.length)]);
+      else {
+        this.hud.fritz(FRITZ_DEATH[Math.floor(Math.random() * FRITZ_DEATH.length)]);
+        this.logDestroy('schrott');
+      }
       this.lastHitBy = 0;
     }
   }
@@ -968,7 +991,10 @@ export class Game {
     // riesige Explosion, trifft auch Autos in der Nähe
     this.explode(t.x, t.y + 3, t.z, by, 22, 75, 'riesig', true);
     this.spawnFire(t.x, t.z, by ?? this.player);
-    if (by?.isPlayer) this.hud.fritz('HEILIGE BLECHDOSE! Das ganze Tanklager ist hochgegangen!', 3);
+    if (by?.isPlayer) {
+      this.hud.fritz('HEILIGE BLECHDOSE! Das ganze Tanklager ist hochgegangen!', 3);
+      this.logDestroy('tank');
+    }
   }
 
   private updateTanks(dt: number) {

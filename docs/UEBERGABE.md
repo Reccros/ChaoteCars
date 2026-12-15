@@ -52,7 +52,10 @@ Andere Serveradresse: `?server=ws://host:port` an die Spieladresse hängen.
   `MAX_PLAYERS` (Standard 20).
 - Protokoll (JSON): Client → `hello{name}`, `s{s:Zustand}` (15/s), `hit{to,dmg}` (Schütze meldet Treffer),
   `kill{by}` (Opfer meldet Tod), `fx{fx}` (nur Optik: Schrotkugeln, Explosionen), `ping` (alle 5 s).
-  Server → `welcome{id,max}`, `full`, `snap{players}` (15/s), `hit{from,dmg}`, `kill{…Names}`, `fx`, `leave`, `chat`.
+  `chat{text}` (max. 120 Zeichen, 5 pro 5 s), `log{what}` (Zerstörungs-Log: `turm`, `goldturm`, `feuerturm`, `tank`, `schrott`;
+  der Server setzt Namen und festen Text ein).
+  Server → `welcome{id,max}`, `full`, `snap{players}` (15/s), `hit{from,dmg}`, `kill{…Names}`, `fx`, `leave`,
+  `chat{text}` (System: Beitreten/Verlassen) bzw. `chat{from,name,text}`, `log{from,name,text}`.
 - Vertrauensmodell: der Schütze entscheidet über Treffer (einfach, aber schummelanfällig). Türme, Tanks und Kisten
   sind **pro Spieler lokal**, nicht synchronisiert. Funken- und Ölwaffe treffen noch keine Mitspieler.
 - **Ziel des Nutzers**: Server später auf seinem **V-Server („Sonnenhain“)** betreiben. Zugriff haben wir noch nicht.
@@ -76,6 +79,7 @@ Andere Serveradresse: `?server=ws://host:port` an die Spieladresse hängen.
 | `sfx.ts` | Alle Geräusche synthetisch (Motor mit Gängen, Explosionen, Treffer …), `setActive` pausiert Ton ohne Fokus |
 | `net.ts` / `remotes.ts` | Mehrspieler-Client; Mitspieler-Autos, Lebensleiste, Namensschild nur bei freier Sicht (Sichtlinie gegen Gelände, Deckung, Türme) |
 | `hpbar.ts` | Lebensleisten als Billboards |
+| `chat.ts` | Chat unten links (Enter öffnet, Esc schließt) mit Zerstörungs-Log; Text immer als `textContent` |
 | `hud.ts`, `style.css` | Oberfläche (Startseite, Esc-Menü mit Optionen, Shop-Seite, Anzeigen) |
 | `settings.ts`, `save.ts`, `preview.ts` | Optionen, Spielstand (localStorage), Vorschaubilder im Shop |
 
@@ -94,7 +98,7 @@ befahrbar, HP-Leisten, Mehrspieler bis 20 Spieler mit Namen nur bei Sichtlinie.
 
 - Mehrspieler auf dem V-Server einrichten (siehe 4), sobald Zugriff da ist.
 - Türme/Tanks/Kisten für alle Spieler synchronisieren (jetzt lokal); Treffer serverseitig prüfen.
-- Funken- und Ölwaffe gegen Mitspieler, Chat, echte Freundesliste mit Konten.
+- Funken- und Ölwaffe gegen Mitspieler, echte Freundesliste mit Konten.
 - README ist auf Stand 0.4/0.5 nur grob aktualisiert.
 - Bekannt: Schattenseite der Berge sehr dunkel (Dämmerung), große Bundle-Größe (Vite-Warnung, harmlos).
 
