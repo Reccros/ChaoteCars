@@ -175,6 +175,69 @@ export function inPortal(x: number, z: number, pad: number): boolean {
   return false;
 }
 
+// ---------------- Feuer ----------------
+
+interface Flame { s: THREE.Sprite; x: number; y: number; z: number; size: number; ph: number; smoke: boolean; life: number; }
+const flames: Flame[] = [];
+let flameTex: THREE.CanvasTexture | null = null, smokeTex: THREE.CanvasTexture | null = null;
+function fireTextures() {
+  if (flameTex) return;
+  const mk = (draw: (g: CanvasRenderingContext2D) => void) => {
+    const c = document.createElement('canvas'); c.width = 64; c.height = 128;
+    draw(c.getContext('2d')!);
+    const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; return t;
+  };
+  flameTex = mk((g) => {
+    // Flammenzunge: unten breit und gelb-weiß, oben spitz und rot
+    const gr = g.createRadialGradient(32, 100, 2, 32, 90, 60);
+    gr.addColorStop(0, 'rgba(255,250,210,1)'); gr.addColorStop(0.25, 'rgba(255,200,80,0.95)');
+    gr.addColorStop(0.55, 'rgba(240,100,20,0.7)'); gr.addColorStop(1, 'rgba(120,20,0,0)');
+    g.fillStyle = gr;
+    g.beginPath(); g.moveTo(32, 2); g.bezierCurveTo(52, 50, 62, 90, 32, 126); g.bezierCurveTo(2, 90, 12, 50, 32, 2); g.fill();
+  });
+  smokeTex = mk((g) => {
+    const gr = g.createRadialGradient(32, 64, 2, 32, 64, 32);
+    gr.addColorStop(0, 'rgba(30,26,22,0.7)'); gr.addColorStop(1, 'rgba(30,26,22,0)');
+    g.fillStyle = gr; g.fillRect(0, 0, 64, 128);
+  });
+}
+let fireGroup: THREE.Group | null = null;
+function addFire(x: number, y: number, z: number, size: number, kind: 'oil' | 'cable') {
+  fireTextures();
+  const n = kind === 'oil' ? 6 : 3;
+  for (let i = 0; i < n + 2; i++) {
+    const smoke = i >= n;
+    const m = new THREE.SpriteMaterial({ map: smoke ? smokeTex : flameTex, transparent: true, depthWrite: false, blending: smoke ? THREE.NormalBlending : THREE.AdditiveBlending, fog: true });
+    const sp = new THREE.Sprite(m);
+    const r = kind === 'oil' ? size * 0.7 : size * 0.4;
+    const fx = x + (Math.random() - 0.5) * r * 2, fz = z + (Math.random() - 0.5) * r * 2;
+    flames.push({ s: sp, x: fx, y, z: fz, size: size * (0.6 + Math.random() * 0.6), ph: Math.random() * 10, smoke, life: Math.random() });
+    fireGroup!.add(sp);
+  }
+}
+/** Flammen flackern lassen und Rauch aufsteigen (nur in der Nähe der Kamera) */
+export function updateUnderFire(t: number, dt: number, cx: number, cz: number) {
+  for (const f of flames) {
+    const near = (f.x - cx) ** 2 + (f.z - cz) ** 2 < 140 * 140;
+    f.s.visible = near;
+    if (!near) continue;
+    if (f.smoke) {
+      f.life += dt * 0.35;
+      if (f.life > 1) f.life -= 1;
+      const k = f.life;
+      f.s.position.set(f.x + Math.sin(t + f.ph) * 0.3, f.y + 1 + k * 4, f.z);
+      f.s.scale.set(f.size * (1 + k * 2), f.size * (1 + k * 2) * 1.2, 1);
+      f.s.material.opacity = 0.5 * Math.sin(k * Math.PI);
+    } else {
+      const fl = 0.75 + 0.25 * Math.sin(t * 13 + f.ph) * Math.sin(t * 7.3 + f.ph * 2);
+      const h = f.size * 2.2 * fl;
+      f.s.position.set(f.x + Math.sin(t * 3 + f.ph) * 0.08, f.y + h * 0.42, f.z);
+      f.s.scale.set(f.size * (0.9 + 0.2 * Math.sin(t * 9 + f.ph)), h, 1);
+      f.s.material.opacity = 0.85;
+    }
+  }
+}
+
 // ---------------- Aussehen ----------------
 
 function canvasTex(w: number, h: number, draw: (g: CanvasRenderingContext2D) => void, repeat = true): THREE.CanvasTexture {
@@ -250,6 +313,8 @@ function std(color: number, map?: THREE.Texture, extra: THREE.MeshStandardMateri
 /** Baut alle Meshes der Unterwelt. heightAt = fertiges Gelände (mit Graben), solids = Hindernisliste */
 export function buildUnderMeshes(group: THREE.Group, heightAt: (x: number, z: number) => number, surface: (x: number, z: number) => number,
   solids: { kind: 'circle' | 'box'; x: number; z: number; r: number; hw: number; hd: number; rot: number; y: number; h: number }[]) {
+  fireGroup = new THREE.Group();
+  group.add(fireGroup);
   const wallTex = concrete('#6d6861', 3, true);
   const floorTex = concrete('#4c4945', 7);
   const ceilTex = concrete('#5a5652', 11);
@@ -292,11 +357,31 @@ export function buildUnderMeshes(group: THREE.Group, heightAt: (x: number, z: nu
     group.add(o);
     return o;
   };
-  const lamp = (x: number, y: number, z: number, along: 'x' | 'z', color = 0xfff2d0, broken = false) => {
-    box(along === 'x' ? 1.6 : 0.25, 0.12, along === 'x' ? 0.25 : 1.6, broken ? lampOff : color === 0xff3a24 ? lampRed : lampM, x, y - 0.08, z, 0, false);
-    box(along === 'x' ? 1.8 : 0.4, 0.1, along === 'x' ? 0.4 : 1.8, steel, x, y, z, 0, false);
-    if (!broken) underLamps.push({ x, y: y - 0.4, z, color });
+  // Kein Strom mehr: statt Lampen brennen Öllachen und Kabel. Nur das Feuer gibt Licht.
+  const puddleM = new THREE.MeshStandardMaterial({ color: 0x0c0a08, roughness: 0.15, metalness: 0.4, polygonOffset: true, polygonOffsetFactor: -3 });
+  const fr = rnd(404);
+  const oilFire = (x: number, z: number, size = 1) => {
+    const u = underAt(x, z, 0);
+    const fl = u ? u.floor : F;
+    const pg = new THREE.CircleGeometry(1.6 * size, 18);
+    const pp = pg.attributes.position as THREE.BufferAttribute;
+    for (let i = 1; i < pp.count; i++) { const k = 0.7 + fr() * 0.5; pp.setXY(i, pp.getX(i) * k, pp.getY(i) * k); }
+    const pm = new THREE.Mesh(pg, puddleM);
+    pm.rotation.x = -Math.PI / 2; pm.position.set(x, fl + 0.07, z);
+    group.add(pm);
+    addFire(x, fl + 0.1, z, 1.3 * size, 'oil');
+    underLamps.push({ x, y: fl + 1.6, z, color: 0xff7a2a });
   };
+  const cableFire = (x: number, y: number, z: number) => {
+    addFire(x, y, z, 0.6, 'cable');
+    underLamps.push({ x, y, z, color: 0xff8a3a });
+  };
+  // alte Aufrufe: an jeder früheren Lampenstelle brennt jetzt eine Öllache (nicht jede)
+  const lamp = (x: number, _y: number, z: number, _along: 'x' | 'z', _color = 0, broken = false) => {
+    if (broken && fr() < 0.5) return;
+    oilFire(x + (fr() - 0.5) * 3, z + (fr() - 0.5) * 3, 0.9 + fr() * 0.7);
+  };
+  void lampM; void lampRed; void lampOff;
 
   // ---------- Räume ----------
   const doors = (r: Room) => {
@@ -384,7 +469,12 @@ export function buildUnderMeshes(group: THREE.Group, heightAt: (x: number, z: nu
       // Mittellinie
       const ml = plane(0.18, L * 0.55, paintY, cx, fl + 0.05, cz, ry);
       ml.rotation.order = 'YXZ'; ml.rotateX(-tilt);
-      if (Math.round(s / step) % 3 === 0) lamp(cx, fl + sg.H - 0.05, cz, Math.abs(sg.ux) > 0.5 ? 'x' : 'z', bunker ? 0xff3a24 : 0xfff2d0, !bunker && Math.round(s) % 7 === 3);
+      const k3 = Math.round(s / step) % 5;
+      if (k3 === 0) { const sd = Math.round(s / step) % 2 ? 1 : -1; oilFire(cx + sg.uz * sd * (sg.hw - 2), cz - sg.ux * sd * (sg.hw - 2), 0.6 + fr() * 0.5); }
+      else if (k3 === 2 || k3 === 4) {
+        const sd = k3 === 2 ? 1 : -1;
+        cableFire(cx + sg.uz * sd * (sg.hw - 0.2), fl + sg.H - 0.9, cz - sg.ux * sd * (sg.hw - 0.2));
+      }
     }
   }
 
@@ -493,7 +583,7 @@ export function buildUnderMeshes(group: THREE.Group, heightAt: (x: number, z: nu
   group.add(ps);
   const exitS = sign('AUSFAHRT ↓', '#2a7a3a', '#f2f2f2', 512, 128);
   for (const x of [garage.x - 20, garage.x + 20]) {
-    const es = new THREE.Mesh(new THREE.PlaneGeometry(3, 0.75), new THREE.MeshStandardMaterial({ map: exitS, emissive: 0x1a4a22, emissiveMap: exitS }));
+    const es = new THREE.Mesh(new THREE.PlaneGeometry(3, 0.75), new THREE.MeshStandardMaterial({ map: exitS, roughness: 0.8 }));
     es.position.set(x, F + garage.H - 0.6, garage.z + 0.1);
     group.add(es);
   }
@@ -549,7 +639,7 @@ export function buildUnderMeshes(group: THREE.Group, heightAt: (x: number, z: nu
   box(5, 0.9, 3, std(0x4a3a2a), cmd.x, F + 0.45, cmd.z);
   plane(4.8, 2.8, new THREE.MeshStandardMaterial({ map: mapTex, roughness: 0.9 }), cmd.x, F + 0.92, cmd.z);
   solidBox(cmd.x, cmd.z, 2.5, 1.5, F, 1);
-  const screen = new THREE.MeshBasicMaterial({ color: 0x3aff6a });
+  const screen = new THREE.MeshStandardMaterial({ color: 0x101612, roughness: 0.2 }); // tote Bildschirme
   for (let k = -2; k <= 2; k++) {
     box(2, 1.2, 1, steel, cmd.x + k * 2.4, F + 0.6, cmd.z - cmd.hd + 1);
     box(1.4, 0.6, 0.05, screen, cmd.x + k * 2.4, F + 1.55, cmd.z - cmd.hd + 0.9, 0, false);

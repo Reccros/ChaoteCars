@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Game, type PlayerInput } from './game';
 import { Hud, type MenuPage, type ShopTab } from './hud';
 import { DECAL_PRICE, PAINT_PRICE, TUNE_PRICE, emptyTune, ownedLevel, type DecalId, type TunePart } from './tuning';
-import { underLamps } from './underground';
+import { underLamps, updateUnderFire } from './underground';
 import { OLD_ROAD_HALF, ringQuery, ceilAt, groundAt, canalAt, gradAt, heightAt, oldRoadX, rayTerrain, roadAt, streetAt, zoneAt, CITY, REFINERY } from './arena';
 import { loadSave, resetSave, storeSave } from './save';
 import { grenadeDef, type GrenadeId } from './grenades';
@@ -844,11 +844,12 @@ let camTilt = 0; // 0..1: wie weit die Kamera fürs vertikale Zielen nach oben s
 const camPos = new THREE.Vector3(0, 60, 60);
 const camLook = new THREE.Vector3();
 // Unterwelt: draußen wird es dunkel, die Lampen in der Nähe leuchten (feste Zahl an Lichtern, die mitwandern)
-const UNDER_LIGHTS = 5;
-const underPool = Array.from({ length: UNDER_LIGHTS }, () => { const l = new THREE.PointLight(0xfff2d0, 0, 28, 2); scene.add(l); return l; });
+const UNDER_LIGHTS = 6;
+const underPool = Array.from({ length: UNDER_LIGHTS }, () => { const l = new THREE.PointLight(0xff8a3a, 0, 34, 1.6); scene.add(l); return l; });
 const fogDay = new THREE.Color(haze), fogUnder = new THREE.Color(0x120f0c);
 let underK = 0;
 function underLight(dt: number) {
+  const now = performance.now();
   const inside = ceilAt(camPos.x, camPos.z, camPos.y) < Infinity;
   underK += ((inside ? 1 : 0) - underK) * (1 - Math.exp(-2.5 * dt));
   const k = underK;
@@ -869,8 +870,11 @@ function underLight(dt: number) {
     if (!e) { L.intensity = 0; continue; }
     L.position.set(e.l.x, e.l.y, e.l.z);
     L.color.setHex(e.l.color);
-    L.intensity = (e.l.color === 0xff3a24 ? 30 : 55) * (0.35 + 0.65 * k);
+    // Feuer flackert: zwei Wellen und etwas Zufall
+    const fl = 0.75 + 0.18 * Math.sin(now * 0.017 + i * 1.7) + 0.07 * Math.sin(now * 0.041 + i) + Math.random() * 0.06;
+    L.intensity = 45 * fl * (0.35 + 0.65 * k);
   }
+  updateUnderFire(now * 0.001, dt, camPos.x, camPos.z);
 }
 const tmpV = new THREE.Vector3();
 let last = performance.now();

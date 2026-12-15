@@ -30,7 +30,7 @@ export const nitroTime = (d: VehicleDef) => 0.5 / d.nitro.burn;
 /** Drehpunkt der Waffe über dem Turm und Schwenkbereich nach unten/oben (Bogenmaß) */
 export const GUN_PIVOT = 0.55;
 /** Alle Autos werden um diesen Faktor größer dargestellt (Modelle sind in 1:1 gebaut) */
-export const CAR_SCALE = 1.4;
+export const CAR_SCALE = 1.61; // 1,4 × 1,15
 let goldCache: THREE.MeshStandardMaterial | null = null;
 /** Poliertes Gold mit feiner Gravur (Rankenmuster) als Rauheit und Bump */
 function goldMat(): THREE.MeshStandardMaterial {
@@ -363,6 +363,64 @@ export class Car {
   }
 
   private gun: THREE.Object3D | null = null;
+  /** Gold-Waffen: runde, gefräste Formen statt Kästen, poliertes Gold mit Gravur und brünierter Stahl */
+  private buildGoldGun(kind: string, add: (geo: THREE.BufferGeometry, m: THREE.Material, x: number, y: number, z: number, axis?: 'y' | 'z') => THREE.Mesh) {
+    const gold = goldMat();
+    const blued = new THREE.MeshStandardMaterial({ color: 0x1c1f24, metalness: 0.9, roughness: 0.35 });
+    const lens = new THREE.MeshStandardMaterial({ color: 0x3a6a8a, metalness: 0.2, roughness: 0.05, emissive: 0x0a1a24 });
+    const tube = (r1: number, r2: number, len: number, m: THREE.Material, x: number, y: number, z: number, seg = 20) => add(new THREE.CylinderGeometry(r1, r2, len, seg), m, x, y, z, 'z');
+    const capsule = (r: number, len: number, m: THREE.Material, x: number, y: number, z: number) => add(new THREE.CapsuleGeometry(r, len, 6, 18), m, x, y, z, 'z');
+    // runde Drehlafette
+    add(new THREE.CylinderGeometry(0.36, 0.42, 0.26, 24), blued, 0, 0.3, 0);
+    add(new THREE.TorusGeometry(0.38, 0.03, 8, 28), gold, 0, 0.43, 0).rotation.x = Math.PI / 2;
+    if (kind === 'schrot') {
+      // Doppellauf auf rundem Gehäuse, Trommelmagazin, Mündungsbremsen
+      capsule(0.24, 0.55, gold, 0, 0.55, 0.0);
+      for (const sx of [-0.12, 0.12]) {
+        tube(0.085, 0.085, 1.5, gold, sx, 0.55, 0.75);
+        for (const zz of [0.3, 0.65, 1.0, 1.3]) tube(0.1, 0.1, 0.05, blued, sx, 0.55, zz);
+        tube(0.115, 0.1, 0.24, blued, sx, 0.55, 1.6);
+        add(new THREE.TorusGeometry(0.1, 0.018, 6, 16), gold, sx, 0.55, 1.66);
+      }
+      const drum = add(new THREE.CylinderGeometry(0.24, 0.24, 0.2, 26), gold, 0, 0.3, 0.15);
+      drum.rotation.z = Math.PI / 2;
+      const hub = add(new THREE.CylinderGeometry(0.1, 0.1, 0.22, 16), blued, 0, 0.3, 0.15);
+      hub.rotation.z = Math.PI / 2;
+      tube(0.06, 0.06, 0.26, blued, 0, 0.82, 0.05);
+      tube(0.05, 0.05, 0.02, lens, 0, 0.82, 0.19);
+      capsule(0.07, 0.3, blued, 0, 0.38, -0.5); // Griffstück
+    } else if (kind === 'buechse') {
+      // langer kannelierter Lauf, runder Verschluss, Zielfernrohr, Zweibein
+      capsule(0.16, 0.55, gold, 0, 0.55, 0.0);
+      tube(0.065, 0.08, 1.9, gold, 0, 0.55, 0.95);
+      for (let i = 0; i < 8; i++) tube(0.085, 0.085, 0.05, blued, 0, 0.55, 0.25 + i * 0.2);
+      tube(0.12, 0.1, 0.34, blued, 0, 0.55, 2.0);
+      add(new THREE.TorusGeometry(0.11, 0.02, 6, 16), gold, 0, 0.55, 2.1);
+      tube(0.08, 0.08, 0.9, blued, 0, 0.84, 0.1);
+      tube(0.12, 0.09, 0.18, gold, 0, 0.84, -0.38);
+      tube(0.09, 0.12, 0.18, gold, 0, 0.84, 0.58);
+      tube(0.1, 0.1, 0.02, lens, 0, 0.84, 0.68);
+      add(new THREE.CylinderGeometry(0.03, 0.03, 0.14, 10), gold, 0, 0.7, 0.1);
+      capsule(0.08, 0.35, blued, 0, 0.42, -0.5);
+      for (const sx of [-1, 1]) {
+        const leg = add(new THREE.CylinderGeometry(0.025, 0.025, 0.55, 8), blued, sx * 0.12, 0.33, 1.35);
+        leg.rotation.z = sx * 0.4; leg.rotation.x = 0.5;
+      }
+    } else {
+      // Raketenwerfer: zwei Bündel aus je vier runden Rohren, Halteringe, Zielsensor
+      for (const sx of [-0.27, 0.27]) {
+        for (const yy of [-0.11, 0.11]) for (const xx of [-0.11, 0.11]) {
+          tube(0.1, 0.1, 1.4, gold, sx + xx, 0.62 + yy, 0.3);
+          tube(0.075, 0.075, 0.03, blued, sx + xx, 0.62 + yy, 1.0);
+        }
+        for (const zz of [-0.3, 0.3, 0.9]) tube(0.27, 0.27, 0.07, blued, sx, 0.62, zz, 24);
+      }
+      capsule(0.06, 0.5, blued, 0, 0.62, 0.3); // Mittelträger
+      add(new THREE.SphereGeometry(0.15, 20, 14), blued, 0, 0.95, 0.35);
+      tube(0.07, 0.07, 0.03, lens, 0, 0.95, 0.49);
+    }
+  }
+
   /** Baut das Waffenmodell auf dem Turm passend zur ausgerüsteten Waffe */
   setWeapon(id: WeaponId | null) {
     this.weapon = id;
@@ -378,75 +436,33 @@ export class Car {
       g.add(o);
       return o;
     };
-    // Lafette mit Schutzschild
-    add(new THREE.BoxGeometry(0.75, 0.3, 0.8), M.dark(), 0, 0.3, -0.05);
     const kind = weaponDef(id).kind;
-    if (kind === 'schrot') {
-      for (const sx of [-0.12, 0.12]) {
-        add(new THREE.CylinderGeometry(0.09, 0.09, 1.5, 12), M.steel(), sx, 0.55, 0.75, 'z');
-        add(new THREE.CylinderGeometry(0.11, 0.11, 0.12, 12), M.dark(), sx, 0.55, 1.45, 'z');
-      }
-      add(new THREE.BoxGeometry(0.5, 0.36, 0.7), M.steel(), 0, 0.55, 0.05);
-      add(new THREE.BoxGeometry(0.16, 0.3, 0.42), M.wood(), 0, 0.4, -0.45);
-      add(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 10), M.dark(), 0, 0.33, 0.55, 'z');
-    } else if (kind === 'buechse') {
-      // Sandbüchse: ein langer Lauf mit Mündungsbremse, Verschluss, Zielfernrohr, Holzschaft
-      add(new THREE.CylinderGeometry(0.07, 0.08, 1.9, 12), M.steel(), 0, 0.55, 0.95, 'z');
-      add(new THREE.BoxGeometry(0.2, 0.16, 0.26), M.dark(), 0, 0.55, 1.95);
-      add(new THREE.BoxGeometry(0.3, 0.3, 0.7), M.steel(), 0, 0.55, 0.0);
-      add(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 12), M.dark(), 0, 0.8, 0.1, 'z');
-      add(new THREE.BoxGeometry(0.16, 0.34, 0.5), M.wood(), 0, 0.45, -0.5);
-    } else {
-      for (const sx of [-0.25, 0.25]) {
-        add(new THREE.BoxGeometry(0.42, 0.42, 1.4), M.matte(0x4a5a36), sx, 0.62, 0.3);
-        for (const yy of [-0.1, 0.1]) for (const xx of [-0.1, 0.1]) add(new THREE.CylinderGeometry(0.075, 0.075, 0.04, 10), M.liner(), sx + xx, 0.62 + yy, 1.0, 'z');
-      }
-      add(new THREE.BoxGeometry(0.1, 0.2, 0.2), M.dark(), 0, 0.85, 0.5);
-    }
-    // Gold-Version: poliertes, graviertes Gold mit brünierten Stahlteilen und zusätzlichen Details
     if (weaponDef(id).tier === 'gold') {
-      const gold = goldMat();
-      g.traverse((o) => { if (o instanceof THREE.Mesh && o.material !== M.dark()) o.material = gold; });
-      const blued = new THREE.MeshStandardMaterial({ color: 0x1c1f24, metalness: 0.9, roughness: 0.35 });
-      const lens = new THREE.MeshStandardMaterial({ color: 0x3a6a8a, metalness: 0.2, roughness: 0.05, emissive: 0x0a1a24 });
-      const ring = (r: number, x: number, y: number, z: number, m: THREE.Material = blued) => add(new THREE.CylinderGeometry(r, r, 0.06, 16), m, x, y, z, 'z');
+      this.buildGoldGun(kind, add);
+    } else {
+      // Lafette mit Schutzschild
+      add(new THREE.BoxGeometry(0.75, 0.3, 0.8), M.dark(), 0, 0.3, -0.05);
       if (kind === 'schrot') {
         for (const sx of [-0.12, 0.12]) {
-          for (const zz of [0.25, 0.6, 0.95, 1.25]) ring(0.105, sx, 0.55, zz);
-          // Mündungsbremse mit Schlitzen
-          add(new THREE.CylinderGeometry(0.12, 0.12, 0.22, 12), blued, sx, 0.55, 1.58, 'z');
-          for (const yy of [-0.06, 0.06]) add(new THREE.BoxGeometry(0.26, 0.025, 0.1), gold, sx, 0.55 + yy, 1.58);
+          add(new THREE.CylinderGeometry(0.09, 0.09, 1.5, 12), M.steel(), sx, 0.55, 0.75, 'z');
+          add(new THREE.CylinderGeometry(0.11, 0.11, 0.12, 12), M.dark(), sx, 0.55, 1.45, 'z');
         }
-        // belüftete Laufschiene oben, Hitzeschild, Trommelmagazin, Leuchtpunktvisier
-        add(new THREE.BoxGeometry(0.08, 0.04, 1.3), blued, 0, 0.68, 0.8);
-        for (let i = 0; i < 7; i++) add(new THREE.BoxGeometry(0.06, 0.06, 0.03), gold, 0, 0.65, 0.25 + i * 0.18);
-        add(new THREE.CylinderGeometry(0.26, 0.26, 0.2, 18), gold, 0, 0.3, 0.15).rotation.z = Math.PI / 2;
-        add(new THREE.CylinderGeometry(0.12, 0.12, 0.22, 12), blued, 0, 0.3, 0.15).rotation.z = Math.PI / 2;
-        add(new THREE.BoxGeometry(0.14, 0.12, 0.22), blued, 0, 0.8, 0.1);
-        add(new THREE.CylinderGeometry(0.05, 0.05, 0.02, 12), lens, 0, 0.82, 0.22, 'z');
+        add(new THREE.BoxGeometry(0.5, 0.36, 0.7), M.steel(), 0, 0.55, 0.05);
+        add(new THREE.BoxGeometry(0.16, 0.3, 0.42), M.wood(), 0, 0.4, -0.45);
+        add(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 10), M.dark(), 0, 0.33, 0.55, 'z');
       } else if (kind === 'buechse') {
-        // kanellierter Lauf, große Mündungsbremse, Zielfernrohr mit Linsen, Zweibein
-        for (let i = 0; i < 8; i++) ring(0.085, 0, 0.55, 0.25 + i * 0.2);
-        add(new THREE.BoxGeometry(0.26, 0.2, 0.34), blued, 0, 0.55, 2.0);
-        for (const sx of [-1, 1]) add(new THREE.BoxGeometry(0.04, 0.12, 0.24), gold, sx * 0.14, 0.55, 2.0);
-        add(new THREE.CylinderGeometry(0.09, 0.09, 0.9, 16), blued, 0, 0.86, 0.1, 'z');
-        for (const zz of [-0.35, 0.55]) add(new THREE.CylinderGeometry(0.12, 0.1, 0.18, 16), gold, 0, 0.86, zz, 'z');
-        add(new THREE.CylinderGeometry(0.1, 0.1, 0.02, 16), lens, 0, 0.86, 0.65, 'z');
-        add(new THREE.CylinderGeometry(0.03, 0.03, 0.12, 8), gold, 0, 0.72, 0.1);
-        for (const sx of [-1, 1]) {
-          const leg = add(new THREE.CylinderGeometry(0.025, 0.025, 0.55, 8), blued, sx * 0.12, 0.33, 1.35);
-          leg.rotation.z = sx * 0.4; leg.rotation.x = 0.5;
-        }
+        // Sandbüchse: ein langer Lauf mit Mündungsbremse, Verschluss, Zielfernrohr, Holzschaft
+        add(new THREE.CylinderGeometry(0.07, 0.08, 1.9, 12), M.steel(), 0, 0.55, 0.95, 'z');
+        add(new THREE.BoxGeometry(0.2, 0.16, 0.26), M.dark(), 0, 0.55, 1.95);
+        add(new THREE.BoxGeometry(0.3, 0.3, 0.7), M.steel(), 0, 0.55, 0.0);
+        add(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 12), M.dark(), 0, 0.8, 0.1, 'z');
+        add(new THREE.BoxGeometry(0.16, 0.34, 0.5), M.wood(), 0, 0.45, -0.5);
       } else {
-        // Raketenwerfer: Rohrkappen, Führungsschienen, Zielsensor mit Linse, Kabel
         for (const sx of [-0.25, 0.25]) {
-          for (const zz of [-0.35, 0.3, 0.95]) add(new THREE.BoxGeometry(0.46, 0.46, 0.06), blued, sx, 0.62, zz);
-          add(new THREE.BoxGeometry(0.03, 0.03, 1.36), blued, sx + 0.22, 0.85, 0.3);
+          add(new THREE.BoxGeometry(0.42, 0.42, 1.4), M.matte(0x4a5a36), sx, 0.62, 0.3);
+          for (const yy of [-0.1, 0.1]) for (const xx of [-0.1, 0.1]) add(new THREE.CylinderGeometry(0.075, 0.075, 0.04, 10), M.liner(), sx + xx, 0.62 + yy, 1.0, 'z');
         }
-        add(new THREE.BoxGeometry(0.3, 0.24, 0.38), blued, 0, 0.98, 0.25);
-        add(new THREE.CylinderGeometry(0.08, 0.08, 0.03, 16), lens, 0, 0.98, 0.45, 'z');
-        add(new THREE.BoxGeometry(0.06, 0.06, 0.6), gold, 0, 0.78, -0.25);
-        for (const sx of [-1, 1]) add(new THREE.CylinderGeometry(0.02, 0.02, 0.8, 6), blued, sx * 0.48, 0.5, 0.0, 'z');
+        add(new THREE.BoxGeometry(0.1, 0.2, 0.2), M.dark(), 0, 0.85, 0.5);
       }
     }
     g.position.y = GUN_PIVOT;

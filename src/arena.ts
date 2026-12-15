@@ -1307,15 +1307,6 @@ export class Arena {
       const shell = new THREE.Mesh(geo, conc);
       shell.position.set(wx, base, wz); shell.castShadow = true; shell.receiveShadow = true;
       this.group.add(shell);
-      // Stützen am Fuß (die schräg stehenden Beine) und ein Ring
-      for (let k = 0; k < 36; k++) {
-        const a = (k / 36) * Math.PI * 2;
-        if (inGap(a)) continue;
-        const leg = new THREE.Mesh(new THREE.BoxGeometry(0.8, 4, 0.8), dark);
-        leg.position.set(wx + Math.cos(a) * (Rb + 0.3), base + 2, wz + Math.sin(a) * (Rb + 0.3));
-        leg.rotation.set(0.3 * Math.sin(k), 0, 0.3 * Math.cos(k));
-        this.group.add(leg);
-      }
       // Wand als Hindernis (Kreis aus Blöcken, die Einfahrt bleibt frei)
       for (let k = 0; k < 40; k++) {
         const a = ((k + 0.5) / 40) * Math.PI * 2;
@@ -1404,17 +1395,6 @@ export class Arena {
       }
       const pipe = add(new THREE.CylinderGeometry(0.9, 0.9, 44, 14), rust, 5, heightAt(...W(5, 0)) + 7.4, 1);
       pipe.rotation.x = Math.PI / 2; pipe.rotation.order = 'YXZ';
-    }
-    // ---- Zaun mit Lücken und Wachhäuschen ----
-    for (let k = 0; k < 28; k++) {
-      if (rnd() < 0.3) continue;
-      const a = (k / 28) * Math.PI * 2;
-      const lx = Math.cos(a) * 80, lz = Math.sin(a) * 70;
-      const [x, z] = W(lx, lz);
-      const y = heightAt(x, z);
-      add(new THREE.BoxGeometry(0.15, 3, 0.15), steel, lx, y + 1.5, lz);
-      const f = add(new THREE.BoxGeometry(0.05, 2.4, 17), new THREE.MeshStandardMaterial({ color: 0x6a6a68, roughness: 0.7, metalness: 0.5, transparent: true, opacity: 0.45 }), lx, y + 1.5, lz, -a + Math.PI / 2);
-      f.castShadow = false;
     }
   }
 

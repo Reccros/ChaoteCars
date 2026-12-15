@@ -717,7 +717,7 @@ export function buildWuestenwolf(root: THREE.Group): ModelResult {
   for (const s of [-1, 1]) b.pane(0.74, 1.66, 0.63, 2.34, (W - 0.6) / 2, 0.06).position.x = s * (W - 0.6) / 4 + s * 0.04;
   b.box(0.08, 0.75, 0.06, paint, 0, 2.0, 0.73);
   b.sideGlass([[-1.05, 1.82], [0.52, 1.82], [0.55, 2.3], [-1.05, 2.3]], W - 0.16);
-  b.sideGlass([[-2.25, 1.9], [-1.3, 1.9], [-1.3, 2.3], [-2.25, 2.3]], W - 0.16);
+  b.sideGlass([[-1.9, 1.9], [-1.3, 1.9], [-1.3, 2.25], [-1.9, 2.25]], W - 0.16);
   // Türen mit Fugen und Griffen, Türsäulen
   for (const s of [-1, 1]) {
     const x = s * ((W - 0.2) / 2 + 0.005);
@@ -746,11 +746,12 @@ export function buildWuestenwolf(root: THREE.Group): ModelResult {
   for (const z of [-1.2, -1.6, -2.0]) b.box(W - 0.35, 0.04, 0.06, M.dark(), 0, 2.45, z);
   for (const s of [-1, 1]) b.box(0.05, 0.1, 1.2, M.dark(), s * (W / 2 - 0.25), 2.48, -1.65);
   // Heck: Hecktür mit Fugen, Fenster, Griff, Leuchten
-  b.box(0.03, 0.85, 0.02, M.liner(), 0.95, 1.95, -2.48);
-  b.box(0.03, 0.85, 0.02, M.liner(), -0.95, 1.95, -2.48);
-  b.box(1.9, 0.03, 0.02, M.liner(), 0, 2.37, -2.48);
-  for (const s of [-1, 1]) b.box(0.45, 0.32, 0.03, M.glass(), s * 0.7, 2.12, -2.485);
-  for (const s of [-1, 1]) b.box(0.22, 0.18, 0.05, M.tail(), s * 1.0, 1.25, -2.48);
+  // nur auf dem geraden Teil des Hecks (die Ecken sind gerundet, sonst stehen Teile in der Luft)
+  b.box(0.03, 0.8, 0.02, M.liner(), 0.64, 1.95, -2.46);
+  b.box(0.03, 0.8, 0.02, M.liner(), -0.64, 1.95, -2.46);
+  b.box(1.28, 0.03, 0.02, M.liner(), 0, 2.33, -2.46);
+  for (const s of [-1, 1]) b.box(0.36, 0.3, 0.03, M.glass(), s * 0.36, 2.12, -2.465);
+  for (const s of [-1, 1]) b.box(0.22, 0.18, 0.05, M.tail(), s * 0.6, 1.25, -2.47);
   // Ersatzrad an der Hecktür: Halterung, Reifen mit Felge, Radmuttern und Schutzhaube
   const spX = 0, spY = 1.7, spZ = -2.78, spR = 0.52;
   b.box(0.12, 0.7, 0.12, M.dark(), spX, spY, -2.52);
@@ -765,7 +766,7 @@ export function buildWuestenwolf(root: THREE.Group): ModelResult {
   for (const s of [-1, 1]) b.jerrycan(s * 1.33, 1.25, -1.9, 0x3e4a2a, Math.PI / 2);
   b.box(2.3, 0.18, 0.18, M.dark(), 0, 0.78, -2.5);
   // Antennen an den hinteren Dachecken
-  for (const s of [-1, 1]) b.tube([s * 1.0, 2.42, -2.3], [s * 1.07, 4.3, -2.4], 0.012, M.dark());
+  for (const s of [-1, 1]) b.tube([s * 0.7, 2.4, -1.9], [s * 0.74, 4.0, -2.0], 0.012, M.dark());
   // Räder: breite Geländereifen, Beadlock-Felgen
   for (const s of [-1, 1]) {
     b.wheel(s * 1.12, wy, fz, wr, 0.48, { front: true, offroad: true, spokes: 8, rim: M.dark() });
