@@ -5,7 +5,7 @@ import type { Currency } from './weapons';
 // Granaten: Rauchgranate (Silber) hüllt eine Stelle in dichten Rauch, in dem dich die Türme nicht sehen.
 // Blendgranate (Gold) zündet einen grellen Blitz: Türme in der Nähe sind blind, Mitspieler sehen nur noch Weiß.
 
-export type GrenadeId = 'rauch' | 'blend';
+export type GrenadeId = 'rauch' | 'blend' | 'mine';
 
 export interface GrenadeDef {
   id: GrenadeId;
@@ -23,11 +23,13 @@ export const GRENADES: GrenadeDef[] = [
     desc: 'Dichte Rauchwolke für 12 Sekunden. Türme sehen dich nicht, solange du drinsteckst oder der Rauch zwischen euch hängt.' },
   { id: 'blend', name: 'Blendgranate', key: 'Q', currency: 'gold', price: 1, pack: 2, color: 0xe8e2c8,
     desc: 'Greller Blitz: alle Türme im Umkreis von 35 m sind 8 Sekunden blind, Mitspieler in der Nähe sehen nur noch Weiß.' },
+  { id: 'mine', name: 'Mine', key: 'X', currency: 'silber', price: 90, pack: 3, color: 0x4f5a3a,
+    desc: 'Wird hinter dem Auto abgelegt und ist nach 1,5 Sekunden scharf. Fährt ein Gegner drüber (Mitspieler oder Army Truck), fliegt sie in die Luft. Dir selbst tut sie nichts.' },
 ];
 
 export const grenadeDef = (id: GrenadeId) => GRENADES.find((g) => g.id === id)!;
 export type GrenadeStock = Record<GrenadeId, number>;
-export const emptyGrenades = (): GrenadeStock => ({ rauch: 0, blend: 0 });
+export const emptyGrenades = (): GrenadeStock => ({ rauch: 0, blend: 0, mine: 0 });
 
 export const THROW_RANGE = 45;
 export const SMOKE_RADIUS = 11;

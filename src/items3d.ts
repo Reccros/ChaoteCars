@@ -90,6 +90,22 @@ export function buildSmokeGrenade(): THREE.Group {
   return g;
 }
 
+/** Landmine: flache olivgrüne Scheibe mit Druckteller und roter Warnlampe (Lampe heißt 'lamp') */
+export function buildMine(): THREE.Group {
+  const g = new THREE.Group();
+  add(g, new THREE.CylinderGeometry(0.62, 0.7, 0.2, 36), ITEM_MAT.olive(), 0, 0.1, 0);
+  add(g, new THREE.TorusGeometry(0.62, 0.05, 10, 36), ITEM_MAT.steelDark(), 0, 0.2, 0).rotation.x = Math.PI / 2;
+  add(g, new THREE.CylinderGeometry(0.34, 0.38, 0.1, 30), ITEM_MAT.steel(), 0, 0.25, 0);
+  add(g, new THREE.CylinderGeometry(0.12, 0.14, 0.06, 20), ITEM_MAT.black(), 0, 0.32, 0);
+  for (let i = 0; i < 6; i++) { // Schrauben am Rand
+    const a = (i / 6) * Math.PI * 2;
+    add(g, new THREE.CylinderGeometry(0.035, 0.035, 0.04, 8), ITEM_MAT.bolt(), Math.cos(a) * 0.5, 0.22, Math.sin(a) * 0.5);
+  }
+  const lamp = add(g, new THREE.SphereGeometry(0.07, 14, 10), new THREE.MeshStandardMaterial({ color: 0x5a0a06, emissive: 0xff2010, emissiveIntensity: 2 }), 0.42, 0.24, 0);
+  lamp.name = 'lamp';
+  return g;
+}
+
 /** Blendgranate: gelber Zylinder mit Lochreihen, Zünder obenauf */
 export function buildFlashGrenade(): THREE.Group {
   const g = new THREE.Group();

@@ -10,6 +10,7 @@ import { M } from './carmodels';
 import { Car, PITCH_MIN, PITCH_MAX, type Controls } from './car';
 import { Tower, TOWER_RANGE } from './tower';
 import { ArmyTruckAI } from './npc';
+import { buildMine } from './items3d';
 import { XP, levelOf, levelReward } from './level';
 import { activeAmmo, ammoDef, ammoOf, weaponDef, type WeaponId } from './weapons';
 import { storeSave, type SaveData } from './save';
@@ -30,6 +31,9 @@ const TOWER_RESPAWN = 40;
 const TANK_HP = 140;
 const TANK_RESPAWN = 75;
 const TANK_RADIUS = 3.4;
+/** Minen: scharf nach MINE_ARM Sekunden, lösen im Umkreis MINE_TRIGGER (plus Autogröße) aus */
+const MINE_ARM = 1.5, MINE_TRIGGER = 1.6, MINE_RADIUS = 8, MINE_DMG = 70, MINE_MAX = 6;
+interface Mine { id: string; x: number; y: number; z: number; t: number; mine: boolean; obj: THREE.Group; lamp: THREE.Mesh; }
 const CRATE_MIN = 3;
 const CRATE_MAX = 12;
 const CRATE_RESPAWN = 40;
@@ -62,6 +66,8 @@ const LOG_TEXT = {
 export class Game {
   nades: Grenades;
   private nadeCd = 0;
+  /** gelegte Minen (eigene und die der Mitspieler) */
+  mines: Mine[] = [];
   arena: Arena;
   cars: Car[] = [];
   player: Car;
@@ -202,6 +208,8 @@ export class Game {
       const f = m.fx;
       if (f.k === 'boom') this.boom(f.x, f.y, f.z, f.size, false);
       else if (f.k === 'nade' && (f.g === 'rauch' || f.g === 'blend')) this.nades.throw(f.g, f.x, f.y, f.z, f.tx, f.tz, false);
+      else if (f.k === 'mine') this.placeMine(String(f.id), f.x, f.z, false);
+      else if (f.k === 'minex') this.removeMine(String(f.id), !f.nb);
       else if (f.k === 'shots') {
         for (const v of f.v as number[][]) {
           const mm = new THREE.Mesh(this.pelletGeo, this.pelletMat);
@@ -221,6 +229,8 @@ export class Game {
     for (const p of this.particles) this.killParticle(p);
     this.booms.clear();
     this.nades.clear();
+    for (const m of this.mines) this.scene.remove(m.obj);
+    this.mines = [];
     for (const t of this.tanks) this.setTank(t, true);
     this.shots = []; this.fireballs = []; this.rockets = []; this.fires = []; this.particles = [];
     for (const t of this.towers) t.setAlive(true);
@@ -290,6 +300,7 @@ export class Game {
     this.updateRepair(dt);
     this.nadeCd -= dt;
     this.nades.update(dt, (k, x, y, z, mine) => this.grenadeLanded(k, x, y, z, mine));
+    this.updateMines(dt);
     this.updateBars();
     this.netTick(dt);
     this.booms.update(dt);
@@ -568,6 +579,18 @@ export class Game {
     if (this.save.grenades[kind] <= 0) { this.hud.fritz(`Keine ${def.name}n mehr! Nachkaufen im Shop (B).`, 2.5); sfx.dryFire(); return; }
     this.save.grenades[kind]--;
     storeSave(this.save);
+    if (kind === 'mine') {
+      // hinter dem Auto ablegen
+      this.nadeCd = 0.5;
+      const back = p.radius + 1.3;
+      const id = Math.random().toString(36).slice(2, 9);
+      const x = p.x - p.fx * back, z = p.z - p.fz * back;
+      this.placeMine(id, x, z, true);
+      this.fx({ k: 'mine', id, x: +x.toFixed(2), z: +z.toFixed(2) });
+      sfx.grenadeThrow(this.vol(p));
+      this.hud.fritz(`Mine liegt! Noch ${this.save.grenades.mine}.`, 1.6);
+      return;
+    }
     this.nadeCd = 0.9;
     let dx = p.aimX - p.x, dz = p.aimZ - p.z;
     const d = Math.hypot(dx, dz);
@@ -578,6 +601,59 @@ export class Game {
     sfx.grenadeThrow(this.vol(p));
     this.fx({ k: 'nade', g: kind, x: +x0.toFixed(1), y: +y0.toFixed(1), z: +z0.toFixed(1), tx: +tx.toFixed(1), tz: +tz.toFixed(1) });
     this.hud.fritz(`${def.name} fliegt! Noch ${this.save.grenades[kind]}.`, 1.6);
+  }
+
+  private placeMine(id: string, x: number, z: number, mine: boolean) {
+    const obj = buildMine();
+    const y = heightAt(x, z);
+    obj.position.set(x, y, z);
+    obj.rotation.y = Math.random() * Math.PI * 2;
+    this.scene.add(obj);
+    this.mines.push({ id, x, y, z, t: 0, mine, obj, lamp: obj.getObjectByName('lamp') as THREE.Mesh });
+    // zu viele eigene Minen: die älteste verschwindet
+    const own = this.mines.filter((m) => m.mine);
+    if (mine && own.length > MINE_MAX) { this.removeMine(own[0].id, false); this.fx({ k: 'minex', id: own[0].id, nb: 1 }); }
+  }
+
+  private removeMine(id: string, boom: boolean) {
+    const i = this.mines.findIndex((m) => m.id === id);
+    if (i < 0) return;
+    const m = this.mines[i];
+    this.scene.remove(m.obj);
+    this.mines.splice(i, 1);
+    if (boom) this.boom(m.x, m.y + 0.5, m.z, 'mittel', false);
+  }
+
+  /** Minen blinken lassen und auslösen, wenn ein Gegner drüberfährt */
+  private updateMines(dt: number) {
+    const p = this.player;
+    for (const m of [...this.mines]) {
+      m.t += dt;
+      const armed = m.t > MINE_ARM;
+      (m.lamp.material as THREE.MeshStandardMaterial).emissiveIntensity = armed ? (Math.sin(m.t * 9) > 0 ? 3 : 0.2) : 0.6;
+      if (!armed) continue;
+      const near = (x: number, z: number, r: number) => Math.hypot(x - m.x, z - m.z) < MINE_TRIGGER + r;
+      if (m.mine) {
+        // eigene Mine: der Army Truck löst sie hier aus (Mitspieler lösen sie bei sich selbst aus)
+        if (!this.cars.some((c) => c.npc && c.alive && near(c.x, c.z, c.radius))) continue;
+        this.mines.splice(this.mines.indexOf(m), 1);
+        this.scene.remove(m.obj);
+        for (const c of this.cars) {
+          if (!c.npc || !c.alive) continue;
+          const d = Math.hypot(c.x - m.x, c.z - m.z);
+          if (d < MINE_RADIUS) { const k = 1 - d / MINE_RADIUS; c.vy = Math.max(c.vy, 6 + 8 * k); c.grounded = false; }
+        }
+        this.explode(m.x, m.y + 0.4, m.z, p, MINE_RADIUS, MINE_DMG, 'mittel');
+        this.fx({ k: 'minex', id: m.id, nb: 1 });
+      } else if (p.alive && near(p.x, p.z, p.radius)) {
+        // fremde Mine unter dem eigenen Auto
+        this.mines.splice(this.mines.indexOf(m), 1);
+        this.scene.remove(m.obj);
+        this.explode(m.x, m.y + 0.4, m.z, null, MINE_RADIUS, MINE_DMG, 'mittel', true);
+        this.fx({ k: 'minex', id: m.id });
+        this.hud.fritz('Auf eine Mine gefahren!', 2);
+      }
+    }
   }
 
   private grenadeLanded(kind: GrenadeId, x: number, y: number, z: number, mine: boolean) {

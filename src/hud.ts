@@ -150,7 +150,7 @@ export class Hud {
       if (a) { t = `${ammoDef(a).short}: ${ammoOf(save.ammo, car.weapon)[a]}`; cls = a === 'elite' ? 'elite' : ''; }
       else { t = 'leer! (B = Shop)'; cls = 'empty'; }
     }
-    t += ` | Rauch ${save.grenades.rauch} · Blend ${save.grenades.blend}`;
+    t += ` | Rauch ${save.grenades.rauch} · Blend ${save.grenades.blend} · Minen ${save.grenades.mine}`;
     if (t + cls !== this.ammoTxt) { this.ammoTxt = t + cls; this.ammo.textContent = t; this.ammo.className = cls; }
   }
 
@@ -396,7 +396,7 @@ export class Hud {
           <tr><td>X · Y</td><td>Reparatur · Munition wechseln</td></tr>
           <tr><td>Steuerkreuz ◀ ▶</td><td>Waffe wechseln</td></tr>
           <tr><td>Steuerkreuz ▲ ▼</td><td>Rauchgranate · Blendgranate</td></tr>
-          <tr><td>Linker Stick drücken · Rechter Stick drücken</td><td>Hupe · Kamera wechseln</td></tr>
+          <tr><td>Linker Stick drücken · Rechter Stick drücken</td><td>Mine legen · Kamera wechseln</td></tr>
           <tr><td>Start · Back (Select)</td><td>Menü · Shop</td></tr>
           <tr><td>In Menüs</td><td>Steuerkreuz/Stick wählen, A drücken, B zurück, LB/RB Shop-Reiter</td></tr>
         </table></details>
@@ -457,7 +457,7 @@ export class Hud {
             <tr><td>Maus · linke Taste</td><td>Zielen · Schießen</td></tr>
             <tr><td>1 – 4</td><td>Waffe wechseln</td></tr>
             <tr><td>${k('munition')}</td><td>Munition wechseln</td></tr>
-            <tr><td>${k('rauch')} · ${k('blend')}</td><td>Rauchgranate · Blendgranate</td></tr>
+            <tr><td>${k('rauch')} · ${k('blend')} · ${k('mine')}</td><td>Rauchgranate · Blendgranate · Mine</td></tr>
             <tr><td>${k('sprung')} · ${k('drift')}</td><td>Springen · Handbremse</td></tr>
             <tr><td>${k('nitro')} · ${k('reparatur')}</td><td>Nitro · Reparatur</td></tr>
             <tr><td>${k('shop')} · ${k('kamera')} · ${k('hupe')}</td><td>Shop · Kamera · Hupe</td></tr>
@@ -470,7 +470,7 @@ export class Hud {
             <tr><td>A · B</td><td>Springen · Handbremse</td></tr>
             <tr><td>X · Y</td><td>Reparatur · Munition</td></tr>
             <tr><td>Kreuz ◀ ▶ · ▲ ▼</td><td>Waffe · Rauch- / Blendgranate</td></tr>
-            <tr><td>Sticks drücken</td><td>Hupe (links) · Kamera (rechts)</td></tr>
+            <tr><td>Sticks drücken</td><td>Mine (links) · Kamera (rechts)</td></tr>
             <tr><td>Start · Back</td><td>Menü · Shop</td></tr>
           </table></section>
         </div>

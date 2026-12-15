@@ -30,13 +30,13 @@ const KEY = 'blechbrand-settings-v1';
 export const KEY_ACTIONS = {
   vor: 'Gas', zurueck: 'Bremse / Rückwärts', links: 'Links lenken', rechts: 'Rechts lenken',
   drift: 'Handbremse / Drift', sprung: 'Springen', nitro: 'Nitro', reparatur: 'Reparatur',
-  munition: 'Munition wechseln', rauch: 'Rauchgranate', blend: 'Blendgranate', shop: 'Shop',
+  munition: 'Munition wechseln', rauch: 'Rauchgranate', blend: 'Blendgranate', mine: 'Mine legen', shop: 'Shop',
   kamera: 'Kamera wechseln', hupe: 'Hupe', rangliste: 'Rangliste ein/aus',
 } as const;
 export type KeyAction = keyof typeof KEY_ACTIONS;
 export const defaultKeys = (): Record<KeyAction, string> => ({
   vor: 'KeyW', zurueck: 'KeyS', links: 'KeyA', rechts: 'KeyD', drift: 'ShiftLeft', sprung: 'Space', nitro: 'KeyF',
-  reparatur: 'KeyR', munition: 'KeyT', rauch: 'KeyG', blend: 'KeyQ', shop: 'KeyB', kamera: 'KeyV', hupe: 'KeyH', rangliste: 'Tab',
+  reparatur: 'KeyR', munition: 'KeyT', rauch: 'KeyG', blend: 'KeyQ', mine: 'KeyX', shop: 'KeyB', kamera: 'KeyV', hupe: 'KeyH', rangliste: 'Tab',
 });
 /** lesbarer Name einer Taste */
 export function keyName(code: string) {

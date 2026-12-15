@@ -193,6 +193,7 @@ addEventListener('keydown', (e) => {
   if (is('munition') && state === 'play') cycleAmmo();
   if (is('rauch') && state === 'play') game.throwGrenade('rauch');
   if (is('blend') && state === 'play') game.throwGrenade('blend');
+  if (is('mine') && state === 'play') game.throwGrenade('mine');
   if (is('nitro') && state === 'play') game.fireNitro();
   const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
   if (n >= 0 && state === 'play') equip(WEAPONS[n].id, true);
@@ -272,6 +273,7 @@ function touchTick(dt: number) {
     else if (t === 'ammo') cycleAmmo();
     else if (t === 'rauch') game.throwGrenade('rauch');
     else if (t === 'blend') game.throwGrenade('blend');
+    else if (t === 'mine') game.throwGrenade('mine');
     else if (t === 'shop') { toggleShop(); return; }
     else if (t === 'menu') { togglePause(); return; }
     else if (t === 'cam') { camMode = camMode === 'chase' ? 'top' : 'chase'; hud.fritz(camMode === 'chase' ? 'Kamera: hinter dem Auto' : 'Kamera: von oben', 1.5); }
@@ -322,7 +324,7 @@ function padTick(dt: number) {
     if (P(BTN.RIGHT)) cycleWeapon(1);
     if (P(BTN.UP)) game.throwGrenade('rauch');
     if (P(BTN.DOWN)) game.throwGrenade('blend');
-    if (P(BTN.L3)) sfx.horn();
+    if (P(BTN.L3)) game.throwGrenade('mine');
     if (P(BTN.R3)) { camMode = camMode === 'chase' ? 'top' : 'chase'; hud.fritz(camMode === 'chase' ? 'Kamera: hinter dem Auto' : 'Kamera: von oben', 1.5); }
     // rechter Stick verschiebt das Fadenkreuz vom Bildpunkt vor dem Auto aus; loslassen = wieder geradeaus
     const sens = settings.aimSens / 100, ry = settings.invertY ? -pad.ry : pad.ry;

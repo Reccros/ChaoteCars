@@ -1,7 +1,7 @@
 // Touch-Steuerung fürs Handy: linker Stick fährt, rechter Stick zielt und schießt, Knöpfe für den Rest.
 // Alles wird im Code gebaut (keine Bilder). Mit ?touch=1 auch am PC zum Ausprobieren einschaltbar.
 
-export type TouchAction = 'nitro' | 'repair' | 'weapon' | 'ammo' | 'rauch' | 'blend' | 'shop' | 'menu' | 'cam';
+export type TouchAction = 'nitro' | 'repair' | 'weapon' | 'ammo' | 'rauch' | 'blend' | 'mine' | 'shop' | 'menu' | 'cam';
 
 /** Ist das ein Gerät mit Finger-Bedienung (Handy, Tablet)? */
 export function isTouchDevice() {
@@ -43,7 +43,7 @@ export class TouchControls {
       </div>
       <div class="tbtns side">
         <button data-t="weapon">Waffe</button><button data-t="ammo">Muni</button>
-        <button data-t="rauch">Rauch</button><button data-t="blend">Blend</button>
+        <button data-t="rauch">Rauch</button><button data-t="blend">Blend</button><button data-t="mine">Mine</button>
       </div>
       <div class="tbtns act">
         <button data-h="jump" class="big">Sprung</button>
