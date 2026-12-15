@@ -157,7 +157,7 @@ export class Hud {
           <tr><td>Esc / P</td><td>Menü: Weiterspielen, Optionen, Freunde, Verlassen</td></tr>
           <tr><td>H · M · R</td><td>Hupe · Ton aus · Neustart</td></tr>
         </table>
-        <div>Du startest ohne Waffe. Sammle Kisten ein, kauf dir im Shop (B) die erste Waffe und leg die Türme um. Jeder Turm greift dich an, sobald du in seinem roten Kreis bist. Ein zerstörter Turm bringt Silber und Gold. Ohne Waffe kannst du Türme auch mit Schwung rammen. Kisten sind die einzigen Drops: einfach drüberfahren, jede gibt etwas Silber. Die gelbe Lichtsäule zeigt die nächste Kiste. Rostige Tanklager gehen mit einer riesigen Explosion hoch.</div>
+        <div>Du startest ohne Waffe. Sammle Kisten ein, kauf dir im Shop (B) die erste Waffe und leg die Türme um. Jeder Turm greift dich an, sobald du in seinem roten Kreis bist. Ein zerstörter Turm bringt Silber und Gold. Ohne Waffe kannst du Türme auch mit Schwung rammen. Kisten sind die einzigen Drops: einfach drüberfahren, jede gibt etwas Silber. Rostige Tanklager gehen mit einer riesigen Explosion hoch.</div>
         <div class="namerow">Dein Name: <input id="pname" maxlength="16" placeholder="Fahrer" value="${(localStorage.getItem('blechbrand-name') ?? '').replace(/"/g, '')}"> <span class="hint">Mitspieler sehen ihn über deinem Auto, wenn sie dich sehen können.</span></div>
         <div class="go">Klicken zum Losfahren!</div>
       </div>`;

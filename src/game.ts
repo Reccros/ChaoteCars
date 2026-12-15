@@ -31,6 +31,7 @@ const TANK_RADIUS = 3.4;
 const CRATE_MIN = 3;
 const CRATE_MAX = 12;
 const CRATE_RESPAWN = 40;
+const CRATE_SIZE = 2.4; // Kantenlänge der Kisten
 
 const FRITZ_TOWER = [
   'Turm umgelegt! Das gibt Silber in die Kasse!',
@@ -63,7 +64,6 @@ export class Game {
   crates: Crate[] = [];
   tanks: FuelTank[] = [];
   booms: Explosions;
-  private beacon!: THREE.Mesh;
 
   private pelletGeo = new THREE.SphereGeometry(0.16, 6, 4);
   private pelletMat = new THREE.MeshBasicMaterial({ color: 0xffe9a8 });
@@ -740,31 +740,29 @@ export class Game {
   // ---------- Kisten ----------
   // Kisten sind die einzigen Drops. Jede gibt zufällig etwas Silber und taucht später wieder auf.
   private buildCrates() {
-    const wood = 0x9a6a3a, dark = 0x5a3a20;
+    const wood = 0xc9a06a, dark = 0x8f6a42;
+    const S = CRATE_SIZE, h = S / 2;
     for (const [x, z] of this.arena.cratePoints) {
       const g = new THREE.Group();
-      const box = mesh(new THREE.BoxGeometry(1.8, 1.8, 1.8), wood);
-      box.position.y = 0.9;
+      const box = mesh(new THREE.BoxGeometry(S, S, S), wood);
+      box.position.y = h;
       g.add(box);
       for (const ry of [0, Math.PI / 2]) {
         const holder = new THREE.Group();
         holder.rotation.y = ry;
-        for (const side of [0.92, -0.92]) {
-          const brace = mesh(new THREE.BoxGeometry(0.25, 2.3, 0.1), dark, { edges: false });
-          brace.position.set(0, 0.9, side);
+        for (const side of [h + 0.02, -h - 0.02]) {
+          const brace = mesh(new THREE.BoxGeometry(0.33, S * 1.28, 0.1), dark, { edges: false });
+          brace.position.set(0, h, side);
           brace.rotation.z = 0.78;
           holder.add(brace);
         }
         g.add(holder);
       }
-      g.position.set(x, groundUnder(x, z, 1.8, 1.8), z);
+      g.position.set(x, groundUnder(x, z, S, S), z);
       g.rotation.y = Math.random() * 3;
       this.scene.add(g);
       this.crates.push({ x, z, mesh: g, taken: false, respawn: 0 });
     }
-    // Lichtsäule über der nächsten Kiste
-    this.beacon = new THREE.Mesh(new THREE.CylinderGeometry(1.2, 1.2, 40, 16, 1, true), new THREE.MeshBasicMaterial({ color: 0xffd21a, transparent: true, opacity: 0.22, depthWrite: false, side: THREE.DoubleSide }));
-    this.scene.add(this.beacon);
   }
 
   private resetCrates() {
@@ -785,16 +783,14 @@ export class Game {
       const d = Math.hypot(c.x - p.x, c.z - p.z);
       if (d < nd) { nd = d; near = c; }
     }
-    this.beacon.visible = p.alive && near !== null;
     if (!near || !p.alive) return;
-    this.beacon.position.set(near.x, heightAt(near.x, near.z) + 20, near.z);
-    if (nd > 3.2 || p.y > heightAt(near.x, near.z) + 3.5) return;
+    if (nd > 3.5 || p.y > heightAt(near.x, near.z) + 3.5) return;
     // Kiste zerschlagen: zufällige kleine Menge Silber
     near.taken = true;
     near.respawn = CRATE_RESPAWN;
     near.mesh.visible = false;
     for (let i = 0; i < 14; i++) {
-      this.particle(near.x, heightAt(near.x, near.z) + 1, near.z, (Math.random() - 0.5) * 12, 4 + Math.random() * 6, (Math.random() - 0.5) * 12, 0.9, 0.3, 0x9a6a3a, 0, 22, false);
+      this.particle(near.x, heightAt(near.x, near.z) + 1, near.z, (Math.random() - 0.5) * 12, 4 + Math.random() * 6, (Math.random() - 0.5) * 12, 0.9, 0.3, 0xc9a06a, 0, 22, false);
     }
     const silber = CRATE_MIN + Math.floor(Math.random() * (CRATE_MAX - CRATE_MIN + 1));
     this.save.silber += silber;
