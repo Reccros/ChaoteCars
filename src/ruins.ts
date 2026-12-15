@@ -876,9 +876,10 @@ export function buildOldRoad(ctx: RuinCtx) {
   const b = new Batch();
   const rnd = seeded(1961);
   const W = OLD_ROAD_HALF * 2;
-  const zEnd = RIM_START + 20, step = 2, across = 8;
+  const zEnd = RIM_START, step = 2, across = 8;
   const blocked = (x: number, z: number) =>
-    mountainAt(x, z) > 0.35 || craterDepth(x, z) < -1.1 || MOUNTAINS.some((m) => Math.hypot(x - m.x, z - m.z) < m.R + 8);
+    mountainAt(x, z) > 0.005 || // endet am Fuß der Randberge, nicht den Hang hinauf
+     craterDepth(x, z) < -1.1 || MOUNTAINS.some((m) => Math.hypot(x - m.x, z - m.z) < m.R + 8);
 
   // --- Asphaltband
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];
