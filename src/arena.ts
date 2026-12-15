@@ -24,7 +24,7 @@ const smooth = (a: number, b: number, x: number) => {
 // Bombenkrater: x, z, Radius, Tiefe (flach und weit, damit man durchfahren kann)
 const CRATERS: [number, number, number, number][] = [
   [-62, -25, 18, 3.2], [75, 25, 15, 2.6], [-144, -75, 17, 2.8], [38, -88, 14, 2.4], [-75, 119, 20, 3.4],
-  [131, -100, 14, 2.2], [144, 112, 17, 2.8], [-150, 144, 15, 2.4], [10, 150, 14, 2.4], [-20, -150, 16, 2.6],
+  [60, -110, 14, 2.2], [144, 112, 17, 2.8], [-150, 60, 15, 2.4], [10, 150, 14, 2.4], [-20, -150, 16, 2.6],
 ];
 
 function craterAt(x: number, z: number): number {
@@ -38,51 +38,231 @@ function craterAt(x: number, z: number): number {
 }
 
 /**
- * Zwei steile Tafelberge in der Spielfläche. Nur eine in den Hang geschnittene Straße
- * windet sich nach oben, alles andere ist zu steil zum Hochfahren.
+ * Zwei steile Tafelberge in der Nordost- und der Südwestecke der Spielfläche. Nur eine in den Hang geschnittene Straße
+ * führt nach oben, alles andere ist zu steil zum Hochfahren.
+ * Jeder Berg hat seinen eigenen Weg: lange Querungen am Hang und Serpentinen mit Kehren.
+ * Die Straße liegt auf der Höhe des Hangs, wo sie gerade ist; was nicht passt, wird als
+ * Böschung abgegraben oder aufgeschüttet. Die Flanken sind unregelmäßig, mit Rippen und Rinnen.
  */
-interface Mountain { x: number; z: number; R: number; top: number; H: number; turns: number; start: number; }
+interface Mountain {
+  x: number; z: number; R: number; top: number; H: number; seed: number;
+  /**
+   * Verlauf der Straße als Winkel um die Bergmitte (Grad): von einem Winkel zum nächsten quert sie
+   * den Hang, wo die Richtung umkehrt, liegt eine Kehre. Wie weit innen die Straße liegt, folgt aus ihrer Höhe.
+   */
+  legs: number[];
+}
 export const MOUNTAINS: Mountain[] = [
-  { x: -204, z: 204, R: 124, top: 24, H: 102, turns: 1.8, start: 0.6 },
-  { x: 265, z: 70, R: 116, top: 22, H: 90, turns: 1.7, start: 2.8 },
+  {
+    // Südwestberg in der Ecke: lange Querung über die Nord- und Ostflanke, eine Kehre, zurück,
+    // zweite Kehre und hinauf auf die Kuppe
+    x: -370, z: 370, R: 124, top: 24, H: 102, seed: 1.7,
+    legs: [40, -150, -60, -170],
+  },
+  {
+    // Nordostberg in der Ecke: Serpentinen im Zickzack die Südwestwand hinauf, zwei Kehren übereinander
+    x: 370, z: -370, R: 116, top: 22, H: 90, seed: 4.2,
+    legs: [205, 75, 180, 95],
+  },
 ];
 const ROAD_HALF = 5;
+/** Steilheit der Böschungen neben der Straße (Höhe je Meter) */
+const BANK_SLOPE = 1.6;
+/** Auflösung der vorberechneten Berghöhen (Meter) */
+const CELL = 0.7;
 
-/** Höhe eines Bergs samt Straße, oder null außerhalb */
-function mountainHeight(m: Mountain, wx: number, wz: number): number | null {
-  const dx = wx - m.x, dz = wz - m.z;
-  const d = Math.hypot(dx, dz);
-  if (d > m.R + 12) return null;
-  // Bergkörper: steile Flanken, flache Kuppe
-  let h = m.H * (1 - smooth(m.top, m.R, d));
-  // Straße: Spirale vom Fuß (t = 0) bis zur Kuppe (t = 1)
-  const phi = Math.atan2(dz, dx);
-  const span = m.turns * Math.PI * 2;
-  let best = Infinity, roadY = 0;
-  for (let k = -1; k <= 2; k++) {
-    const t = (phi - m.start + Math.PI * 2 * k) / span;
-    if (t < -0.08 || t > 1) continue;
-    const tc = Math.max(0, t);
-    const r = m.R - 2 - (m.R - 2 - m.top) * tc;
-    const off = Math.abs(d - r);
-    if (off < best) { best = off; roadY = m.H * tc; }
-  }
-  lastRoad = 1 - smooth(ROAD_HALF - 1, ROAD_HALF + 0.5, best);
-  if (best < ROAD_HALF + 3) {
-    const k = 1 - smooth(ROAD_HALF, ROAD_HALF + 3, best);
-    h = h * (1 - k) + roadY * k;
-  }
-  return h;
+/** Fuß und Kuppe eines Bergs je Richtung: der Fuß ist unregelmäßig, die Kuppe leicht verbeult */
+function footTop(m: Mountain, phi: number): [number, number] {
+  return [
+    m.R * (0.9 + 0.06 * Math.sin(phi * 3 + m.seed) + 0.04 * Math.sin(phi * 5 - m.seed * 2)),
+    m.top * (1 + 0.15 * Math.sin(phi * 2 + m.seed * 3)),
+  ];
 }
-let lastRoad = 0;
+
+/** Anteil der Berghöhe (0 am Fuß, 1 auf der Kuppe): gleichmäßig steile Flanke, oben und unten gerundet */
+function bodyShare(m: Mountain, phi: number, d: number): number {
+  const [foot, top] = footTop(m, phi);
+  const u = (d - top) / (foot - top), c = 0.1;
+  const g = (u: number) => Math.sqrt(u * u + c * c) - Math.sqrt((u - 1) * (u - 1) + c * c);
+  return 1 - clamp((g(u) - g(0)) / (g(1) - g(0)), 0, 1);
+}
+
+/** Höhe des Bergkörpers ohne Straße: Flanke mit Rippen und Rinnen, flache Kuppe */
+function mountainBody(m: Mountain, dx: number, dz: number, d: number): number {
+  const phi = Math.atan2(dz, dx);
+  const f = bodyShare(m, phi, d);
+  const ribs = Math.sin(phi * 11 + Math.sin(d * 0.06 + m.seed) * 1.6) * 0.5 + Math.sin(phi * 7 - d * 0.04) * 0.5;
+  return m.H * f + ribs * 5 * Math.sin(Math.PI * f);
+}
+
+/** Abstand zur Mitte, an dem der Hang in dieser Richtung die Höhe f (Anteil) hat */
+function radiusFor(m: Mountain, phi: number, f: number): number {
+  let lo = 0, hi = m.R;
+  for (let i = 0; i < 30; i++) {
+    const mid = (lo + hi) / 2;
+    if (bodyShare(m, phi, mid) > f) lo = mid; else hi = mid;
+  }
+  return (lo + hi) / 2;
+}
+
+/** Halber Abstand der beiden Äste einer Kehre */
+const HAIRPIN = 11;
+
+/** Straße als dicht abgetastete Kurve: x, z, Höhe */
+function buildRoad(m: Mountain): number[][] {
+  const legs = m.legs.map((a) => (a * Math.PI) / 180), nl = legs.length - 1;
+  // Anteil der Höhe am Anfang und Ende jedes Abschnitts; die Längen hängen am Radius,
+  // der wieder an der Höhe hängt, darum ein paar Runden rechnen
+  let s0 = legs.slice(0, nl).map((_, i) => i / nl), s1 = s0.map((_, i) => (i + 1) / nl);
+  let pts: number[][] = [];
+  for (let iter = 0; iter < 6; iter++) {
+    pts = [];
+    const tag: number[] = []; // Steilheit des Stücks vor jedem Punkt
+    const legStart: number[] = [], legEnd: number[] = [];
+    for (let l = 0; l < nl; l++) {
+      const a0 = legs[l], a1 = legs[l + 1], dir = Math.sign(a1 - a0);
+      // Querung: Radius aus der Höhe, zur Kehre hin nach außen (unterer Ast) bzw. innen (oberer Ast) gerückt
+      const rMid = radiusFor(m, a0, (s0[l] + s1[l]) / 2);
+      const steps = Math.max(8, Math.ceil((Math.abs(a1 - a0) * rMid) / 0.75));
+      const len = Math.abs(a1 - a0) * rMid;
+      legStart.push(pts.length);
+      for (let k = 0; k <= steps; k++) {
+        const t = k / steps, phi = a0 + (a1 - a0) * t, sh = s0[l] + (s1[l] - s0[l]) * t;
+        let r = radiusFor(m, phi, sh);
+        if (l > 0) r -= HAIRPIN * (1 - smooth(0, 45, t * len));
+        if (l < nl - 1) r += HAIRPIN * (1 - smooth(0, 45, (1 - t) * len));
+        // ganz unten sanft aus der Ebene vor dem Fuß kommen
+        if (l === 0) {
+          const plain = m.R + 4 - t * len * 0.6;
+          r = (r + plain + Math.hypot(r - plain, 12)) / 2;
+        }
+        pts.push([m.x + Math.cos(phi) * r, m.z + Math.sin(phi) * r, sh]);
+        tag.push(l === 0 && t * len < 25 ? 0.5 : 1);
+      }
+      legEnd.push(pts.length - 1);
+      if (l < nl - 1) {
+        // Kehre: Halbkreis vom Ende dieses Asts zum Anfang des nächsten, in Fahrtrichtung ausgebeult
+        const pa = pts[pts.length - 1];
+        const next = legs[l + 1], sh = s0[l + 1];
+        const rb = radiusFor(m, next, sh) - HAIRPIN;
+        const pb = [m.x + Math.cos(next) * rb, m.z + Math.sin(next) * rb];
+        const tx = -Math.sin(next) * dir, tz = Math.cos(next) * dir;
+        const half = Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) / 2;
+        const hs = Math.ceil((Math.PI * half) / 0.75);
+        for (let k = 1; k < hs; k++) {
+          const th = (k / hs) * Math.PI, u = (1 - Math.cos(th)) / 2;
+          pts.push([pa[0] + (pb[0] - pa[0]) * u + tx * half * Math.sin(th), pa[1] + (pb[1] - pa[1]) * u + tz * half * Math.sin(th), pa[2] + (sh - pa[2]) * u]);
+          tag.push(0.5);
+        }
+      }
+    }
+    // zum Schluss in einem Bogen auf die Kuppe
+    {
+      const la = legs[nl], dir = Math.sign(legs[nl] - legs[nl - 1]);
+      const last = pts[pts.length - 1];
+      const r0 = Math.hypot(last[0] - m.x, last[1] - m.z), r1 = footTop(m, la)[1] * 0.8; // vor dem Turm in der Mitte enden
+      const steps = Math.ceil((r0 * 0.5) / 0.75);
+      for (let k = 1; k <= steps; k++) {
+        const t = k / steps, phi = la + dir * 0.6 * Math.sin((t * Math.PI) / 2), r = r0 + (r1 - r0) * smooth(0, 1, t);
+        pts.push([m.x + Math.cos(phi) * r, m.z + Math.sin(phi) * r, 1]);
+        tag.push(0.4);
+      }
+    }
+    // Höhenanteile neu nach gewichteter Länge verteilen
+    const acc = [0];
+    for (let i = 1; i < pts.length; i++) acc.push(acc[i - 1] + Math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1]) * tag[i]);
+    const total = acc[acc.length - 1];
+    s0 = legStart.map((i) => acc[i] / total);
+    s1 = legEnd.map((i) => acc[i] / total);
+    if (iter === 5) pts = pts.map((p, i) => [p[0], p[1], (acc[i] / total) * m.H]);
+  }
+  // Höhe glätten, damit die Steigung ohne Knicke wechselt; an den Enden gespiegelt fortsetzen
+  const N = pts.length, w = 24;
+  return pts.map((p, i) => {
+    let sum = 0;
+    for (let j = i - w; j <= i + w; j++) {
+      sum += j < 0 ? 2 * pts[0][2] - pts[-j][2] : j >= N ? 2 * pts[N - 1][2] - pts[2 * N - 2 - j][2] : pts[j][2];
+    }
+    return [p[0], p[1], sum / (2 * w + 1)];
+  });
+}
+
+interface MountainField { x0: number; z0: number; n: number; h: Float32Array; road: Float32Array; }
+
+/**
+ * Berghöhe samt Straße einmal vorberechnen: auf der Straße ihre Höhe, daneben der Hang,
+ * aber nie steiler als die Böschung über oder unter der Straße (abgegraben bzw. aufgeschüttet).
+ */
+function buildField(m: Mountain): MountainField {
+  // für die Suche reicht jeder vierte Punkt (alle 3 m), das spart beim Start viel Rechenzeit
+  const fine = buildRoad(m);
+  const road = fine.filter((_, i) => i % 4 === 0 || i === fine.length - 1);
+  const size = (m.R + 14) * 2, n = Math.ceil(size / CELL) + 1;
+  const x0 = m.x - size / 2, z0 = m.z - size / 2;
+  // Straßenstücke in ein grobes Raster sortieren, damit die Suche schnell bleibt
+  const gc = 8, reach = ROAD_HALF + 40, gn = Math.ceil(size / gc) + 1;
+  const buckets: number[][] = Array.from({ length: gn * gn }, () => []);
+  for (let i = 0; i < road.length - 1; i++) {
+    const [ax, az] = road[i], [bx, bz] = road[i + 1];
+    const cx0 = Math.max(0, Math.floor((Math.min(ax, bx) - reach - x0) / gc)), cx1 = Math.min(gn - 1, Math.floor((Math.max(ax, bx) + reach - x0) / gc));
+    const cz0 = Math.max(0, Math.floor((Math.min(az, bz) - reach - z0) / gc)), cz1 = Math.min(gn - 1, Math.floor((Math.max(az, bz) + reach - z0) / gc));
+    for (let cx = cx0; cx <= cx1; cx++) for (let cz = cz0; cz <= cz1; cz++) buckets[cz * gn + cx].push(i);
+  }
+  const h = new Float32Array(n * n), mask = new Float32Array(n * n);
+  for (let j = 0; j < n; j++) for (let i = 0; i < n; i++) {
+    const wx = x0 + i * CELL, wz = z0 + j * CELL, dx = wx - m.x, dz = wz - m.z, d = Math.hypot(dx, dz);
+    const body = mountainBody(m, dx, dz, d);
+    let best = Infinity, lo = -Infinity, hi = Infinity, wsum = 0, ysum = 0;
+    for (const k of buckets[Math.floor((wz - z0) / gc) * gn + Math.floor((wx - x0) / gc)]) {
+      const ax = road[k][0], az = road[k][1], bx = road[k + 1][0] - ax, bz = road[k + 1][1] - az;
+      const t = clamp(((wx - ax) * bx + (wz - az) * bz) / (bx * bx + bz * bz || 1), 0, 1);
+      const dist = Math.hypot(wx - ax - bx * t, wz - az - bz * t);
+      const y = road[k][2] + (road[k + 1][2] - road[k][2]) * t;
+      if (dist > 40) continue;
+      if (dist < best) best = dist;
+      // Höhe der Straße: Mittel der nahen Stücke, damit die Innenseite einer Kehre keine Stufe bekommt
+      const wgt = Math.exp(-(dist * dist) / 18);
+      wsum += wgt; ysum += wgt * y;
+      const free = Math.max(0, dist - ROAD_HALF - 1) * BANK_SLOPE;
+      lo = Math.max(lo, y - free); hi = Math.min(hi, y + free);
+    }
+    let hv = body;
+    if (lo <= hi) hv = clamp(body, lo, hi);
+    else hv = (lo + hi) / 2;
+    if (wsum > 1e-9) {
+      // Fahrbahn selbst flach, mit schmalem Bankett zum Hang
+      const k = 1 - smooth(ROAD_HALF, ROAD_HALF + 1, best);
+      hv = hv * (1 - k) + (ysum / wsum) * k;
+    }
+    // am Rand läuft alles in die Ebene aus
+    hv *= 1 - smooth(m.R + 6, m.R + 12, d);
+    h[j * n + i] = hv;
+    mask[j * n + i] = 1 - smooth(ROAD_HALF - 1, ROAD_HALF + 0.5, best);
+  }
+  return { x0, z0, n, h, road: mask };
+}
+const FIELDS = MOUNTAINS.map(buildField);
+
+/** Wert aus einem vorberechneten Raster, zwischen den Punkten weich gemittelt */
+function sampleField(f: MountainField, data: Float32Array, wx: number, wz: number): number {
+  const gx = clamp((wx - f.x0) / CELL, 0, f.n - 1.001), gz = clamp((wz - f.z0) / CELL, 0, f.n - 1.001);
+  const i = Math.floor(gx), j = Math.floor(gz), tx = gx - i, tz = gz - j, k = j * f.n + i;
+  return (data[k] * (1 - tx) + data[k + 1] * tx) * (1 - tz) + (data[k + f.n] * (1 - tx) + data[k + f.n + 1] * tx) * tz;
+}
+
+/** Index des Bergs an dieser Stelle, oder -1 */
+function mountainIndex(wx: number, wz: number): number {
+  for (let i = 0; i < MOUNTAINS.length; i++) {
+    const m = MOUNTAINS[i];
+    if (Math.hypot(wx - m.x, wz - m.z) <= m.R + 12) return i;
+  }
+  return -1;
+}
 
 /** 1 auf einer Bergstraße, 0 daneben (für die Färbung) */
 export function roadAt(wx: number, wz: number): number {
-  for (const m of MOUNTAINS) {
-    lastRoad = 0;
-    if (mountainHeight(m, wx, wz) !== null) return lastRoad;
-  }
-  return 0;
+  const i = mountainIndex(wx, wz);
+  return i < 0 ? 0 : sampleField(FIELDS[i], FIELDS[i].road, wx, wz);
 }
 
 /** Geländehöhe an einer Stelle (Meter). */
@@ -94,10 +274,8 @@ export function heightAt(wx: number, wz: number): number {
     2.0 * Math.sin((x + z) * 0.024 + 1.3) +
     0.7 * Math.sin(x * 0.043 - z * 0.031);
   h += craterAt(x, z);
-  for (const m of MOUNTAINS) {
-    const mh = mountainHeight(m, wx, wz);
-    if (mh !== null) { h += mh; break; }
-  }
+  const mi = mountainIndex(wx, wz);
+  if (mi >= 0) h += sampleField(FIELDS[mi], FIELDS[mi].h, wx, wz);
   // Randberge: unregelmäßiger Fuß, steile Flanken, zerklüftete Grate
   const rim = mountainAt(wx, wz);
   return rim > 0 ? h * (1 - rim) + rim * ridgeAt(wx, wz) : h;
@@ -181,7 +359,7 @@ export class Arena {
   /** Mitte: schwache Türme (Silber), außen: starke Festungstürme (Gold) */
   towerSpots: [number, number, TowerKind][] = [
     [-115, -60, 'schwach'], [100, -105, 'schwach'], [-55, 125, 'schwach'], [125, 30, 'schwach'],
-    [-360, -300, 'stark'], [350, -330, 'stark'], [-385, 335, 'stark'], [380, 300, 'stark'],
+    [-360, -300, 'stark'], [215, -415, 'stark'], [-415, 215, 'stark'], [380, 300, 'stark'],
     // Feuertürme auf den Gipfeln
     ...MOUNTAINS.map((m) => [m.x, m.z, 'feuer'] as [number, number, TowerKind]),
   ];
@@ -190,7 +368,7 @@ export class Arena {
     [-20, -128], [138, 8], [-128, 18], [40, 128],
   ].map(([x, z]) => [x * S, z * S] as [number, number]);
   spawnPoints: [number, number][] = [
-    [-156, -12], [156, -12], [-62, 156], [150, -156], [-150, -156], [138, 150], [0, 25],
+    [-156, -12], [156, -12], [-50, 156], [30, -160], [-150, -156], [138, 150], [0, 25],
   ].map(([x, z]) => [x * S, z * S] as [number, number]);
   /** Kisten liegen entlang einer Rundstrecke um die Kesselmitte */
   cratePoints: [number, number][] = Array.from({ length: 30 }, (_, i) => {
