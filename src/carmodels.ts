@@ -555,20 +555,20 @@ export function buildZischer(root: THREE.Group, color: number): ModelResult {
   return { wheels: b.wheels, turretZ: -0.55, turretY: 1.42 };
 }
 
-// ---------- Wüstenwolf: breiter, flacher Militär-Geländewagen mit Tarnlack ----------
+// ---------- Wüstenwolf: breiter Militär-Geländewagen mit durchgehendem Aufbau und dunkelgrünem Tarnlack ----------
 let camoTex: THREE.CanvasTexture | null = null;
 function camo(): THREE.CanvasTexture {
   if (camoTex) return camoTex;
   const c = document.createElement('canvas');
   c.width = c.height = 512;
   const g = c.getContext('2d')!;
-  g.fillStyle = '#c2a676';
+  g.fillStyle = '#3a4829';
   g.fillRect(0, 0, 512, 512);
-  // unregelmäßige Tarnflecken in Braun und Oliv
-  for (const [col, n] of [['#8a6a44', 16], ['#6b6a45', 12], ['#3f3528', 7]] as const) {
+  // unregelmäßige Tarnflecken in dunklem Wald- und Olivgrün, wenig Erdbraun, fast schwarze Schatten
+  for (const [col, n] of [['#4d5c33', 16], ['#2b3620', 14], ['#45402d', 6], ['#1b2015', 8]] as const) {
     g.fillStyle = col;
     for (let i = 0; i < n; i++) {
-      const cx = Math.random() * 512, cy = Math.random() * 512, r = 30 + Math.random() * 50;
+      const cx = Math.random() * 512, cy = Math.random() * 512, r = 28 + Math.random() * 48;
       g.beginPath();
       for (let k = 0; k <= 14; k++) {
         const a = (k / 14) * Math.PI * 2, rr = r * (0.6 + Math.random() * 0.6);
@@ -578,9 +578,9 @@ function camo(): THREE.CanvasTexture {
       g.fill();
     }
   }
-  // Staub und Kratzer darüber
-  for (let i = 0; i < 4000; i++) {
-    g.fillStyle = `rgba(200,180,140,${Math.random() * 0.15})`;
+  // leichter Staub darüber
+  for (let i = 0; i < 3000; i++) {
+    g.fillStyle = `rgba(150,145,110,${Math.random() * 0.1})`;
     g.fillRect(Math.random() * 512, Math.random() * 512, 2, 2);
   }
   camoTex = new THREE.CanvasTexture(c);
@@ -601,15 +601,16 @@ export function buildWuestenwolf(root: THREE.Group): ModelResult {
     top: [[2.55, 0.9], [2.55, 1.32], [2.3, 1.42], [0.75, 1.62], [0.55, 1.62], [-2.45, 1.55]],
   });
   b.liner(fz, wy, wr + 0.14, W - 0.1); b.liner(rz, wy, wr + 0.14, W - 0.1);
-  // Kabine: flaches Dach, steile Frontscheibe in zwei Teilen
-  b.shell({ z0: -1.25, z1: 0.75, bottom: 1.55, width: W - 0.2, m: paint, bevel: 0.05, top: [[0.62, 2.42], [-1.25, 2.42]] });
+  // Aufbau: flaches Dach, durchgehend bis ans Heck, steile Frontscheibe in zwei Teilen
+  b.shell({ z0: -2.45, z1: 0.75, bottom: 1.55, width: W - 0.2, m: paint, bevel: 0.05, top: [[0.62, 2.42], [-2.45, 2.42]] });
   for (const s of [-1, 1]) b.pane(0.74, 1.66, 0.63, 2.34, (W - 0.6) / 2, 0.06).position.x = s * (W - 0.6) / 4 + s * 0.04;
   b.box(0.08, 0.75, 0.06, paint, 0, 2.0, 0.73);
   b.sideGlass([[-1.05, 1.82], [0.52, 1.82], [0.55, 2.3], [-1.05, 2.3]], W - 0.16);
+  b.sideGlass([[-2.25, 1.9], [-1.3, 1.9], [-1.3, 2.3], [-2.25, 2.3]], W - 0.16);
   // Türen mit Fugen und Griffen, Türsäulen
   for (const s of [-1, 1]) {
     const x = s * ((W - 0.2) / 2 + 0.005);
-    for (const z of [0.58, -0.25, -1.1]) b.box(0.01, 0.8, 0.03, M.liner(), x, 1.95, z);
+    for (const z of [0.58, -0.25, -1.1, -2.35]) b.box(0.01, 0.8, 0.03, M.liner(), x, 1.95, z);
     b.box(0.03, 0.05, 0.16, M.dark(), x + s * 0.01, 1.75, 0.1);
     b.box(0.03, 0.05, 0.16, M.dark(), x + s * 0.01, 1.75, -0.75);
     b.mirror(s * (W / 2 + 0.05), 2.0, 0.55, M.dark());
@@ -630,13 +631,31 @@ export function buildWuestenwolf(root: THREE.Group): ModelResult {
   }
   b.box(2.3, 0.22, 0.2, M.dark(), 0, 0.78, 2.6);
   b.cyl(0.14, 0.7, M.steel(), 0, 0.9, 2.72, 'x', 12);
-  // Heck: Leuchten, Ersatzrad hochkant, Kanister
+  // Dachrippen und Dachgepäckträger auf dem langen Dach
+  for (const z of [-1.2, -1.6, -2.0]) b.box(W - 0.35, 0.04, 0.06, M.dark(), 0, 2.45, z);
+  for (const s of [-1, 1]) b.box(0.05, 0.1, 1.2, M.dark(), s * (W / 2 - 0.25), 2.48, -1.65);
+  // Heck: Hecktür mit Fugen, Fenster, Griff, Leuchten
+  b.box(0.03, 0.85, 0.02, M.liner(), 0.95, 1.95, -2.48);
+  b.box(0.03, 0.85, 0.02, M.liner(), -0.95, 1.95, -2.48);
+  b.box(1.9, 0.03, 0.02, M.liner(), 0, 2.37, -2.48);
+  b.box(0.75, 0.36, 0.03, M.glass(), -0.5, 2.1, -2.485);
+  b.box(0.18, 0.05, 0.05, M.dark(), -0.5, 1.75, -2.5);
   for (const s of [-1, 1]) b.box(0.22, 0.18, 0.05, M.tail(), s * 1.0, 1.25, -2.48);
-  b.spare(0.55, 1.1, -2.65, 0.48, 0.3, 'z');
-  b.jerrycan(-0.6, 1.1, -2.62, 0x5a6a3a);
+  // Ersatzrad an der Hecktür: Halterung, Reifen mit Felge, Radmuttern und Schutzhaube
+  const spX = 0.45, spY = 1.65, spZ = -2.78, spR = 0.5;
+  b.box(0.12, 0.7, 0.12, M.dark(), spX, spY, -2.52);
+  b.box(0.5, 0.1, 0.1, M.dark(), spX, spY + 0.25, -2.52);
+  b.cyl(0.09, 0.3, M.dark(), spX, spY, -2.62, 'z', 10);
+  b.spare(spX, spY, spZ, spR, 0.34, 'z');
+  b.cyl(0.18, 0.06, M.dark(), spX, spY, spZ - 0.15, 'z', 16);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    b.cyl(0.025, 0.05, M.steel(), spX + Math.cos(a) * 0.22, spY + Math.sin(a) * 0.22, spZ - 0.15, 'z', 6);
+  }
+  b.jerrycan(-0.6, 1.1, -2.62, 0x3e4a2a);
   b.box(2.3, 0.18, 0.18, M.dark(), 0, 0.78, -2.5);
-  // Antennen hinten
-  for (const s of [-1, 1]) b.tube([s * 1.05, 1.6, -2.2], [s * 1.12, 3.6, -2.3], 0.012, M.dark());
+  // Antennen an den hinteren Dachecken
+  for (const s of [-1, 1]) b.tube([s * 1.0, 2.42, -2.3], [s * 1.07, 4.3, -2.4], 0.012, M.dark());
   // Räder: breite Geländereifen, Beadlock-Felgen
   for (const s of [-1, 1]) {
     b.wheel(s * 1.12, wy, fz, wr, 0.48, { front: true, offroad: true, spokes: 8, rim: M.dark() });
