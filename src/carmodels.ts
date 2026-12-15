@@ -945,14 +945,19 @@ export function buildKirschbock(root: THREE.Group, color: number): ModelResult {
     b.box(0.18, 0.5, 0.05, M.tail(), s * 0.96, 1.0, -2.42);
     b.box(0.18, 0.1, 0.05, M.amber(), s * 0.96, 1.3, -2.42);
   }
-  b.spare(-0.05, 1.3, -2.58, 0.48, 0.28, 'z');
-  b.cyl(0.36, 0.06, paint, -0.05, 1.3, -2.73, 'z', 24); // Radabdeckung in Wagenfarbe
-  b.cyl(0.4, 0.02, silver, -0.05, 1.3, -2.71, 'z', 24);
+  // Ersatzrad an einem Halter fest auf der Hecktür; Abdeckung und Ring mit Abstand, damit nichts flackert
+  b.box(0.5, 0.12, 0.08, M.dark(), -0.05, 1.3, -2.43);
+  b.cyl(0.12, 0.08, M.dark(), -0.05, 1.3, -2.47, 'z', 14);
+  b.spare(-0.05, 1.3, -2.65, 0.48, 0.28, 'z');
+  b.cyl(0.42, 0.025, silver, -0.05, 1.3, -2.81, 'z', 28);
+  b.cyl(0.36, 0.05, paint, -0.05, 1.3, -2.835, 'z', 28); // Radabdeckung in Wagenfarbe
   b.box(0.52, 0.14, 0.02, M.cream(), 0, 0.92, -2.43);
   // silberne Heckstoßstange mit Trittschutz und Ecken
-  b.rbox(2.24, 0.3, 0.3, 0.07, silver, 0, 0.66, -2.5);
-  for (const s of [-1, 1]) b.box(0.14, 0.3, 0.34, silver, s * 1.06, 0.66, -2.24);
-  b.box(1.2, 0.04, 0.12, M.plastic(), 0, 0.82, -2.55);
+  // dunkle Stahl-Heckstoßstange, schmaler als die Karosserie und dicht am Blech
+  const bumper = M.dark();
+  b.rbox(2.1, 0.26, 0.2, 0.06, bumper, 0, 0.68, -2.47);
+  for (const s of [-1, 1]) b.box(0.12, 0.26, 0.3, bumper, s * 1.0, 0.68, -2.3);
+  b.box(1.2, 0.03, 0.1, M.plastic(), 0, 0.82, -2.5);
   // Auspuff unter der Heckstoßstange
   b.cyl(0.05, 0.3, M.steel(), -0.7, 0.45, -2.6, 'z', 10);
   // Räder: grobe Geländereifen auf silbernen Felgen
@@ -1136,10 +1141,23 @@ export function buildBergbulle(root: THREE.Group, color: number): ModelResult {
     b.mirror(s * (W / 2 + 0.03), 2.45, 0.95, black);
     b.box(0.01, 1.2, 0.025, M.liner(), s * (W / 2 + 0.005), 1.95, -0.31);
     // breite schwarze Kotflügelverbreiterungen über den riesigen Rädern
+    // (Bogen über dem Rad, von vorn nach hinten über die Oberseite; liegt mit der Innenkante auf dem Blech)
     for (const z of [fz, rz]) {
-      const flare = b.add(new THREE.CylinderGeometry(wr + 0.18, wr + 0.18, 0.28, 20, 1, true, 0, Math.PI), black, s * (W / 2 + 0.06), wy, z);
-      flare.rotation.z = Math.PI / 2; flare.rotation.x = -Math.PI / 2;
+      const flare = b.add(new THREE.CylinderGeometry(wr + 0.16, wr + 0.16, 0.3, 24, 1, true, 0.22, Math.PI - 0.44), black, s * (W / 2 + 0.05), wy, z);
+      flare.rotation.z = Math.PI / 2;
+      // Schraubenreihe auf der Verbreiterung
+      for (let k = 0; k < 5; k++) {
+        const a = 0.4 + k * ((Math.PI - 0.8) / 4);
+        b.cyl(0.03, 0.04, chrome, s * (W / 2 + 0.2), wy + Math.sin(a) * (wr + 0.1), z + Math.cos(a) * (wr + 0.1), 'x', 6);
+      }
+      // Schmutzfänger hinter jedem Rad
+      b.box(0.04, 0.42, 0.34, black, s * (W / 2 - 0.15), wy - 0.25, z - wr - 0.12);
     }
+    // Türgriffe, Tankdeckel, Felsschutz-Rohr unter den Türen
+    for (const z of [0.55, -1.05]) b.box(0.04, 0.05, 0.22, chrome, s * (W / 2 + 0.02), 2.2, z);
+    if (s > 0) b.cyl(0.11, 0.03, M.dark(), W / 2 + 0.01, 2.1, -2.1, 'x', 14);
+    b.tube([s * (W / 2 + 0.12), base - 0.15, 0.85], [s * (W / 2 + 0.12), base - 0.15, -0.85], 0.07, M.dark());
+    for (const z of [0.85, -0.85]) b.tube([s * (W / 2 + 0.12), base - 0.15, z], [s * 0.6, base - 0.15, z], 0.06, M.dark());
     // Trittbretter und sichtbare Federbeine (hochgelegt)
     b.box(0.24, 0.06, 1.6, black, s * (W / 2 + 0.1), base - 0.05, 0);
     b.suspension(s * 1.05, wy, fz, 0.45, base + 0.2);
@@ -1153,6 +1171,23 @@ export function buildBergbulle(root: THREE.Group, color: number): ModelResult {
   for (let i = 0; i < 4; i++) b.box(1.95, 0.04, 0.05, M.dark(), 0, 3.14, -2.1 + i * 0.8);
   b.box(1.7, 0.12, 0.12, black, 0, 3.12, 0.62);
   for (let i = 0; i < 6; i++) b.box(0.22, 0.08, 0.03, M.head(), -0.65 + i * 0.26, 3.12, 0.69);
+  // Schnorchel an der rechten A-Säule, Zusatzscheinwerfer auf der Haube, Abschlepphaken, Leiter am Heck
+  b.tube([W / 2 + 0.08, 1.9, 1.3], [W / 2 + 0.08, 2.95, 0.95], 0.09, black);
+  b.tube([W / 2 + 0.08, 2.95, 0.95], [W / 2 - 0.1, 3.05, 0.95], 0.09, black);
+  b.box(0.22, 0.14, 0.18, black, W / 2 - 0.18, 3.08, 0.95);
+  for (const s of [-1, 1]) {
+    b.box(0.08, 0.3, 0.08, M.dark(), s * 0.55, 2.28, 1.8);
+    b.cyl(0.15, 0.1, M.dark(), s * 0.55, 2.45, 1.85, 'z', 14);
+    b.cyl(0.12, 0.02, M.head(), s * 0.55, 2.45, 1.91, 'z', 14);
+    b.box(0.08, 0.16, 0.14, M.amber(), s * 0.75, 1.1, 2.88);
+  }
+  for (let i = 0; i < 5; i++) b.box(0.5, 0.04, 0.05, M.dark(), -0.85, 1.6 + i * 0.32, -2.66);
+  for (const x of [-1.1, -0.6]) b.box(0.05, 1.5, 0.05, M.dark(), x, 2.2, -2.66);
+  // Ersatzkanister und Schaufel auf dem Dachträger
+  b.jerrycan(0.55, 3.38, -1.9, 0x5a4a2a, 0);
+  b.jerrycan(0.15, 3.38, -1.9, 0x5a4a2a, 0);
+  b.box(0.1, 0.04, 1.2, M.wood(), -0.6, 3.2, -1.4);
+  b.box(0.22, 0.03, 0.28, M.steel(), -0.6, 3.2, -0.7);
   // Front: schwarzer Grill, Bullenfänger mit Seilwinde
   b.box(1.5, 0.55, 0.05, black, 0, 1.75, 2.67);
   for (let i = 0; i < 5; i++) b.box(0.05, 0.5, 0.06, chrome, -0.6 + i * 0.3, 1.75, 2.69);
