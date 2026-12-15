@@ -1,3 +1,4 @@
+import { appServer, isApp } from './net';
 import type { Thumbs } from './preview';
 import { KEY_ACTIONS, keyName, type KeyAction, type Settings } from './settings';
 import type { Car } from './car';
@@ -402,6 +403,7 @@ export class Hud {
         </table></details>
         <div>Du startest ohne Waffe. Sammle Kisten ein, kauf dir im Shop (B) die erste Waffe und leg die Türme um. Jeder Turm greift dich an, sobald du in seinem roten Kreis bist. Ein zerstörter Turm bringt Silber und Gold. Ohne Waffe kannst du Türme auch mit Schwung rammen. Kisten sind die einzigen Drops: einfach drüberfahren, jede gibt etwas Silber. Rostige Tanklager gehen mit einer riesigen Explosion hoch.</div>
         <div class="namerow">Dein Name: <input id="pname" maxlength="16" placeholder="Fahrer" value="${(localStorage.getItem('blechbrand-name') ?? '').replace(/"/g, '')}"> <span class="hint">Mitspieler sehen ihn über deinem Auto, wenn sie dich sehen können.</span></div>
+        ${isApp() ? `<div class="namerow">Server (PC): <input id="psrv" maxlength="40" value="${appServer().replace(/"/g, '')}"> <span class="hint">Adresse deines PCs im WLAN, z. B. 192.168.178.24:8787</span></div>` : ''}
         <div class="go">Klicken zum Losfahren! (Controller: A)</div>
       </div>`;
     this.overlay.classList.add('on');

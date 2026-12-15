@@ -1,2 +1,5 @@
 node_modules/
 dist/
+android/build/
+android/chaoten.keystore
+ChaotenCars.apk

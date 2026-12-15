@@ -705,6 +705,8 @@ function playerName() {
   const inp = document.getElementById('pname') as HTMLInputElement | null;
   const n = (inp?.value ?? localStorage.getItem('blechbrand-name') ?? '').trim().slice(0, 16);
   if (n) localStorage.setItem('blechbrand-name', n);
+  const srv = (document.getElementById('psrv') as HTMLInputElement | null)?.value.trim();
+  if (srv) localStorage.setItem('blechbrand-server', srv.replace(/^wss?:\/\//, ''));
   return n || 'Fahrer';
 }
 

@@ -33,6 +33,8 @@ export class Net {
   get url() {
     const q = new URLSearchParams(location.search).get('server');
     if (q) return q;
+    // Android-App: das Spiel liegt in der App, der Mehrspieler-Server läuft auf dem PC (Adresse im Startbildschirm änderbar)
+    if (isApp()) return `ws://${appServer()}`;
     if (import.meta.env.DEV) return `ws://${location.hostname}:8787`;
     return `${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}`;
   }
@@ -70,4 +72,11 @@ export class Net {
   send(m: unknown) {
     if (this.ws && this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(m));
   }
+}
+
+/** läuft das Spiel in der Android-App? */
+export const isApp = () => navigator.userAgent.includes('ChaotenCarsApp');
+/** Mehrspieler-Server der App (Host:Port) */
+export function appServer() {
+  return localStorage.getItem('blechbrand-server') || new URLSearchParams(location.search).get('appsrv') || '192.168.178.24:8787';
 }
