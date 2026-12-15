@@ -8,15 +8,16 @@ export const BTN = {
 
 export type NavDir = 'up' | 'down' | 'left' | 'right';
 
-const DEAD = 0.2;
 /** Totzone, danach wieder auf 0..1 gestreckt */
-function dz(v: number) {
+function dz(v: number, dead: number) {
   const a = Math.abs(v);
-  return a < DEAD ? 0 : Math.sign(v) * Math.min(1, (a - DEAD) / (1 - DEAD));
+  return a < dead ? 0 : Math.sign(v) * Math.min(1, (a - dead) / (1 - dead));
 }
 
 export class Pad {
   connected = false;
+  /** Totzone der Sticks (0..1) */
+  dead = 0.2;
   name = '';
   /** true, solange zuletzt der Controller benutzt wurde (nicht Maus/Tastatur) */
   active = false;
@@ -46,8 +47,8 @@ export class Pad {
     this.name = gp.id;
     this.index = gp.index;
     this.now = gp.buttons.map((b) => b.pressed);
-    this.lx = dz(gp.axes[0] ?? 0); this.ly = dz(gp.axes[1] ?? 0);
-    this.rx = dz(gp.axes[2] ?? 0); this.ry = dz(gp.axes[3] ?? 0);
+    this.lx = dz(gp.axes[0] ?? 0, this.dead); this.ly = dz(gp.axes[1] ?? 0, this.dead);
+    this.rx = dz(gp.axes[2] ?? 0, this.dead); this.ry = dz(gp.axes[3] ?? 0, this.dead);
     const trig = (i: number) => { const v = gp!.buttons[i]?.value ?? 0; return v < 0.06 ? 0 : v; };
     this.lt = trig(BTN.LT); this.rt = trig(BTN.RT);
     if (this.now.some((b) => b) || this.lx || this.ly || this.rx || this.ry || this.lt || this.rt) this.active = true;

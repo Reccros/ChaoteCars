@@ -332,3 +332,11 @@ body.pad, body.pad * { cursor: none !important; }
 #ranks td:nth-child(2) { max-width: 110px; overflow: hidden; text-overflow: ellipsis; }
 #ranks tr.me td { color: #fff1b8; }
 #ranks tr.npc td { color: #b8d08a; }
+.menupage .keyrow button { min-width: 150px; padding: 5px 12px; font-size: 14px; }
+.menupage .keyrow button.wait { background: #ffe27a; animation: keyWait 0.8s infinite alternate; }
+@keyframes keyWait { from { filter: brightness(1); } to { filter: brightness(1.25); } }
+.menupage .menu-row { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 6px; }
+.menupage .muted { color: #b8a88c; font-size: 13px; margin: 0 0 8px; }
+.menupage.help .keys td, .opt-cols.help .keys td { color: #f1e4c8; }
+.menupage { max-height: 92vh; overflow-y: auto; }
+#overlay.page ~ #ranks { display: none !important; }

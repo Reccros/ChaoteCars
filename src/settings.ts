@@ -12,17 +12,55 @@ export interface Settings {
   sight: Sight;     // Sichtweite durch den Dunst
   fov: number;      // Sichtfeld in Grad
   shake: boolean;   // Kamerawackeln bei Explosionen
+  // Komfort (Esc-Menü → Steuerung)
+  keys: Record<KeyAction, string>; // Tastenbelegung (KeyboardEvent.code)
+  aimSens: number;  // Controller-Zielempfindlichkeit in %
+  invertY: boolean; // Controller: Zielen hoch/runter umkehren
+  rumble: boolean;  // Controller vibriert bei Explosionen
+  deadzone: number; // Controller-Totzone in %
+  camDist: number;  // Kameraabstand in %
+  radar: Sight;     // Radar-Reichweite (nah/mittel/weit)
+  ranks: boolean;   // Rangliste oben links anzeigen
+  ambient: number;  // Umgebungsgeräusche 0..100
 }
 
 const KEY = 'blechbrand-settings-v1';
+
+/** Aktionen, deren Taste man im Menü ändern kann (Name für die Anzeige) */
+export const KEY_ACTIONS = {
+  vor: 'Gas', zurueck: 'Bremse / Rückwärts', links: 'Links lenken', rechts: 'Rechts lenken',
+  drift: 'Handbremse / Drift', sprung: 'Springen', nitro: 'Nitro', reparatur: 'Reparatur',
+  munition: 'Munition wechseln', rauch: 'Rauchgranate', blend: 'Blendgranate', shop: 'Shop',
+  kamera: 'Kamera wechseln', hupe: 'Hupe', rangliste: 'Rangliste ein/aus',
+} as const;
+export type KeyAction = keyof typeof KEY_ACTIONS;
+export const defaultKeys = (): Record<KeyAction, string> => ({
+  vor: 'KeyW', zurueck: 'KeyS', links: 'KeyA', rechts: 'KeyD', drift: 'ShiftLeft', sprung: 'Space', nitro: 'KeyF',
+  reparatur: 'KeyR', munition: 'KeyT', rauch: 'KeyG', blend: 'KeyQ', shop: 'KeyB', kamera: 'KeyV', hupe: 'KeyH', rangliste: 'Tab',
+});
+/** lesbarer Name einer Taste */
+export function keyName(code: string) {
+  const fixed: Record<string, string> = { Space: 'Leertaste', ShiftLeft: 'Shift links', ShiftRight: 'Shift rechts', ControlLeft: 'Strg links', ControlRight: 'Strg rechts',
+    AltLeft: 'Alt', Tab: 'Tab', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', CapsLock: 'Feststell', Backspace: 'Rücktaste' };
+  if (fixed[code]) return fixed[code];
+  if (code.startsWith('Key')) return code.slice(3);
+  if (code.startsWith('Digit')) return code.slice(5);
+  if (code.startsWith('Numpad')) return 'Num ' + code.slice(6);
+  return code;
+}
 export const defaultSettings = (): Settings => ({
   master: 80, engine: 80, effects: 90, quality: 'hoch', shadows: true, sight: 'mittel', fov: 50, shake: true,
+  keys: defaultKeys(), aimSens: 100, invertY: false, rumble: true, deadzone: 20, camDist: 100, radar: 'mittel', ranks: true, ambient: 70,
 });
 
 export function loadSettings(): Settings {
   try {
     const raw = localStorage.getItem(KEY);
-    if (raw) return { ...defaultSettings(), ...(JSON.parse(raw) as Partial<Settings>) };
+    if (raw) {
+      const s = { ...defaultSettings(), ...(JSON.parse(raw) as Partial<Settings>) };
+      s.keys = { ...defaultKeys(), ...s.keys };
+      return s;
+    }
   } catch { /* kaputte Einstellungen: Standard nehmen */ }
   return defaultSettings();
 }

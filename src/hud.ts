@@ -1,5 +1,5 @@
 import type { Thumbs } from './preview';
-import type { Settings } from './settings';
+import { KEY_ACTIONS, keyName, type KeyAction, type Settings } from './settings';
 import type { Car } from './car';
 import type { Tower } from './tower';
 import type { SaveData } from './save';
@@ -13,6 +13,8 @@ import { MAX_PLATES, PLATES, plateAccelMul, plateHp, plateLoad, plateSpeedMul } 
 import { REPAIR_COOLDOWN } from './nanobots';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
+
+export type MenuPage = 'main' | 'optionen' | 'freunde' | 'steuerung' | 'hilfe';
 
 export class Hud {
   private hp = $('hp');
@@ -222,6 +224,8 @@ export class Hud {
     return d;
   })();
   rankVisible = true;
+  /** Radar-Reichweite in Metern bis zum Rand */
+  radarRange = 170;
   /** Rangliste dieser Sitzung (Lobby): Punkte = Abschüsse ×100 + Türme ×50 + Kisten ×10 − Tode ×25 */
   ranks(rows: { name: string; lv: number; k: number; t: number; c: number; d: number; me?: boolean; npc?: boolean }[]) {
     this.rankEl.style.display = this.rankVisible ? 'block' : 'none';
@@ -297,7 +301,7 @@ export class Hud {
   /** Rundes Radar: du in der Mitte, Fahrtrichtung zeigt nach oben */
   minimap(p: Car, towers: Tower[], crates: { x: number; z: number; taken: boolean }[], remotes: Iterable<RemoteCar>, dt: number) {
     const g = this.map;
-    const W = 190, R = W / 2, RANGE = 170; // Meter bis zum Rand
+    const W = 190, R = W / 2, RANGE = this.radarRange; // Meter bis zum Rand
     const s = (R - 6) / RANGE;
     this.sweep = (this.sweep + dt * 2.4) % (Math.PI * 2);
     g.clearRect(0, 0, W, W);
@@ -402,29 +406,81 @@ export class Hud {
   }
 
   /** Esc-Menü mit Weiterspielen, Optionen, Freunden und Verlassen */
-  showMenu(page: 'main' | 'optionen' | 'freunde', st: Settings) {
+  showMenu(page: MenuPage, st: Settings, waitKey: KeyAction | null = null) {
     let body = '';
+    const slider = (key: string, label: string, v: number, min = 0, max = 100, unit = ' %') =>
+      `<label class="opt"><span>${label}</span><input type="range" min="${min}" max="${max}" value="${v}" data-set="${key}"><output>${v}${unit}</output></label>`;
+    const choice = (key: string, label: string, cur: string, opts: string[]) =>
+      `<div class="opt"><span>${label}</span><div class="seg">${opts.map((o) => `<button data-choose="${key}" data-val="${o}" class="${o === cur ? 'on' : ''}">${o}</button>`).join('')}</div></div>`;
+    const toggle = (key: string, label: string, on: boolean) =>
+      `<div class="opt"><span>${label}</span><div class="seg"><button data-choose="${key}" data-val="an" class="${on ? 'on' : ''}">an</button><button data-choose="${key}" data-val="aus" class="${on ? '' : 'on'}">aus</button></div></div>`;
     if (page === 'main') {
       body = `
         <div class="menu-list">
           <button data-menu="weiter" class="big">Weiterspielen</button>
           <button data-menu="optionen">Optionen</button>
+          <button data-menu="steuerung">Steuerung</button>
           <button data-menu="freunde">Freunde</button>
           <button data-menu="verlassen" class="danger">Verlassen</button>
         </div>`;
+    } else if (page === 'steuerung') {
+      const rows = (Object.keys(KEY_ACTIONS) as KeyAction[]).map((a) =>
+        `<div class="opt keyrow"><span>${KEY_ACTIONS[a]}</span><button data-bind="${a}" class="${waitKey === a ? 'wait' : ''}">${waitKey === a ? 'Taste drücken … (Esc = abbrechen)' : keyName(st.keys[a])}</button></div>`).join('');
+      body = `
+        <div class="opt-cols">
+          <section><h3>Tastatur</h3>
+            <p class="muted">Auf eine Taste klicken (oder mit dem Controller A drücken), dann die neue Taste drücken. Pfeiltasten fahren immer mit.</p>
+            ${rows}
+          </section>
+          <section><h3>Controller</h3>
+            ${slider('aimSens', 'Zielempfindlichkeit', st.aimSens, 50, 150)}
+            ${slider('deadzone', 'Totzone der Sticks', st.deadzone, 8, 35)}
+            ${toggle('invertY', 'Zielen hoch/runter umkehren', st.invertY)}
+            ${toggle('rumble', 'Vibration', st.rumble)}
+            <h3>Kamera und Anzeige</h3>
+            ${slider('camDist', 'Kameraabstand', st.camDist, 70, 150)}
+            ${choice('radar', 'Radar-Reichweite', st.radar, ['nah', 'mittel', 'weit'])}
+            ${toggle('ranks', 'Rangliste anzeigen', st.ranks)}
+            <h3>Hilfe</h3>
+            <div class="menu-row"><button data-menu="hilfe">Steuerungsübersicht</button><button data-menu="tutorial">Einführung starten</button></div>
+          </section>
+        </div>
+        <div class="menu-foot"><button data-menu="zurueck">Zurück</button><button class="ghost" data-menu="tasten-standard">Standard-Tasten</button></div>`;
+    } else if (page === 'hilfe') {
+      const k = (a: KeyAction) => keyName(st.keys[a]);
+      body = `
+        <div class="opt-cols help">
+          <section><h3>Tastatur und Maus</h3><table class="keys">
+            <tr><td>${k('vor')} ${k('links')} ${k('zurueck')} ${k('rechts')} / Pfeile</td><td>Fahren und lenken</td></tr>
+            <tr><td>Maus · linke Taste</td><td>Zielen · Schießen</td></tr>
+            <tr><td>1 – 4</td><td>Waffe wechseln</td></tr>
+            <tr><td>${k('munition')}</td><td>Munition wechseln</td></tr>
+            <tr><td>${k('rauch')} · ${k('blend')}</td><td>Rauchgranate · Blendgranate</td></tr>
+            <tr><td>${k('sprung')} · ${k('drift')}</td><td>Springen · Handbremse</td></tr>
+            <tr><td>${k('nitro')} · ${k('reparatur')}</td><td>Nitro · Reparatur</td></tr>
+            <tr><td>${k('shop')} · ${k('kamera')} · ${k('hupe')}</td><td>Shop · Kamera · Hupe</td></tr>
+            <tr><td>${k('rangliste')} · Enter · Esc</td><td>Rangliste · Chat · Menü</td></tr>
+          </table></section>
+          <section><h3>Controller</h3><table class="keys">
+            <tr><td>RT · LT</td><td>Gas · Bremse / Rückwärts</td></tr>
+            <tr><td>Linker · rechter Stick</td><td>Lenken · Zielen</td></tr>
+            <tr><td>RB · LB</td><td>Schießen · Nitro</td></tr>
+            <tr><td>A · B</td><td>Springen · Handbremse</td></tr>
+            <tr><td>X · Y</td><td>Reparatur · Munition</td></tr>
+            <tr><td>Kreuz ◀ ▶ · ▲ ▼</td><td>Waffe · Rauch- / Blendgranate</td></tr>
+            <tr><td>Sticks drücken</td><td>Hupe (links) · Kamera (rechts)</td></tr>
+            <tr><td>Start · Back</td><td>Menü · Shop</td></tr>
+          </table></section>
+        </div>
+        <div class="menu-foot"><button data-menu="steuerung">Zurück</button></div>`;
     } else if (page === 'optionen') {
-      const slider = (key: string, label: string, v: number, min = 0, max = 100, unit = ' %') =>
-        `<label class="opt"><span>${label}</span><input type="range" min="${min}" max="${max}" value="${v}" data-set="${key}"><output>${v}${unit}</output></label>`;
-      const choice = (key: string, label: string, cur: string, opts: string[]) =>
-        `<div class="opt"><span>${label}</span><div class="seg">${opts.map((o) => `<button data-choose="${key}" data-val="${o}" class="${o === cur ? 'on' : ''}">${o}</button>`).join('')}</div></div>`;
-      const toggle = (key: string, label: string, on: boolean) =>
-        `<div class="opt"><span>${label}</span><div class="seg"><button data-choose="${key}" data-val="an" class="${on ? 'on' : ''}">an</button><button data-choose="${key}" data-val="aus" class="${on ? '' : 'on'}">aus</button></div></div>`;
       body = `
         <div class="opt-cols">
           <section><h3>Audio</h3>
             ${slider('master', 'Gesamtlautstärke', st.master)}
             ${slider('engine', 'Motor', st.engine)}
             ${slider('effects', 'Waffen und Explosionen', st.effects)}
+            ${slider('ambient', 'Umgebung (Wind, Feuer …)', st.ambient)}
           </section>
           <section><h3>Bild</h3>
             ${choice('quality', 'Auflösung', st.quality, ['niedrig', 'mittel', 'hoch'])}
@@ -446,7 +502,7 @@ export class Hud {
         </div>
         <div class="menu-foot"><button data-menu="zurueck">Zurück</button></div>`;
     }
-    const title = page === 'main' ? 'PAUSE' : page === 'optionen' ? 'OPTIONEN' : 'FREUNDE';
+    const title = page === 'main' ? 'PAUSE' : page === 'optionen' ? 'OPTIONEN' : page === 'steuerung' ? 'STEUERUNG' : page === 'hilfe' ? 'STEUERUNGSÜBERSICHT' : 'FREUNDE';
     this.overlay.innerHTML = `<div class="menupage"><div class="title">${title}</div>${body}</div>`;
     this.overlay.classList.add('on', 'page', 'menu');
   }

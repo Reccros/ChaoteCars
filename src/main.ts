@@ -1,7 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { Game, type PlayerInput } from './game';
-import { Hud } from './hud';
+import { Hud, type MenuPage } from './hud';
 import { heightAt, rayTerrain } from './arena';
 import { loadSave, resetSave, storeSave } from './save';
 import { grenadeDef, type GrenadeId } from './grenades';
@@ -14,7 +14,7 @@ import { Post } from './post';
 import { BTN, Pad, PadNav } from './gamepad';
 import { MAX_PLATES, plateDef, type PlateId } from './plates';
 import { levelOf } from './level';
-import { QUALITY_RATIO, SIGHT_FAR, defaultSettings, loadSettings, storeSettings, type Settings } from './settings';
+import { QUALITY_RATIO, SIGHT_FAR, keyName, defaultKeys, defaultSettings, loadSettings, storeSettings, type KeyAction, type Settings } from './settings';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
@@ -122,6 +122,7 @@ const settings = loadSettings();
 /** Einstellungen anwenden und speichern */
 function applySettings() {
   sfx.setVolumes(settings.master / 100, settings.engine / 100, settings.effects / 100);
+  sfx.setAmbientVolume(settings.ambient / 100);
   renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY_RATIO[settings.quality]));
   post.setQuality(settings.quality);
   if (renderer.shadowMap.enabled !== settings.shadows) {
@@ -154,23 +155,38 @@ addEventListener('keydown', (e) => {
     if (state === 'play') { e.preventDefault(); keys.clear(); lmb = false; hud.chat.open(); }
     return;
   }
+  // Taste neu belegen (Esc-Menü → Steuerung)
+  if (waitKey) {
+    e.preventDefault();
+    if (e.code !== 'Escape') {
+      // war die Taste schon vergeben, tauschen die beiden Aktionen ihre Tasten
+      const other = (Object.keys(settings.keys) as KeyAction[]).find((a) => settings.keys[a] === e.code);
+      if (other) settings.keys[other] = settings.keys[waitKey];
+      settings.keys[waitKey] = e.code;
+      storeSettings(settings);
+    }
+    waitKey = null;
+    openMenu('steuerung');
+    return;
+  }
   keys.add(e.code);
-  if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Tab') e.preventDefault();
+  const K = settings.keys, is = (a: KeyAction) => e.code === K[a];
+  if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Tab' || Object.values(K).includes(e.code)) e.preventDefault();
   if (e.repeat) return;
-  if (e.code === 'Tab') { hud.rankVisible = !hud.rankVisible; rankT = 0; }
+  if (is('rangliste')) { settings.ranks = !settings.ranks; storeSettings(settings); rankT = 0; }
   if (e.code === 'KeyM') hud.fritz(sfx.toggleMute() ? 'Ton aus.' : 'Ton wieder an!', 2);
-  if (e.code === 'KeyH' && state === 'play') sfx.horn();
-  if (e.code === 'KeyR' && state === 'play') game.startRepair();
+  if (is('hupe') && state === 'play') sfx.horn();
+  if (is('reparatur') && state === 'play') game.startRepair();
   if (e.code === 'KeyN' && state === 'play') { game.reset(); hud.fritz('Neustart! Alle Türme stehen wieder.', 2.5); }
-  if (e.code === 'KeyB') toggleShop();
-  if (e.code === 'KeyV') { camMode = camMode === 'chase' ? 'top' : 'chase'; hud.fritz(camMode === 'chase' ? 'Kamera: hinter dem Auto' : 'Kamera: von oben', 1.5); }
+  if (is('shop')) toggleShop();
+  if (is('kamera')) { camMode = camMode === 'chase' ? 'top' : 'chase'; hud.fritz(camMode === 'chase' ? 'Kamera: hinter dem Auto' : 'Kamera: von oben', 1.5); }
   if (e.code === 'Escape' && state === 'shop') toggleShop();
-  else if (e.code === 'Escape' && state === 'pause' && menuPage !== 'main') openMenu('main');
+  else if (e.code === 'Escape' && state === 'pause' && menuPage !== 'main') openMenu(menuPage === 'hilfe' ? 'steuerung' : 'main');
   else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
-  if (e.code === 'KeyT' && state === 'play') cycleAmmo();
-  if (e.code === 'KeyG' && state === 'play') game.throwGrenade('rauch');
-  if (e.code === 'KeyQ' && state === 'play') game.throwGrenade('blend');
-  if (e.code === 'KeyF' && state === 'play') game.fireNitro();
+  if (is('munition') && state === 'play') cycleAmmo();
+  if (is('rauch') && state === 'play') game.throwGrenade('rauch');
+  if (is('blend') && state === 'play') game.throwGrenade('blend');
+  if (is('nitro') && state === 'play') game.fireNitro();
   const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
   if (n >= 0 && state === 'play') equip(WEAPONS[n].id, true);
 });
@@ -219,6 +235,24 @@ function cycleWeapon(d: number) {
   hud.fritz(`Waffe: ${own[n].name}`, 1.5);
 }
 
+const RADAR_RANGE = { nah: 100, mittel: 170, weit: 280 } as const;
+
+/** kurze Einführung: Tipps nacheinander über Funk-Fritz */
+function startTutorial() {
+  const K = (a: KeyAction) => keyName(settings.keys[a]);
+  const tips = [
+    `Einführung! Fahren mit ${K('vor')} ${K('links')} ${K('zurueck')} ${K('rechts')} oder RT/LT und linkem Stick.`,
+    'Kisten einfach überfahren: jede bringt Silber und Erfahrung.',
+    `Im Shop (${K('shop')} oder Back) kaufst du Waffen, Munition, Panzerplatten und Tuning.`,
+    'Zielen mit der Maus oder dem rechten Stick, schießen mit linker Maustaste oder RB.',
+    'Türme greifen dich in ihrem roten Kreis an. Zerstörte Türme geben Silber, starke auch Gold.',
+    `Nitro mit ${K('nitro')} oder LB, Reparatur mit ${K('reparatur')} oder X.`,
+    'Der Army Truck sammelt auch Kisten. Lass ihn in Ruhe, sonst wehrt er sich!',
+    'Viel Spaß im Glutkessel! Alle Tasten findest du im Esc-Menü unter Steuerung.',
+  ];
+  tips.forEach((t, i) => setTimeout(() => hud.fritz(t, 5.5), i * 6000));
+}
+
 const SHOP_TABS = ['autos', 'waffen', 'munition'] as const;
 
 /** Controller jedes Bild abfragen: Knöpfe im Spiel und Bedienung der Menüs */
@@ -244,7 +278,8 @@ function padTick(dt: number) {
     if (P(BTN.L3)) sfx.horn();
     if (P(BTN.R3)) { camMode = camMode === 'chase' ? 'top' : 'chase'; hud.fritz(camMode === 'chase' ? 'Kamera: hinter dem Auto' : 'Kamera: von oben', 1.5); }
     // rechter Stick verschiebt das Fadenkreuz vom Bildpunkt vor dem Auto aus; loslassen = wieder geradeaus
-    padAimNdc.lerp(tmpV2.set(pad.rx * 0.85, 0.08 - pad.ry * 0.8), 1 - Math.exp(-14 * dt));
+    const sens = settings.aimSens / 100, ry = settings.invertY ? -pad.ry : pad.ry;
+    padAimNdc.lerp(tmpV2.set(clamp(pad.rx * 0.85 * sens, -0.95, 0.95), clamp(0.08 - ry * 0.8 * sens, -0.9, 0.95)), 1 - Math.exp(-14 * dt));
     mouse.copy(padAimNdc);
     return;
   }
@@ -290,16 +325,17 @@ function readInput(): PlayerInput {
   if (tObj < tGround) { aimPoint.copy(d).multiplyScalar(tObj).add(o); lift = 0; }
   else if (!groundHit) { aimPoint.copy(d).multiplyScalar(120).add(o); lift = 0; }
   const gp = pad.connected && !hud.chat.isOpen;
-  const keyThrottle = (k('KeyW', 'ArrowUp') ? 1 : 0) - (k('KeyS', 'ArrowDown') ? 1 : 0);
-  const keySteer = (k('KeyD', 'ArrowRight') ? 1 : 0) - (k('KeyA', 'ArrowLeft') ? 1 : 0);
+  const K = settings.keys;
+  const keyThrottle = (k(K.vor, 'ArrowUp') ? 1 : 0) - (k(K.zurueck, 'ArrowDown') ? 1 : 0);
+  const keySteer = (k(K.rechts, 'ArrowRight') ? 1 : 0) - (k(K.links, 'ArrowLeft') ? 1 : 0);
   const padThrottle = gp ? pad.rt - pad.lt : 0;
   const padSteer = gp ? pad.lx : 0;
   return {
     throttle: keyThrottle || padThrottle,
     steer: keySteer || padSteer,
-    drift: k('ShiftLeft', 'ShiftRight') || (gp && pad.down(BTN.B)),
+    drift: k(K.drift) || (gp && pad.down(BTN.B)),
     turbo: false,
-    jump: k('Space') || (gp && pad.down(BTN.A)),
+    jump: k(K.sprung) || (gp && pad.down(BTN.A)),
     fire: lmb || (gp && pad.down(BTN.RB)),
     aimX: aimPoint.x,
     aimY: aimPoint.y + lift,
@@ -479,17 +515,20 @@ hud.overlay.addEventListener('click', (e) => {
     if (!el) return;
     const m = el.dataset.menu;
     if (m === 'weiter') togglePause();
-    else if (m === 'optionen' || m === 'freunde') openMenu(m);
+    else if (m === 'optionen' || m === 'freunde' || m === 'steuerung' || m === 'hilfe') openMenu(m);
     else if (m === 'zurueck') openMenu('main');
-    else if (m === 'standard') { Object.assign(settings, defaultSettings()); applySettings(); openMenu('optionen'); }
+    else if (m === 'standard') { const keep = settings.keys; Object.assign(settings, defaultSettings(), { keys: keep }); applySettings(); openMenu('optionen'); }
+    else if (m === 'tasten-standard') { settings.keys = defaultKeys(); storeSettings(settings); openMenu('steuerung'); }
+    else if (m === 'tutorial') { togglePause(); startTutorial(); }
+    else if (el.dataset.bind) { waitKey = el.dataset.bind as KeyAction; openMenu('steuerung'); }
     else if (m === 'verlassen') { state = 'start'; hud.hideOverlay(); hud.showStart(); }
     else if (el.dataset.choose) {
       const k = el.dataset.choose as keyof Settings, v = el.dataset.val!;
-      if (k === 'shadows' || k === 'shake') settings[k] = v === 'an';
+      if (k === 'shadows' || k === 'shake' || k === 'invertY' || k === 'rumble' || k === 'ranks') settings[k] = v === 'an';
       else if (k === 'quality') settings.quality = v as Settings['quality'];
-      else if (k === 'sight') settings.sight = v as Settings['sight'];
+      else if (k === 'sight' || k === 'radar') settings[k] = v as Settings['sight'];
       applySettings();
-      openMenu('optionen');
+      openMenu(menuPage);
     }
     return;
   }
@@ -502,7 +541,7 @@ hud.overlay.addEventListener('click', (e) => {
 // Schieberegler im Optionsmenü
 hud.overlay.addEventListener('input', (e) => {
   const inp = e.target as HTMLInputElement;
-  const k = inp.dataset.set as 'master' | 'engine' | 'effects' | 'fov' | undefined;
+  const k = inp.dataset.set as 'master' | 'engine' | 'effects' | 'fov' | 'aimSens' | 'deadzone' | 'camDist' | 'ambient' | undefined;
   if (!k) return;
   settings[k] = Number(inp.value);
   const out = inp.nextElementSibling as HTMLOutputElement | null;
@@ -535,10 +574,13 @@ function startGame() {
   hud.fritz(save.owned.length ? 'Zurück im Glutkessel! Die Türme warten schon.' : 'Willkommen im Glutkessel! Sammle Silber und hol dir im Shop (B) deine erste Waffe.', 4.5);
 }
 
-let menuPage: 'main' | 'optionen' | 'freunde' = 'main';
-function openMenu(page: 'main' | 'optionen' | 'freunde') {
+let menuPage: MenuPage = 'main';
+/** wartet auf eine neue Taste für diese Aktion */
+let waitKey: KeyAction | null = null;
+function openMenu(page: MenuPage) {
+  if (page !== 'steuerung') waitKey = null;
   menuPage = page;
-  hud.showMenu(page, settings);
+  hud.showMenu(page, settings, waitKey);
 }
 
 function togglePause() {
@@ -595,6 +637,12 @@ function frame(now: number) {
     hud.center(!p.alive ? `Verschrottet! Zurück in ${Math.ceil(p.respawnT)}…` : p.flipped ? `Auf dem Dach! Zurückgesetzt in ${Math.ceil(p.flipT)}…` : '');
   }
   engineSound(dt);
+  {
+    const amb = game.arena.ambientAt(p.x, p.z);
+    sfx.ambient(dt, { ...amb, height: p.y, active: state === 'play' });
+  }
+  pad.dead = settings.deadzone / 100;
+  hud.radarRange = RADAR_RANGE[settings.radar];
 
   if (camMode === 'chase') {
     // Standard: hinter dem Fahrzeug, leicht von oben. Die Kamera dreht weich mit der Fahrtrichtung.
@@ -604,7 +652,8 @@ function frame(now: number) {
     // damit Ziele auf Bergen und hohen Türmen ins Bild kommen und das Auto unten sichtbar bleibt.
     const up01 = clamp((mouse.y - 0.2) / 0.75, 0, 1);
     camTilt += (up01 * up01 - camTilt) * (1 - Math.exp(-5 * dt));
-    const back = 10 + p.radius * 2.6, up = (4.8 + p.radius * 1.3) * (1 - camTilt * 0.6);
+    const cd = settings.camDist / 100;
+    const back = (10 + p.radius * 2.6) * cd, up = (4.8 + p.radius * 1.3) * (1 - camTilt * 0.6) * (0.6 + cd * 0.4);
     const cx = p.x + bx * back, cz = p.z + bz * back;
     const cy = Math.max(p.y + up, heightAt(cx, cz) + 2.5);
     camPos.lerp(tmpV.set(cx, cy, cz), 1 - Math.exp(-10 * dt));
@@ -620,7 +669,7 @@ function frame(now: number) {
   camera.position.copy(camPos);
   camera.lookAt(camLook);
   const sh = settings.shake ? game.booms.shake : 0;
-  if (pad.active && state === 'play' && game.booms.shake > 0.15) pad.rumble(game.booms.shake * 0.8);
+  if (settings.rumble && pad.active && state === 'play' && game.booms.shake > 0.15) pad.rumble(game.booms.shake * 0.8);
   // Controller-Fadenkreuz an den Zielpunkt setzen
   const showAim = pad.active && state === 'play' && p.alive;
   padAim.style.display = showAim ? 'block' : 'none';
@@ -650,6 +699,7 @@ function frame(now: number) {
       rows.push({ name: r.name, lv: r.s.lv ?? 1, k: s[0], t: s[1], c: s[2], d: s[3], me: false, npc: false });
     }
     for (const n of game.npcs) rows.push({ name: 'Army Truck', lv: 0, k: 0, t: 0, c: n.crates, d: n.car.deaths, me: false, npc: true });
+    hud.rankVisible = settings.ranks;
     hud.ranks(rows);
   }
   hud.online(game.net.connected, game.remotes.list.size + 1, game.net.max, game.net.full);

@@ -583,6 +583,7 @@ export class Arena {
   }
 
   private buildWindTurbine(x: number, z: number) {
+    this.turbinePos.set(x, 0, z);
     const base = groundUnder(x, z, 8, 8);
     const g = new THREE.Group();
     g.position.set(x, base, z);
@@ -751,9 +752,24 @@ export class Arena {
     buildCity(ctx);
     buildOldRoad(ctx);
     this.flame = buildRefinery(ctx);
+    if (this.flame) { this.flame.updateWorldMatrix(true, false); this.fireSpots.push(this.flame.getWorldPosition(new THREE.Vector3())); }
   }
 
   private flame: THREE.Object3D | null = null;
+  /** Brandstellen und Windrad für die Umgebungsgeräusche */
+  private fireSpots: THREE.Vector3[] = [];
+  private turbinePos = new THREE.Vector3();
+
+  /** wie nah ist ein Punkt an Feuer und Windrad (je 0..1) */
+  ambientAt(x: number, z: number) {
+    let fire = 0;
+    for (const f of this.fireSpots) {
+      const d = Math.hypot(f.x - x, f.z - z);
+      if (d < 80) fire = Math.max(fire, (1 - d / 80) ** 2);
+    }
+    const dt = Math.hypot(this.turbinePos.x - x, this.turbinePos.z - z);
+    return { fire, turbine: dt < 100 ? 1 - dt / 100 : 0 };
+  }
 
   /** Eine einzelne Rauchsäule über einem Punkt */
   private addSmokeColumn(x: number, z: number, y: number, rnd: () => number) {
@@ -762,6 +778,7 @@ export class Arena {
 
   /** Rauchsäule aus weichen, sich drehenden Schwaden: unten dicht und dunkel, oben breit, heller und dünn */
   private smokeColumn(base: THREE.Vector3, rnd: () => number, scale = 1) {
+    this.fireSpots.push(base);
     const tex = smokePuffs();
     const speed = 0.03 + rnd() * 0.015;
     for (let i = 0; i < SMOKE_PUFFS; i++) {

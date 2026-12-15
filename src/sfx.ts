@@ -557,3 +557,141 @@ export function engine(rpm: number, throttle: number, skid: number, boost: boole
     noiseSrc(0.04).connect(filter('bandpass', 500 + Math.random() * 400, 300, 0.04, 1.5)).connect(env(0.12 + Math.random() * 0.12, 0.001, 0.05, 0, 0.3));
   }
 }
+
+// ---------- Umgebungsgeräusche ----------
+// Wind in Böen, rieselnder Sand, fernes Knarren von Blech, gelegentlich ferner Donner von Explosionen,
+// Feuerknistern in der Nähe von Bränden und das Quietschen des Windrads. Alles erzeugt, nichts geladen.
+let ambBus: GainNode | null = null;
+let ambVol = 0.7;
+let ambWind!: { f: BiquadFilterNode; g: GainNode };
+let ambSand!: { g: GainNode };
+let ambFire!: { g: GainNode };
+let ambT = 0, gust = 0.5, gustTarget = 0.5, gustT = 0, creakT = 4, rumbleT = 12, crackleT = 0, turbT = 0;
+
+function loopNoise(filterType: BiquadFilterType, freq: number, q: number) {
+  const src = ctx!.createBufferSource();
+  src.buffer = noise; src.loop = true;
+  src.playbackRate.value = 0.7 + Math.random() * 0.6;
+  const f = ctx!.createBiquadFilter(); f.type = filterType; f.frequency.value = freq; f.Q.value = q;
+  const g = ctx!.createGain(); g.gain.value = 0;
+  src.connect(f).connect(g).connect(ambBus!);
+  src.start();
+  return { f, g };
+}
+
+function ensureAmbient() {
+  if (!ctx || ambBus) return;
+  ambBus = ctx.createGain();
+  ambBus.gain.value = ambVol;
+  ambBus.connect(master);
+  ambWind = loopNoise('bandpass', 420, 0.7);
+  ambSand = loopNoise('highpass', 5200, 0.5);
+  ambFire = loopNoise('bandpass', 900, 0.4);
+}
+
+/** Lautstärke der Umgebung (0 bis 1) */
+export function setAmbientVolume(v: number) {
+  ambVol = v;
+  if (ambBus && ctx) ambBus.gain.setTargetAtTime(v, ctx.currentTime, 0.05);
+}
+
+/** ein kurzes Geräusch in den Umgebungskanal, links/rechts verteilt */
+function ambOneShot(build: (out: AudioNode, t: number) => void, pan: number) {
+  const p = ctx!.createStereoPanner(); p.pan.value = pan;
+  p.connect(ambBus!);
+  p.connect(verbSend);
+  build(p, ctx!.currentTime);
+}
+
+/**
+ * Jedes Bild aufrufen. fire: 0..1 Nähe zu Bränden, turbine: 0..1 Nähe zum Windrad,
+ * height: Höhe über dem Boden der Ebene (oben auf Bergen weht es stärker), active: im Spiel
+ */
+export function ambient(dt: number, o: { fire: number; turbine: number; height: number; active: boolean }) {
+  if (!ctx || ctx.state !== 'running') return;
+  ensureAmbient();
+  const t = ctx.currentTime;
+  ambT += dt;
+  // Böen: der Wind schwillt alle paar Sekunden an und ab
+  gustT -= dt;
+  if (gustT <= 0) { gustT = 2 + Math.random() * 5; gustTarget = 0.25 + Math.random() * 0.75; }
+  gust += (gustTarget - gust) * (1 - Math.exp(-dt * 0.8));
+  const on = o.active ? 1 : 0.35;
+  const hi = 1 + Math.min(1.2, Math.max(0, o.height) / 60);
+  ambWind.g.gain.setTargetAtTime(0.11 * gust * hi * on, t, 0.3);
+  ambWind.f.frequency.setTargetAtTime(260 + gust * 520 + Math.sin(ambT * 0.7) * 60, t, 0.4);
+  ambSand.g.gain.setTargetAtTime(0.018 * Math.max(0, gust - 0.35) * on, t, 0.3);
+  ambFire.g.gain.setTargetAtTime(0.05 * o.fire * on, t, 0.2);
+  if (!o.active) return;
+
+  // Feuer knistert: kurze, trockene Knacker
+  crackleT -= dt;
+  if (o.fire > 0.05 && crackleT <= 0) {
+    crackleT = 0.04 + Math.random() * 0.18 / (0.3 + o.fire);
+    ambOneShot((out, t0) => {
+      const s = ctx!.createBufferSource(); s.buffer = noise; s.playbackRate.value = 1.5 + Math.random();
+      const f = ctx!.createBiquadFilter(); f.type = 'highpass'; f.frequency.value = 1500 + Math.random() * 3000;
+      const g = ctx!.createGain();
+      g.gain.setValueAtTime(0.12 * o.fire * (0.4 + Math.random()), t0);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.02 + Math.random() * 0.04);
+      s.connect(f).connect(g).connect(out);
+      s.start(t0, Math.random() * 1.5, 0.08);
+    }, (Math.random() - 0.5) * 0.6);
+  }
+
+  // fernes Knarren von verbogenem Blech im Wind
+  creakT -= dt;
+  if (creakT <= 0) {
+    creakT = 5 + Math.random() * 10;
+    ambOneShot((out, t0) => {
+      const osc = ctx!.createOscillator(); osc.type = 'sawtooth';
+      const f0 = 90 + Math.random() * 140, dur = 0.6 + Math.random() * 1.1;
+      osc.frequency.setValueAtTime(f0, t0);
+      osc.frequency.linearRampToValueAtTime(f0 * (0.7 + Math.random() * 0.6), t0 + dur);
+      const bp = ctx!.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 700 + Math.random() * 900; bp.Q.value = 6;
+      const g = ctx!.createGain();
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(0.025 * (0.5 + gust), t0 + 0.15);
+      g.gain.linearRampToValueAtTime(0, t0 + dur);
+      // Rattern: Lautstärke zittert
+      const lfo = ctx!.createOscillator(); lfo.frequency.value = 9 + Math.random() * 14;
+      const lg = ctx!.createGain(); lg.gain.value = 0.012;
+      lfo.connect(lg).connect(g.gain);
+      osc.connect(bp).connect(g).connect(out);
+      osc.start(t0); osc.stop(t0 + dur + 0.1); lfo.start(t0); lfo.stop(t0 + dur + 0.1);
+    }, (Math.random() - 0.5) * 1.6);
+  }
+
+  // ferner Donner: irgendwo hinter den Bergen geht etwas hoch
+  rumbleT -= dt;
+  if (rumbleT <= 0) {
+    rumbleT = 25 + Math.random() * 40;
+    ambOneShot((out, t0) => {
+      const s = ctx!.createBufferSource(); s.buffer = noise; s.playbackRate.value = 0.25;
+      const lp = ctx!.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 140;
+      const g = ctx!.createGain();
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(0.16, t0 + 0.25);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 3.5);
+      s.connect(lp).connect(g).connect(out);
+      s.start(t0, Math.random(), 3.6);
+    }, (Math.random() - 0.5) * 1.4);
+  }
+
+  // Windrad: rostiges Lager quietscht, wenn man nah dran ist
+  turbT -= dt;
+  if (o.turbine > 0.05 && turbT <= 0) {
+    turbT = 2.6 + Math.random() * 1.5;
+    ambOneShot((out, t0) => {
+      const osc = ctx!.createOscillator(); osc.type = 'triangle';
+      osc.frequency.setValueAtTime(520 + Math.random() * 80, t0);
+      osc.frequency.linearRampToValueAtTime(380 + Math.random() * 60, t0 + 0.9);
+      const g = ctx!.createGain();
+      g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(0.03 * o.turbine, t0 + 0.2);
+      g.gain.linearRampToValueAtTime(0, t0 + 1);
+      osc.connect(g).connect(out);
+      osc.start(t0); osc.stop(t0 + 1.05);
+    }, 0);
+  }
+}
