@@ -1,4 +1,5 @@
 import { appServer, isApp } from './net';
+import { isTouchDevice } from './touch';
 import type { Thumbs } from './preview';
 import { KEY_ACTIONS, keyName, type KeyAction, type Settings } from './settings';
 import type { Car } from './car';
@@ -385,6 +386,15 @@ export class Hud {
           <div><b>📦 Kisten</b>drüberfahren → Silber</div>
           <div><b>🛒 Shop (B)</b>bessere Waffen, Autos, Tuning</div>
         </div>
+        ${isTouchDevice() ? `
+        <table class="keys">
+          <tr><td>Links wischen</td><td>Lenken</td></tr>
+          <tr><td>GAS · BREMSE</td><td>Fahren · Bremsen und rückwärts</td></tr>
+          <tr><td>FEUER</td><td>Schießen (zielt automatisch)</td></tr>
+          <tr><td>Rechts wischen</td><td>Selbst zielen</td></tr>
+          <tr><td>Kleine Knöpfe</td><td>Nitro, Sprung, Drift, Reparatur, Waffe, Granaten</td></tr>
+          <tr><td>Shop · ☰</td><td>Shop · Menü</td></tr>
+        </table>` : `
         <table class="keys">
           <tr><td>W A S D</td><td>Fahren</td></tr>
           <tr><td>Maus · Linksklick</td><td>Zielen · Schießen</td></tr>
@@ -408,11 +418,11 @@ export class Hud {
           <tr><td>X · Y</td><td>Reparatur · Munition</td></tr>
           <tr><td>Steuerkreuz</td><td>Waffe (◀ ▶) · Granaten (▲ ▼)</td></tr>
           <tr><td>Start · Back</td><td>Menü · Shop</td></tr>
-        </table></details>
+        </table></details>`}
         <div class="tip">Du startest mit der <b>Sandbüchse</b>. Rostige Tanklager gehen mit einer riesigen Explosion hoch!</div>
         <div class="namerow">Dein Name: <input id="pname" maxlength="16" placeholder="Fahrer" value="${(localStorage.getItem('blechbrand-name') ?? '').replace(/"/g, '')}"> <span class="hint">Mitspieler sehen ihn über deinem Auto, wenn sie dich sehen können.</span></div>
         ${isApp() ? `<div class="namerow">Server (PC): <input id="psrv" maxlength="40" value="${appServer().replace(/"/g, '')}"> <span class="hint">Adresse deines PCs im WLAN, z. B. 192.168.178.24:8787</span></div>` : ''}
-        <div class="go">Klicken zum Losfahren! (Controller: A)</div>
+        <div class="go">${isTouchDevice() ? "Antippen zum Losfahren!" : "Klicken zum Losfahren! (Controller: A)"}</div>
       </div>`;
     this.overlay.classList.remove('page', 'menu');
     this.overlay.classList.add('on');

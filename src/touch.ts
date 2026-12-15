@@ -40,7 +40,7 @@ export class TouchControls {
     this.el.innerHTML = `
       <div class="tzone tleft"></div>
       <div class="tzone tright"></div>
-      <div class="tstick l"><i></i></div>
+      <div class="tstick l"><b class="arr al">◀</b><b class="arr ar">▶</b><i></i></div>
       <div class="tstick r"><i></i></div>
       <div class="thint l">Lenken</div><div class="thint r">hier wischen = selbst zielen</div>
       <div class="tbtns top">
@@ -52,15 +52,15 @@ export class TouchControls {
       </div>
       <div class="tbtns small">
         <button data-t="nitro" class="nitro">Nitro</button><button data-h="jump">Sprung</button>
-        <button data-h="drift">Drift</button><button data-t="repair">Repa&shy;ratur</button>
+        <button data-h="drift" class="hbrake"><span>DRIFT</span></button><button data-t="repair">Repa&shy;ratur</button>
       </div>
       <button data-h="fireBtn" class="tfire">FEUER</button>
-      <button data-h="brake" class="pedal brake">BREMSE<small>rückwärts</small></button>
-      <button data-h="gas" class="pedal gas">GAS</button>`;
+      <button data-h="brake" class="pedal brake"><span class="pad"><span>BREMSE</span><small>rückwärts</small></span></button>
+      <button data-h="gas" class="pedal gas"><span class="pad"><span>GAS</span></span></button>`;
     parent.appendChild(this.el);
     const mk = (side: 'l' | 'r'): Stick => {
       const base = this.el.querySelector(`.tstick.${side}`) as HTMLDivElement;
-      return { id: -1, ox: 0, oy: 0, x: 0, y: 0, base, knob: base.firstElementChild as HTMLDivElement };
+      return { id: -1, ox: 0, oy: 0, x: 0, y: 0, base, knob: base.querySelector("i") as HTMLDivElement };
     };
     this.left = mk('l');
     this.right = mk('r');
@@ -115,7 +115,7 @@ export class TouchControls {
       s.id = e.pointerId; s.ox = e.clientX; s.oy = e.clientY; s.x = 0; s.y = 0;
       s.base.classList.add('on');
       s.base.style.left = `${e.clientX}px`;
-      s.base.style.top = `${e.clientY}px`;
+      if (s !== this.left) s.base.style.top = `${e.clientY}px`;
       this.moveStick(s, e.clientX, e.clientY);
     });
     zone.addEventListener('pointermove', (e) => { if (e.pointerId === s.id) { e.preventDefault(); this.moveStick(s, e.clientX, e.clientY); } });
@@ -128,6 +128,15 @@ export class TouchControls {
 
   private moveStick(s: Stick, cx: number, cy: number) {
     const R = this.radius();
+    if (s === this.left) {
+      // Lenkung: nur links und rechts, wie ein Schieberegler
+      let dx = cx - s.ox;
+      if (Math.abs(dx) > R * 1.6) { s.ox += dx - Math.sign(dx) * R * 1.6; s.base.style.left = `${s.ox}px`; dx = cx - s.ox; }
+      s.x = Math.max(-1, Math.min(1, dx / R)); s.y = 0;
+      s.knob.style.transform = `translateX(${s.x * R}px)`;
+      this.apply();
+      return;
+    }
     let dx = cx - s.ox, dy = cy - s.oy;
     const d = Math.hypot(dx, dy);
     // zieht der Finger weit weg, wandert der Stick mit (man muss nie neu ansetzen)
