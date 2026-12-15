@@ -1,3 +1,4 @@
+import type { TowerKind } from './tower';
 import * as THREE from 'three';
 import { chalkTexture, clamp, mesh, seeded, toon } from './render';
 
@@ -13,7 +14,7 @@ export const HALF = 200 * S;
 export const RIM_START = 166 * S;
 const MOUNTAIN_HEIGHT = 85;
 /** Ab dieser Steigung kommt kein Auto mehr hoch */
-export const MAX_SLOPE = 0.55;
+export const MAX_SLOPE = 0.82; // 50 % mehr Steigfähigkeit als früher (0.55)
 
 const smooth = (a: number, b: number, x: number) => {
   const t = clamp((x - a) / (b - a), 0, 1);
@@ -42,10 +43,10 @@ function craterAt(x: number, z: number): number {
  */
 interface Mountain { x: number; z: number; R: number; top: number; H: number; turns: number; start: number; }
 export const MOUNTAINS: Mountain[] = [
-  { x: -204, z: 204, R: 62, top: 13, H: 34, turns: 1.05, start: 0.6 },
-  { x: 284, z: 50, R: 58, top: 12, H: 30, turns: 0.95, start: 2.8 },
+  { x: -204, z: 204, R: 124, top: 24, H: 102, turns: 1.8, start: 0.6 },
+  { x: 265, z: 70, R: 116, top: 22, H: 90, turns: 1.7, start: 2.8 },
 ];
-const ROAD_HALF = 4.2;
+const ROAD_HALF = 5;
 
 /** Höhe eines Bergs samt Straße, oder null außerhalb */
 function mountainHeight(m: Mountain, wx: number, wz: number): number | null {
@@ -177,9 +178,13 @@ export class Arena {
   private ash!: THREE.Points;
   private rotor = new THREE.Group();
 
-  towerSpots: [number, number][] = [
-    [-100, -100], [88, -112], [-112, 75], [112, 62],
-  ].map(([x, z]) => [x * S, z * S] as [number, number]);
+  /** Mitte: schwache Türme (Silber), außen: starke Festungstürme (Gold) */
+  towerSpots: [number, number, TowerKind][] = [
+    [-115, -60, 'schwach'], [100, -105, 'schwach'], [-55, 125, 'schwach'], [125, 30, 'schwach'],
+    [-360, -300, 'stark'], [350, -330, 'stark'], [-385, 335, 'stark'], [380, 300, 'stark'],
+    // Feuertürme auf den Gipfeln
+    ...MOUNTAINS.map((m) => [m.x, m.z, 'feuer'] as [number, number, TowerKind]),
+  ];
   /** Tanklager: rostige Treibstofftanks, die riesig explodieren */
   tankSpots: [number, number][] = [
     [-20, -128], [138, 8], [-128, 18], [40, 128],
@@ -192,7 +197,8 @@ export class Arena {
     const a = (i / 30) * Math.PI * 2 + Math.PI / 2;
     const r = (i % 2 === 0 ? 118 : 74) * S;
     return [Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r)] as [number, number];
-  }).concat(MOUNTAINS.map((m) => [m.x, m.z] as [number, number]));
+  }).filter(([x, z]) => MOUNTAINS.every((m) => Math.hypot(x - m.x, z - m.z) > m.R + 12))
+    .concat(MOUNTAINS.map((m) => [m.x + m.top * 0.6, m.z] as [number, number]));
   constructor(scene: THREE.Scene) {
     this.buildTerrain();
     this.buildWindTurbine(68 * S, -44 * S);
@@ -270,7 +276,7 @@ export class Arena {
 
     for (const m of MOUNTAINS) {
       const ps = (m.R + 14) * 2;
-      const pg = new THREE.PlaneGeometry(ps, ps, Math.round(ps / 0.6), Math.round(ps / 0.6));
+      const pg = new THREE.PlaneGeometry(ps, ps, Math.round(ps / 0.8), Math.round(ps / 0.8));
       pg.rotateX(-Math.PI / 2);
       pg.translate(m.x, 0, m.z);
       shade(pg);
@@ -375,7 +381,7 @@ export class Arena {
     const free = (x: number, z: number, pad: number) => {
       const lim = RIM_START - 14;
       if (Math.abs(x) > lim || Math.abs(z) > lim) return false;
-      for (const [tx, tz] of this.towerSpots) if (Math.hypot(x - tx, z - tz) < 14 + pad) return false;
+      for (const [tx, tz] of this.towerSpots) if (Math.hypot(x - tx, z - tz) < 22 + pad) return false;
       for (const [tx, tz] of this.tankSpots) if (Math.hypot(x - tx, z - tz) < 26 + pad) return false;
       for (const m of MOUNTAINS) if (Math.hypot(x - m.x, z - m.z) < m.R + 16 + pad) return false;
       for (const [sx, sz] of this.spawnPoints) if (Math.hypot(x - sx, z - sz) < 14 + pad) return false;
@@ -388,7 +394,7 @@ export class Arena {
     const anchors: [number, number, number][] = [];
     for (const [tx, tz] of this.towerSpots) {
       for (let k = 0; k < 3; k++) {
-        const a = rnd() * Math.PI * 2, d = 18 + rnd() * 9;
+        const a = rnd() * Math.PI * 2, d = 26 + rnd() * 12;
         anchors.push([tx + Math.cos(a) * d, tz + Math.sin(a) * d, Math.atan2(tx - (tx + Math.cos(a) * d), tz - (tz + Math.sin(a) * d)) + Math.PI / 2]);
       }
     }
@@ -455,16 +461,18 @@ export class Arena {
       const plinth = mesh(new THREE.BoxGeometry(w + 0.6, 3, depth + 0.6), 0x4a4640);
       plinth.position.y = -1.2;
       b.add(plinth);
+      const cols = 3, segW = w / cols;
+      /** Oberkante jeder Säule: nur auf vorhandenen unteren Teilen weiterbauen, nichts schwebt */
+      const colTop = new Array(cols).fill(0);
       for (let f = 0; f < floors; f++) {
-        const cols = 3;
         for (let c = 0; c < cols; c++) {
-          // nur auf vorhandenen unteren Teilen aufbauen
+          if (colTop[c] < f * 3.2) continue; // darunter fehlt etwas
           if (f > 0 && rnd() < 0.15 + f * 0.1) continue;
-          const segW = w / cols;
           const hgt = f === floors - 1 ? 1 + rnd() * 2.6 : 3.2;
           const block = mesh(new THREE.BoxGeometry(segW - 0.3, hgt, depth), color);
           block.position.set(-w / 2 + segW * (c + 0.5), f * 3.2 + hgt / 2, 0);
           b.add(block);
+          colTop[c] = f * 3.2 + hgt;
           if (hgt > 2) {
             for (const side of [-1, 1]) {
               const win = mesh(new THREE.BoxGeometry(segW * 0.45, 1.3, 0.2), 0x1e1b18, { edges: false, cast: false });
@@ -482,8 +490,11 @@ export class Arena {
       b.add(rubble);
       }
       for (let k = 0; k < 3; k++) {
-        const beam = mesh(new THREE.BoxGeometry(0.3, 3 + rnd() * 4, 0.3), 0x3a2a20, { edges: false });
-        beam.position.set((rnd() - 0.5) * w, floors * 3.2 + 0.5, (rnd() - 0.5) * depth);
+        const bh = 3 + rnd() * 4;
+        const beam = mesh(new THREE.BoxGeometry(0.3, bh, 0.3), 0x3a2a20, { edges: false });
+        // Bewehrung ragt aus der Oberkante einer Säule
+        const c = Math.floor(rnd() * cols);
+        beam.position.set(-w / 2 + segW * (c + 0.2 + rnd() * 0.6), colTop[c] + bh * 0.4, (rnd() - 0.5) * depth * 0.8);
         beam.rotation.set((rnd() - 0.5) * 0.8, 0, (rnd() - 0.5) * 0.8);
         b.add(beam);
       }

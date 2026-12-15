@@ -483,13 +483,18 @@ export function buildBrummbaer(root: THREE.Group, color: number): ModelResult {
     b.box(0.25, 0.15, 0.05, M.tail(), s * 0.95, 1.05, -4.05);
     b.box(0.08, 0.12, 0.05, M.amber(), s * 0.7, 1.05, -4.05);
   }
+  b.box(W - 0.1, 0.9, 0.06, M.dark(), 0, 1.0, -3.99); // Rückwand trägt die Leuchten
   b.box(2.2, 0.12, 0.12, M.steel(), 0, 0.6, -4.0);
   for (const s of [-0.8, 0.8]) b.box(0.08, 0.45, 0.08, M.steel(), s, 0.8, -3.95);
   // Räder: Zwillingsachsen hinten
   axles.forEach((z, i) => {
     for (const s of [-1, 1]) {
       b.wheel(s * 1.12, wy, z, wr, 0.55, { front: i === 0, offroad: true, spokes: 8 });
-      if (i > 0) b.box(0.5, 0.45, 0.03, M.plastic(), s * 1.12, 0.55, z - wr - 0.08);
+      if (i > 0) {
+        b.box(0.5, 0.45, 0.03, M.plastic(), s * 1.12, 0.55, z - wr - 0.08);
+        b.box(0.62, 0.06, 0.06, M.dark(), s * 0.9, 0.8, z - wr - 0.08); // Halter zum Rahmen
+        b.box(0.06, 0.22, 0.06, M.dark(), s * 0.6, 0.9, z - wr - 0.08);
+      }
     }
   });
   for (const s of [-1, 1]) {
@@ -686,6 +691,7 @@ export function buildDuenenhai(root: THREE.Group, color: number): ModelResult {
   }
   const sw = b.add(new THREE.TorusGeometry(0.16, 0.025, 6, 18), M.plastic(), -0.3, 1.55, 0.5);
   sw.rotation.x = -1.0;
+  b.tube([-0.3, 1.55, 0.5], [-0.3, 1.3, 1.05], 0.03, M.dark()); // Lenksäule
   // LED-Leiste, Scheinwerferpaar, Rücklichter
   b.box(1.1, 0.12, 0.12, M.dark(), 0, 2.36, 0.62);
   for (let i = 0; i < 6; i++) b.box(0.15, 0.08, 0.02, M.head(), -0.45 + i * 0.18, 2.36, 0.69);

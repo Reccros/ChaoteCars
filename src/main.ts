@@ -27,7 +27,7 @@ const scene = new THREE.Scene();
 const SUN_DIR = new THREE.Vector3(-0.78, 0.17, 0.6).normalize();
 const haze = 0x8a6458;
 scene.fog = new THREE.Fog(haze, 90, 430);
-scene.add(new THREE.HemisphereLight(0x9a96c0, 0x4a3a30, 1.0));
+scene.add(new THREE.HemisphereLight(0xa8a2c8, 0x5a4638, 1.3));
 const sun = new THREE.DirectionalLight(0xffb27a, 2.1);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
@@ -37,7 +37,7 @@ sun.shadow.normalBias = 0.6;
 scene.add(sun);
 scene.add(sun.target);
 // schwaches Gegenlicht aus Osten, damit die Schattenseiten nicht schwarz werden
-const rim = new THREE.DirectionalLight(0x6a78b8, 0.35);
+const rim = new THREE.DirectionalLight(0x7a84c0, 0.8);
 rim.position.set(1, 0.6, -0.7);
 scene.add(rim);
 

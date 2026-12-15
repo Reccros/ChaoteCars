@@ -25,8 +25,6 @@ const TOWER_RESPAWN = 40;
 const TANK_HP = 140;
 const TANK_RESPAWN = 75;
 const TANK_RADIUS = 3.4;
-const REWARD_SILBER = 40;
-const REWARD_GOLD = 1;
 const CRATE_MIN = 3;
 const CRATE_MAX = 12;
 const CRATE_RESPAWN = 40;
@@ -42,6 +40,8 @@ const FRITZ_DEATH = [
   'Verschrottet! Ab in die Werkstatt und nochmal!',
   'Das war wohl zu nah am Turm.',
 ];
+/** Rakete: 30 % schneller als früher (34) */
+const ROCKET_SPEED = 44;
 const POPS = ['KRAWUMM!', 'BÄMM!', 'RUMMS!', 'KABUMM!'];
 
 export class Game {
@@ -75,7 +75,7 @@ export class Game {
     this.player = new Car('Du', true, scene, save.vehicle);
     this.player.setWeapon(save.equipped);
     this.cars.push(this.player);
-    for (const [x, z] of this.arena.towerSpots) this.towers.push(new Tower(x, z, scene));
+    for (const [x, z, kind] of this.arena.towerSpots) this.towers.push(new Tower(x, z, scene, kind));
     this.booms = new Explosions(scene);
     this.buildCrates();
     this.buildTanks();
@@ -85,13 +85,14 @@ export class Game {
   reset() {
     for (const s of this.shots) this.scene.remove(s.mesh);
     for (const r of this.rockets) this.scene.remove(r.mesh);
+    for (const f of this.fireballs) this.scene.remove(f.mesh);
     for (const l of this.lobs) this.scene.remove(l.mesh);
     for (const f of this.fires) this.scene.remove(f.group);
     for (const z of this.zaps) this.scene.remove(z.line);
     for (const p of this.particles) this.killParticle(p);
     this.booms.clear();
     for (const t of this.tanks) this.setTank(t, true);
-    this.shots = []; this.rockets = []; this.lobs = []; this.fires = []; this.zaps = []; this.particles = [];
+    this.shots = []; this.fireballs = []; this.rockets = []; this.lobs = []; this.fires = []; this.zaps = []; this.particles = [];
     for (const t of this.towers) t.setAlive(true);
     this.sessionTowers = 0;
     this.resetCrates();
@@ -127,6 +128,7 @@ export class Game {
     this.updateTowers(dt);
     this.updateShots(dt);
     this.updateRockets(dt);
+    this.updateFireballs(dt);
     this.updateLobs(dt);
     this.updateFires(dt);
     this.updateZaps(dt);
@@ -151,7 +153,7 @@ export class Game {
         continue;
       }
       // Greift immer den nächsten Spieler in Reichweite an
-      let target: Car | null = null, best = TOWER_RANGE;
+      let target: Car | null = null, best = t.def.range;
       for (const c of this.cars) {
         if (!c.alive || c.invuln > 0) continue;
         const d = Math.hypot(c.x - t.x, c.z - t.z);
@@ -160,23 +162,73 @@ export class Game {
       t.update(dt, target !== null, this.time);
       t.cooldown -= dt;
       if (!target) continue;
-      const lead = best / 42 * 0.55;
+      if (t.kind === 'feuer') {
+        if (t.cooldown > 0) continue;
+        t.cooldown = t.def.cooldown + Math.random() * 0.15;
+        this.launchFireball(t, target);
+        continue;
+      }
+      const lead = best / t.def.shellSpeed * 0.55;
       const tx = target.x + target.vx * lead, tz = target.z + target.vz * lead;
       t.aimAt(tx, tz);
       if (t.cooldown > 0) continue;
-      t.cooldown = 1.1 + Math.random() * 0.3;
+      t.cooldown = t.def.cooldown + Math.random() * 0.3;
       const [mx, mz] = t.muzzle();
-      const my = t.baseY + 5.75;
+      const my = t.baseY + t.gunY;
       const ty = heightAt(tx, tz) + 1.4;
       const dx = tx - mx, dy = ty - my, dz = tz - mz;
       const len = Math.hypot(dx, dy, dz) || 1;
       const m = new THREE.Mesh(this.shellGeo, this.shellMat);
       m.position.set(mx, my, mz);
       this.scene.add(m);
-      this.shots.push({ x: mx, y: my, z: mz, vx: (dx / len) * 42, vy: (dy / len) * 42, vz: (dz / len) * 42, life: 1.4, dmg: 8, owner: null, mesh: m });
+      const v = t.def.shellSpeed;
+      this.shots.push({ x: mx, y: my, z: mz, vx: (dx / len) * v, vy: (dy / len) * v, vz: (dz / len) * v, life: (t.def.range + 10) / v, dmg: t.def.dmg, owner: null, mesh: m });
       this.particle(mx, my, mz, 0, 1, 0, 0.3, 0.6, 0xffb04a, 4, 0, true);
       sfx.towerShot(this.vol(null, t.x, t.z));
     }
+  }
+
+  // ---------- Feuerkugeln vom Bergturm ----------
+  fireballs: { x: number; y: number; z: number; vx: number; vy: number; vz: number; mesh: THREE.Mesh; dmg: number }[] = [];
+  private fireGeo = new THREE.SphereGeometry(0.7, 10, 8);
+  private fireMat = new THREE.MeshBasicMaterial({ color: 0xff8a2a });
+
+  /** Feuerkugel im hohen Bogen: meist irgendwo ringsum, manchmal gezielt auf den Spieler */
+  private launchFireball(t: Tower, target: Car) {
+    const x0 = t.x, z0 = t.z, y0 = t.baseY + t.gunY;
+    let tx: number, tz: number;
+    if (Math.random() < 0.35) {
+      tx = target.x + target.vx * 2.2 + (Math.random() - 0.5) * 10;
+      tz = target.z + target.vz * 2.2 + (Math.random() - 0.5) * 10;
+    } else {
+      const a = Math.random() * Math.PI * 2, d = 14 + Math.random() * (t.def.range - 14);
+      tx = x0 + Math.cos(a) * d; tz = z0 + Math.sin(a) * d;
+    }
+    const d = Math.hypot(tx - x0, tz - z0);
+    const T = 1.8 + d / 45, G = 20;
+    const ty = heightAt(tx, tz);
+    const m = new THREE.Mesh(this.fireGeo, this.fireMat);
+    m.position.set(x0, y0, z0);
+    this.scene.add(m);
+    this.fireballs.push({ x: x0, y: y0, z: z0, vx: (tx - x0) / T, vz: (tz - z0) / T, vy: (ty - y0 + 0.5 * G * T * T) / T, mesh: m, dmg: t.def.dmg });
+  }
+
+  private updateFireballs(dt: number) {
+    this.fireballs = this.fireballs.filter((f) => {
+      f.vy -= 20 * dt;
+      f.x += f.vx * dt; f.y += f.vy * dt; f.z += f.vz * dt;
+      f.mesh.position.set(f.x, f.y, f.z);
+      if (Math.random() < 0.8) this.particle(f.x, f.y, f.z, 0, 0.6, 0, 0.5, 0.5, Math.random() < 0.5 ? 0xff9a3a : 0x6a5a50, 1.4, 0, true);
+      if (f.y > heightAt(f.x, f.z) && solidAt(this.arena.solids, f.x, f.y, f.z) === null) return true;
+      this.scene.remove(f.mesh);
+      this.boom(f.x, f.y, f.z, 'klein', false);
+      for (const c of this.cars) {
+        const d = Math.hypot(c.x - f.x, c.z - f.z);
+        if (!c.alive || d > 6) continue;
+        this.damage(c, f.dmg * (1 - d / 8));
+      }
+      return false;
+    });
   }
 
   damageTower(t: Tower, amount: number, by: Car | null) {
@@ -186,14 +238,14 @@ export class Game {
     if (t.hp > 0) return;
     t.setAlive(false);
     t.respawnT = TOWER_RESPAWN;
-    this.boom(t.x, t.baseY + 3, t.z, 'gross');
+    this.boom(t.x, t.baseY + t.midY, t.z, t.kind === 'schwach' ? 'gross' : 'riesig');
     if (by?.isPlayer) {
-      this.save.silber += REWARD_SILBER;
-      this.save.gold += REWARD_GOLD;
+      this.save.silber += t.def.silber;
+      this.save.gold += t.def.gold;
       this.save.towers++;
       this.sessionTowers++;
       storeSave(this.save);
-      this.popAt(t.x, t.baseY + 8, t.z, `+${REWARD_SILBER} Silber  +${REWARD_GOLD} Gold`, true);
+      this.popAt(t.x, t.baseY + t.def.height + 3, t.z, [t.def.silber ? `+${t.def.silber} Silber` : '', t.def.gold ? `+${t.def.gold} Gold` : ''].filter(Boolean).join('  '), true);
       this.hud.fritz(FRITZ_TOWER[Math.floor(Math.random() * FRITZ_TOWER.length)]);
     }
   }
@@ -201,7 +253,7 @@ export class Game {
   /** Rammen: Türme sind feste Hindernisse, ein schneller Stoß beschädigt sie */
   private collideTowers(c: Car) {
     for (const t of this.towers) {
-      if (!t.alive || c.y > t.baseY + 5) continue;
+      if (!t.alive || c.y > t.baseY + t.def.height) continue;
       const dx = c.x - t.x, dz = c.z - t.z;
       const d = Math.hypot(dx, dz), min = c.radius + t.radius;
       if (d >= min || d < 1e-5) continue;
@@ -293,16 +345,16 @@ export class Game {
         if (!t.alive) continue;
         const d = Math.hypot(t.x - c.x, t.z - c.z);
         const off = Math.abs(wrapAngle(Math.atan2(t.x - c.x, t.z - c.z) - a));
-        if (d < 26 && off < 0.6 && d + off * 20 < best) { best = d + off * 20; first = t; }
+        if (d < 26 + t.radius && off < 0.6 && d + off * 20 < best) { best = d + off * 20; first = t; }
       }
       if (first) {
         this.damageTower(first, 7, c);
-        this.zapLine(mx, my, mz, first.x, first.baseY + 5.5, first.z);
-        this.sparks(first.x, first.baseY + 5.5, first.z, 4, 0x7fe7ff);
-        const second = this.towers.find((t) => t !== first && t.alive && Math.hypot(t.x - first!.x, t.z - first!.z) < 14);
+        this.zapLine(mx, my, mz, first.x, first.baseY + first.midY, first.z);
+        this.sparks(first.x, first.baseY + first.midY, first.z, 4, 0x7fe7ff);
+        const second = this.towers.find((t) => t !== first && t.alive && Math.hypot(t.x - first!.x, t.z - first!.z) < 30);
         if (second) {
           this.damageTower(second, 3.5, c);
-          this.zapLine(first.x, first.baseY + 5.5, first.z, second.x, second.baseY + 5.5, second.z);
+          this.zapLine(first.x, first.baseY + first.midY, first.z, second.x, second.baseY + second.midY, second.z);
         }
       } else {
         const r = Math.min(18, dist);
@@ -336,7 +388,7 @@ export class Game {
       g.add(tip);
       g.position.set(mx, my, mz);
       this.scene.add(g);
-      this.rockets.push({ x: mx, y: my, z: mz, heading: a, life: 4, owner: c, target, mesh: g });
+      this.rockets.push({ x: mx, y: my, z: mz, heading: a, life: 3.2, owner: c, target, mesh: g });
       sfx.rocket(v);
     }
   }
@@ -372,7 +424,7 @@ export class Game {
       if (!dead && s.owner) {
         // Spielergeschoss: trifft Türme
         for (const t of this.towers) {
-          if (!t.alive || s.y < t.baseY || s.y > t.baseY + 7) continue;
+          if (!t.alive || s.y < t.baseY || s.y > t.baseY + t.def.height + 2) continue;
           if ((t.x - s.x) ** 2 + (t.z - s.z) ** 2 < (t.radius + 0.3) ** 2) {
             this.damageTower(t, s.dmg, s.owner);
             this.sparks(s.x, s.y, s.z, 3, 0xfff1a0);
@@ -425,11 +477,11 @@ export class Game {
     for (const r of this.rockets) {
       r.life -= dt;
       const t = r.target && r.target.alive ? r.target : null;
-      if (t) r.heading += clamp(wrapAngle(Math.atan2(t.x - r.x, t.z - r.z) - r.heading), -2.4 * dt, 2.4 * dt);
-      r.x += Math.sin(r.heading) * 34 * dt;
-      r.z += Math.cos(r.heading) * 34 * dt;
-      const wantY = t ? t.baseY + 4 : heightAt(r.x, r.z) + 2.5;
-      r.y += clamp(wantY - r.y, -8 * dt, 8 * dt);
+      if (t) r.heading += clamp(wrapAngle(Math.atan2(t.x - r.x, t.z - r.z) - r.heading), -3.1 * dt, 3.1 * dt);
+      r.x += Math.sin(r.heading) * ROCKET_SPEED * dt;
+      r.z += Math.cos(r.heading) * ROCKET_SPEED * dt;
+      const wantY = t ? t.baseY + t.midY : heightAt(r.x, r.z) + 2.5;
+      r.y += clamp(wantY - r.y, -11 * dt, 11 * dt);
       r.mesh.position.set(r.x, r.y, r.z);
       r.mesh.rotation.y = r.heading;
       if (Math.random() < 0.9) this.particle(r.x, r.y, r.z, 0, 0.5, 0, 0.7, 0.35, 0xbdb3a6, 1.6, 0, true);
@@ -498,14 +550,17 @@ export class Game {
   }
 
   explode(x: number, y: number, z: number, by: Car | null, radius: number, dmg: number, size: BoomSize = 'mittel', hurtCars = false) {
+    // Schriftzug nur, wenn die Explosion wirklich etwas getroffen hat
+    let hitSomething = hurtCars;
     for (const t of this.towers) {
       if (!t.alive) continue;
       const d = Math.hypot(t.x - x, t.z - z);
-      if (d < radius + t.radius) this.damageTower(t, dmg * (0.4 + 0.6 * (1 - d / (radius + t.radius))), by);
+      if (d < radius + t.radius) { hitSomething = true; this.damageTower(t, dmg * (0.4 + 0.6 * (1 - d / (radius + t.radius))), by); }
     }
     for (const t of this.tanks) {
       if (!t.alive) continue;
       const d = Math.hypot(t.x - x, t.z - z);
+      if (d < radius + TANK_RADIUS) hitSomething = true;
       if (d < radius + TANK_RADIUS) this.damageTank(t, dmg * (0.4 + 0.6 * (1 - d / (radius + TANK_RADIUS))), by);
     }
     if (hurtCars) {
@@ -520,7 +575,7 @@ export class Game {
         if (c.grounded) { c.grounded = false; c.vy = 7 + 12 * k; }
       }
     }
-    this.boom(x, y, z, size);
+    this.boom(x, y, z, size, hitSomething);
   }
 
   /** Sichtbare und hörbare Explosion in einer der vier Größen */
