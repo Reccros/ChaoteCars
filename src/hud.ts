@@ -406,6 +406,7 @@ export class Hud {
         ${isApp() ? `<div class="namerow">Server (PC): <input id="psrv" maxlength="40" value="${appServer().replace(/"/g, '')}"> <span class="hint">Adresse deines PCs im WLAN, z. B. 192.168.178.24:8787</span></div>` : ''}
         <div class="go">Klicken zum Losfahren! (Controller: A)</div>
       </div>`;
+    this.overlay.classList.remove('page', 'menu');
     this.overlay.classList.add('on');
   }
 
@@ -682,6 +683,7 @@ export class Hud {
         <footer><button class="ghost" data-reset>Spielstand zurücksetzen</button>
           <span>Silber gibt es aus Kisten und für Türme, Gold nur für Türme.</span></footer>
       </div>`;
+    this.overlay.classList.remove('menu'); // aus dem Esc-Menü geöffnet: sonst bleibt der durchsichtige, mittige Menü-Stil hängen
     this.overlay.classList.add('on', 'page');
   }
 

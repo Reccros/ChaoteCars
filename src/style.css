@@ -94,7 +94,7 @@ body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user
 
 /* ---------- Shop-Seite (eigene Seite mit Reitern) ---------- */
 #overlay.page { background: radial-gradient(ellipse at 50% 30%, #4a3a2c 0%, #231a13 70%, #15100c 100%); cursor: default; align-items: stretch; }
-.shoppage { width: 100%; max-width: 1280px; margin: 0 auto; padding: 22px 32px; display: flex; flex-direction: column; color: #f1e4c8; overflow-y: auto; }
+.shoppage { width: 100%; max-height: 100%; box-sizing: border-box; max-width: 1280px; margin: 0 auto; padding: 22px 32px; display: flex; flex-direction: column; color: #f1e4c8; overflow-y: auto; }
 .shoppage header { display: flex; align-items: center; gap: 24px; border-bottom: 2px dashed #6b5440; padding-bottom: 12px; }
 .shoppage .title { font-family: Impact, 'Arial Black', sans-serif; font-size: 44px; letter-spacing: 3px; color: #e2a33a; -webkit-text-stroke: 1px #1e140c; }
 .shoppage .title small { font-size: 20px; color: #b79a74; letter-spacing: 1px; -webkit-text-stroke: 0; }

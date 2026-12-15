@@ -465,8 +465,8 @@ export class Car {
       const gt = this.gearTop.length ? this.gearTop : (this.gearTop = gearTops(d));
       const sp = Math.abs(fwd);
       if (this.gear > gt.length - 1) this.gear = gt.length - 1;
-      if (this.gear < gt.length - 1 && sp > gt[this.gear] * 0.93) { this.gear++; this.shiftT = 0.16; }
-      else if (this.gear > 0 && sp < gt[this.gear - 1] * 0.62) { this.gear--; this.shiftT = 0.1; }
+      if (this.gear < gt.length - 1 && sp > gt[this.gear] * 0.985) { this.gear++; this.shiftT = 0.16; } // erst kurz vorm Begrenzer schalten: der Motor dreht hörbar aus
+      else if (this.gear > 0 && sp < gt[this.gear - 1] * 0.55) { this.gear--; this.shiftT = 0.1; }
       this.shiftT = Math.max(0, this.shiftT - dt);
     }
     this.latSpeed = lat;

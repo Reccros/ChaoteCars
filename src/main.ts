@@ -750,7 +750,9 @@ function togglePause() {
 // Getriebe: Höchstgeschwindigkeit je Gang (m/s). Beim Hochschalten fällt die Drehzahl, dann zieht sie wieder hoch.
 // Wenige, lange Gänge: die Drehzahl zieht in jedem Gang hörbar weit nach oben
 // Gänge und Gangwahl stecken jetzt im Auto (car.gear, car.gearTop, car.shiftT), je Auto verschieden viele
-const IDLE = 800, REDLINE = 7400;
+const IDLE = 800, REDLINE = 8400;
+/** Drehzahlbegrenzer: bei Vollgas am Anschlag springt die Drehzahl hörbar hin und her */
+let limiterT = 0;
 let rpm = IDLE;
 /** Sekunden ohne Gas im Stand: danach geht der Motor aus, bis wieder Gas gegeben wird */
 let idleT = 0;
@@ -766,8 +768,14 @@ function engineSound(dt: number) {
   if (!p.grounded || (p.drifting && throttle > 0)) target = Math.max(target, 3800 + throttle * 2600); // Räder drehen frei
   target = Math.min(REDLINE + 200, target);
   if (sp < 1 && throttle === 0) target = IDLE;
-  const rate = shiftT > 0 ? 20 : target > rpm ? 4.5 : 3.5;
+  // langsamer hochdrehen, damit man das Ausdrehen in jedem Gang lange hört
+  const rate = shiftT > 0 ? 20 : target > rpm ? 2.6 : 3.2;
   rpm += (target - rpm) * (1 - Math.exp(-rate * dt));
+  // im letzten Gang bei Höchstgeschwindigkeit mit Vollgas: Begrenzer schnarrt
+  if (throttle > 0.8 && rpm > REDLINE - 420 && shiftT <= 0) {
+    limiterT += dt;
+    if (limiterT > 0.07) { limiterT = 0; rpm -= 380 + Math.random() * 160; }
+  } else limiterT = 0;
   const skid = p.grounded ? Math.min(1, Math.max(0, Math.abs(p.latSpeed) - 3) / 10) : 0;
   idleT = sp < 1 && throttle === 0 && !p.boosting ? idleT + dt : 0;
   if (idleT > ENGINE_OFF_AFTER) rpm = IDLE;

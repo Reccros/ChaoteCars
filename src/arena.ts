@@ -303,7 +303,7 @@ const ZONES = [CITY, REFINERY];
  * Trockener Kanal: läuft quer (West–Ost) über die ganze Karte, leicht geschwungen.
  * Flache Betonsohle, schräge Böschungen, die man gerade noch hochfahren kann.
  */
-export const CANAL_DEPTH = 6, CANAL_BED = 8, CANAL_TOP = 17;
+export const CANAL_DEPTH = 5.5, CANAL_BED = 7, CANAL_TOP = 23; // flache Böschungen: überall wieder hochfahrbar
 export const canalZ = (x: number) => 175 + 20 * Math.sin(x * 0.005);
 /** 1 im Kanal (Sohle und Böschung), 0 außerhalb */
 export function canalAt(wx: number, wz: number): number {
@@ -508,6 +508,7 @@ export class Arena {
     this.buildZones();
     this.buildPlaneWreck();
     this.buildRamps();
+    this.buildCanalLining();
     this.buildAsh();
     scene.add(this.group);
   }
@@ -922,6 +923,96 @@ export class Arena {
     box(-3.2, 19, R * 0.8, 3.8, 5, -0.5);
     box(R + 8.5, 1, 7.5, 2.2, 3.2);
     box(-R - 10, 6.5, 6, 2.5, 2.5, 0.5);
+  }
+
+  /** Betonauskleidung des Kanals: Platten mit Fugen auf Sohle und Böschungen, Schmutz- und Rissspuren */
+  private buildCanalLining() {
+    // Betontextur zur Laufzeit malen: graue Platten, Fugen, Flecken, Risse
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 256;
+    const g = cv.getContext('2d')!;
+    const rnd = seeded(808);
+    g.fillStyle = '#9a958c';
+    g.fillRect(0, 0, 256, 256);
+    for (let i = 0; i < 3000; i++) {
+      const v = 120 + Math.floor(rnd() * 60);
+      g.fillStyle = `rgba(${v},${v - 4},${v - 10},0.25)`;
+      g.fillRect(rnd() * 256, rnd() * 256, 1 + rnd() * 2, 1 + rnd() * 2);
+    }
+    for (let i = 0; i < 18; i++) {
+      g.fillStyle = `rgba(70,60,48,${0.05 + rnd() * 0.08})`;
+      g.beginPath(); g.ellipse(rnd() * 256, rnd() * 256, 10 + rnd() * 40, 6 + rnd() * 20, rnd() * 3, 0, Math.PI * 2); g.fill();
+    }
+    g.strokeStyle = 'rgba(40,36,32,0.55)'; g.lineWidth = 2;
+    g.strokeRect(1, 1, 254, 254); // Plattenfuge
+    g.strokeStyle = 'rgba(40,36,32,0.35)'; g.lineWidth = 1;
+    for (let i = 0; i < 3; i++) {
+      g.beginPath(); let x = rnd() * 256, y = rnd() * 256; g.moveTo(x, y);
+      for (let k = 0; k < 8; k++) { x += (rnd() - 0.5) * 30; y += (rnd() - 0.5) * 30; g.lineTo(x, y); }
+      g.stroke();
+    }
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.colorSpace = THREE.SRGBColorSpace;
+    tex.anisotropy = 8;
+    const mat = new THREE.MeshStandardMaterial({ map: tex, roughness: 0.92, metalness: 0, color: 0xd8d2c8 });
+    const PANEL = 4; // Plattengröße in Metern
+    const stepX = 2, stepD = 1;
+    const lim = RIM_START + 40;
+    const nd = Math.round((CANAL_TOP * 2) / stepD) + 1;
+    const pos: number[] = [], uv: number[] = [], idx: number[] = [];
+    let col = 0;
+    for (let x = -lim; x <= lim; x += stepX, col++) {
+      const cz = canalZ(x);
+      for (let j = 0; j < nd; j++) {
+        const d = -CANAL_TOP + j * stepD;
+        const z = cz + d;
+        pos.push(x, heightAt(x, z) + 0.06, z);
+        uv.push(x / PANEL, d / PANEL);
+      }
+    }
+    for (let c = 0; c + 1 < col; c++) {
+      const xa = -lim + c * stepX;
+      if (mountainAt(xa, canalZ(xa)) > 0.3) continue; // in den Randbergen endet die Auskleidung
+      for (let j = 0; j + 1 < nd; j++) {
+        const a = c * nd + j, b = a + nd;
+        idx.push(a, a + 1, b, b, a + 1, b + 1);
+      }
+    }
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
+    geo.setIndex(idx);
+    geo.computeVertexNormals();
+    const lining = new THREE.Mesh(geo, mat);
+    lining.receiveShadow = true;
+    this.group.add(lining);
+    // Oberkante: Betonbord an beiden Ufern
+    const kerbMat = new THREE.MeshStandardMaterial({ color: 0x8c877e, roughness: 0.9 });
+    for (const side of [-1, 1]) {
+      const kp: number[] = [], ki: number[] = [];
+      let n = 0;
+      for (let x = -lim; x <= lim; x += stepX, n++) {
+        const z = canalZ(x) + side * CANAL_TOP, y = heightAt(x, z);
+        kp.push(x, y - 0.2, z, x, y + 0.25, z, x, y + 0.25, z + side * 0.8, x, y - 0.2, z + side * 0.8);
+      }
+      for (let c = 0; c + 1 < n; c++) {
+        const xa = -lim + c * stepX;
+        if (mountainAt(xa, canalZ(xa)) > 0.3) continue;
+        // Rampen schneiden die Kante nicht: dort liegt die Schanze
+        if (RAMPS.some(([rx, s]) => s === side && Math.abs(xa - rx) < RAMP_HALF + 2)) continue;
+        const a = c * 4, b = a + 4;
+        for (let f = 0; f < 3; f++) ki.push(a + f, b + f, a + f + 1, a + f + 1, b + f, b + f + 1);
+      }
+      const kg = new THREE.BufferGeometry();
+      kg.setAttribute('position', new THREE.Float32BufferAttribute(kp, 3));
+      kg.setIndex(ki);
+      kg.computeVertexNormals();
+      const kerb = new THREE.Mesh(kg, kerbMat);
+      kerb.castShadow = kerb.receiveShadow = true;
+      (kerbMat as THREE.MeshStandardMaterial).side = THREE.DoubleSide;
+      this.group.add(kerb);
+    }
   }
 
   /** Sprungschanzen am Kanalrand: Holzbohlen auf einem Stahlgerüst, folgt genau der Rampe im Gelände */

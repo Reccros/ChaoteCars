@@ -19,6 +19,10 @@ let engineFilter!: BiquadFilterNode;
 let engineOscs: OscillatorNode[] = [];
 let engineRes!: BiquadFilterNode;
 let engineJitter!: GainNode;
+/** Heulen bei hoher Drehzahl: obere Ordnungen, die erst unter Vollgas weit oben aufdrehen */
+let screamGain!: GainNode;
+let screamFilter!: BiquadFilterNode;
+const screamOscs: OscillatorNode[] = [];
 let roughFilter!: BiquadFilterNode;
 let roughGain!: GainNode;
 let lastPop = 0;
@@ -476,6 +480,21 @@ function buildEngine() {
     o.start();
     engineOscs.push(o);
   }
+  // Heulen: zweite und dritte Ordnung, scharf gefiltert, an der Verzerrung vorbei direkt in den Motorbus
+  screamFilter = c.createBiquadFilter(); screamFilter.type = 'bandpass'; screamFilter.Q.value = 2.2; screamFilter.frequency.value = 700;
+  screamGain = c.createGain(); screamGain.gain.value = 0;
+  const screamShaper = distortion(1.6);
+  screamShaper.connect(screamFilter).connect(screamGain).connect(engineBus);
+  for (const [ratio, amp] of [[2, 0.5], [3, 0.3], [4.02, 0.15]] as const) {
+    const o = c.createOscillator();
+    o.setPeriodicWave(pulse);
+    engineJitter.connect(o.detune);
+    const g = c.createGain(); g.gain.value = amp;
+    o.connect(g).connect(screamShaper);
+    o.start();
+    (o as OscillatorNode & { ratio?: number }).ratio = ratio;
+    screamOscs.push(o);
+  }
   // Zündungs-Rauheit: Rauschen, im Takt der Zündung moduliert
   roughFilter = c.createBiquadFilter(); roughFilter.type = 'bandpass'; roughFilter.Q.value = 1.2; roughFilter.frequency.value = 300;
   roughGain = c.createGain(); roughGain.gain.value = 0;
@@ -536,16 +555,21 @@ export function engine(rpm: number, throttle: number, skid: number, boost: boole
   engineOscs.forEach((o, i) => o.frequency.setTargetAtTime(fire * engineRatios[i], t, k));
   const th = shifting ? 0.1 : throttle;
   const load = 0.3 + th * 0.7;
-  const r = Math.min(1, rpm / 7000);
+  const r = Math.min(1, rpm / 8400);
+  for (const o of screamOscs) o.frequency.setTargetAtTime(fire * (o as OscillatorNode & { ratio?: number }).ratio!, t, k);
+  // ab mittlerer Drehzahl kommt das Heulen dazu und wird bis zum Begrenzer immer lauter und heller
+  const hi = Math.max(0, (r - 0.35) / 0.65);
+  screamFilter.frequency.setTargetAtTime(500 + fire * 3.2, t, k);
+  screamGain.gain.setTargetAtTime(on ? hi * hi * (0.03 + th * 0.11) * (shifting ? 0.2 : 1) : 0, t, shifting ? 0.02 : 0.06);
   // unter Last öffnet der Klang, bei hoher Drehzahl wird er heller und kerniger
   engineFilter.frequency.setTargetAtTime(260 + rpm * 0.22 * load + th * 700, t, k);
   engineRes.frequency.setTargetAtTime(300 + r * 500, t, 0.05);
   engineJitter.gain.setTargetAtTime(10 + (1 - r) * 25, t, 0.1);
   roughFilter.frequency.setTargetAtTime(200 + rpm * 0.12, t, k);
   roughGain.gain.setTargetAtTime(on ? 0.05 + th * 0.12 : 0, t, 0.05);
-  engineGain.gain.setTargetAtTime(on ? 0.08 + th * 0.12 + r * 0.06 : 0, t, shifting ? 0.03 : 0.08);
+  engineGain.gain.setTargetAtTime(on ? 0.07 + th * 0.12 + r * r * 0.12 * (0.4 + th) : 0, t, shifting ? 0.03 : 0.08);
   intakeFilter.frequency.setTargetAtTime(fire * 5 + 400 * th, t, k);
-  intakeGain.gain.setTargetAtTime(on ? th * 0.06 * (0.5 + r) + 0.008 : 0, t, 0.06);
+  intakeGain.gain.setTargetAtTime(on ? th * 0.08 * (0.4 + r * 1.2) + 0.008 : 0, t, 0.06);
   skidGain.gain.setTargetAtTime(on ? skid * 0.16 : 0, t, 0.05);
   skidFilter.frequency.setTargetAtTime(900 + skid * 600 + Math.random() * 150, t, 0.02);
   turboOsc.frequency.setTargetAtTime(1800 + rpm * 0.6, t, k);
