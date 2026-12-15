@@ -656,15 +656,9 @@ export class Arena {
       if (!free(x, z, 0)) continue;
       placed.push([x, z]);
       const color = concrete[Math.floor(rnd() * concrete.length)];
-      const kind = k++ % 5;
-      if (kind === 4) this.wreck(x, z, rot, rnd);
-      else if (kind === 2) this.ruinWall(x, z, rot, rnd, color);
-      else {
-        // kleine Häuserruine wie draußen hinter dem Zaun, aber begehbar umfahrbar
-        const w = 7 + rnd() * 7, depth = 6 + rnd() * 4, floors = 1 + Math.floor(rnd() * 3);
-        const base = this.ruinBlock(rnd, x, z, w, depth, floors, rot, color, false);
-        this.solids.push({ kind: 'box', x, z, r: 0, hw: w / 2 + 0.3, hd: depth / 2 + 0.3, rot, y: base - 1, h: floors * 3.2 + 1 });
-      }
+      // nur noch Wracks; die braunen Mauer- und Häuserruinen hat der Nutzer entfernt
+      if (k++ % 5 === 4) this.wreck(x, z, rot, rnd);
+      void color;
     }
   }
 
@@ -675,84 +669,6 @@ export class Arena {
     obj.rotation.y = rot;
     this.group.add(obj);
     this.solids.push({ kind: 'box', x, z, r: 0, hw: w / 2, hd: d / 2, rot, y: y - 0.5, h: h + 0.5 });
-  }
-
-  private ruinWall(x: number, z: number, rot: number, rnd: () => number, color: number) {
-    const len = 9 + rnd() * 7, thick = 0.7;
-    const g = new THREE.Group();
-    const cols = Math.round(len / 1.5);
-    let hMax = 0;
-    for (let i = 0; i < cols; i++) {
-      // gezackte Abbruchkante
-      const h = 2.2 + Math.abs(Math.sin(i * 1.7 + rnd() * 2)) * 2.4;
-      hMax = Math.max(hMax, h);
-      const piece = mesh(new THREE.BoxGeometry(len / cols + 0.02, h, thick), color);
-      piece.position.set(-len / 2 + (i + 0.5) * (len / cols), h / 2 - 0.4, 0);
-      g.add(piece);
-      if (i % 3 === 1 && h > 3) {
-        const hole = mesh(new THREE.BoxGeometry(0.9, 0.9, thick + 0.05), 0x1e1b18, { edges: false, cast: false });
-        hole.position.set(piece.position.x, h - 1.5, 0);
-        g.add(hole);
-      }
-    }
-    for (let i = 0; i < 6; i++) {
-      const brick = mesh(new THREE.BoxGeometry(0.6 + rnd() * 0.8, 0.3 + rnd() * 0.4, 0.5 + rnd() * 0.6), color);
-      brick.position.set((rnd() - 0.5) * len, 0.1, (rnd() < 0.5 ? -1 : 1) * (1 + rnd() * 1.5));
-      brick.rotation.set(rnd(), rnd() * 3, rnd());
-      g.add(brick);
-    }
-    this.placeBox(g, x, z, len, thick, hMax - 0.4, rot);
-  }
-
-  /** Zerbombter Betonblock, Fundament im Boden. Gibt die Bodenhöhe zurück. */
-  private ruinBlock(rnd: () => number, x: number, z: number, w: number, depth: number, floors: number, rot: number, color: number, bigRubble: boolean) {
-      const base = groundUnder(x, z, w, depth, rot);
-      const b = new THREE.Group();
-      // Fundament reicht in den Boden, nichts schwebt
-      const plinth = mesh(new THREE.BoxGeometry(w + 0.6, 3, depth + 0.6), 0x4a4640);
-      plinth.position.y = -1.2;
-      b.add(plinth);
-      const cols = 3, segW = w / cols;
-      /** Oberkante jeder Säule: nur auf vorhandenen unteren Teilen weiterbauen, nichts schwebt */
-      const colTop = new Array(cols).fill(0);
-      for (let f = 0; f < floors; f++) {
-        for (let c = 0; c < cols; c++) {
-          if (colTop[c] < f * 3.2) continue; // darunter fehlt etwas
-          if (f > 0 && rnd() < 0.15 + f * 0.1) continue;
-          const hgt = f === floors - 1 ? 1 + rnd() * 2.6 : 3.2;
-          const block = mesh(new THREE.BoxGeometry(segW - 0.3, hgt, depth), color);
-          block.position.set(-w / 2 + segW * (c + 0.5), f * 3.2 + hgt / 2, 0);
-          b.add(block);
-          colTop[c] = f * 3.2 + hgt;
-          if (hgt > 2) {
-            for (const side of [-1, 1]) {
-              const win = mesh(new THREE.BoxGeometry(segW * 0.45, 1.3, 0.2), 0x1e1b18, { edges: false, cast: false });
-              win.position.set(block.position.x, f * 3.2 + 1.8, side * (depth / 2 + 0.02));
-              b.add(win);
-            }
-          }
-        }
-      }
-      // Schuttberg am Fuß
-      if (bigRubble) {
-      const rubble = mesh(new THREE.SphereGeometry(1, 8, 5), color, { edges: false });
-      rubble.scale.set(w * 0.5, 2.2, 3.5);
-      rubble.position.set((rnd() - 0.5) * w * 0.5, 0, depth / 2 + 1.5);
-      b.add(rubble);
-      }
-      for (let k = 0; k < 3; k++) {
-        const bh = 3 + rnd() * 4;
-        const beam = mesh(new THREE.BoxGeometry(0.3, bh, 0.3), 0x3a2a20, { edges: false });
-        // Bewehrung ragt aus der Oberkante einer Säule
-        const c = Math.floor(rnd() * cols);
-        beam.position.set(-w / 2 + segW * (c + 0.2 + rnd() * 0.6), colTop[c] + bh * 0.4, (rnd() - 0.5) * depth * 0.8);
-        beam.rotation.set((rnd() - 0.5) * 0.8, 0, (rnd() - 0.5) * 0.8);
-        b.add(beam);
-      }
-      b.position.set(x, base, z);
-      b.rotation.y = rot;
-      this.group.add(b);
-      return base;
   }
 
   /** Ausgebranntes Panzer- oder Lasterwrack als Deckung */
