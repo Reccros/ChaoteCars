@@ -351,7 +351,6 @@ const camPos = new THREE.Vector3(0, 60, 60);
 const camLook = new THREE.Vector3();
 const tmpV = new THREE.Vector3();
 let last = performance.now();
-let mapT = 0;
 let devCam: number[] | null = null;
 
 function frame(now: number) {
@@ -405,8 +404,8 @@ function frame(now: number) {
   hud.wallet(save, game.sessionTowers, game.cratesLeft, game.crates.length);
   hud.online(game.net.connected, game.remotes.list.size + 1, game.net.max, game.net.full);
   hud.update(dt);
-  mapT -= dt;
-  if (mapT <= 0) { mapT = 0.1; hud.minimap(game.cars, game.towers, game.crates); }
+  hud.target(p, game.towers, game.remotes.list.values());
+  hud.minimap(p, game.towers, game.crates, game.remotes.list.values(), dt);
   renderer.render(scene, camera);
 }
 requestAnimationFrame(frame);

@@ -1,11 +1,10 @@
 import type { Thumbs } from './preview';
 import type { Settings } from './settings';
-import { HALF, heightAt } from './arena';
 import type { Car } from './car';
 import type { Tower } from './tower';
-import { TOWER_RANGE } from './tower';
 import type { SaveData } from './save';
 import { WEAPONS, weaponDef } from './weapons';
+import type { RemoteCar } from './remotes';
 import { VEHICLES } from './vehicles';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -27,15 +26,61 @@ export class Hud {
   private map = $<HTMLCanvasElement>('minimap').getContext('2d')!;
   private mapBg: HTMLCanvasElement | null = null;
   private fritzT = 0;
+  private hpNum = $('hpnum');
+  private hpMax = $('hpmax');
+  private speedEl = $('speed');
+  private turboNum = $('turbonum');
+  private heatTxt = $('heattxt');
+  private tName = $('tname');
+  private tHp = $('thp');
+  private last: Record<string, string> = {};
+
+  /** Text nur setzen, wenn er sich geändert hat (spart Layout-Arbeit pro Bild) */
+  private set(el: HTMLElement, key: string, v: string) {
+    if (this.last[key] === v) return;
+    this.last[key] = v;
+    el.textContent = v;
+  }
 
   bars(car: Car) {
-    this.hp.style.width = `${Math.max(0, car.hp / car.maxHp) * 100}%`;
-    this.hp.style.background = car.hp < 35 ? '#d62b1f' : '#3fae4b';
+    const hp = Math.max(0, car.hp);
+    this.hp.style.width = `${(hp / car.maxHp) * 100}%`;
+    this.set(this.hpNum, 'hp', String(Math.ceil(hp)));
+    this.set(this.hpMax, 'hpmax', String(car.maxHp));
+    this.hpNum.parentElement!.classList.toggle('low', hp < car.maxHp * 0.35);
     this.heat.style.width = `${car.heat * 100}%`;
     this.heat.classList.toggle('hot', car.overheated);
+    this.set(this.heatTxt, 'heat', car.overheated ? 'überhitzt!' : car.heat > 0.6 ? 'heiß' : car.heat > 0.25 ? 'warm' : 'kalt');
     this.turbo.style.width = `${car.turbo * 100}%`;
-    this.carname.textContent = car.def.name.toUpperCase();
-    this.weapon.textContent = car.weapon ? weaponDef(car.weapon).name : 'keine – B für den Shop';
+    this.set(this.turboNum, 'turbo', `${Math.round(car.turbo * 100)} %`);
+    this.set(this.speedEl, 'speed', String(Math.round(car.speed * 3.6)));
+    this.set(this.carname, 'car', car.def.name.toUpperCase());
+    const wi = car.weapon ? WEAPONS.findIndex((w) => w.id === car.weapon) : -1;
+    this.set(this.weapon, 'weapon', car.weapon ? `${wi + 1} · ${weaponDef(car.weapon).name}` : 'keine (B = Shop)');
+  }
+
+  /** Oben rechts: nächster Turm, der dich erreichen kann, oder nächster Mitspieler in der Nähe */
+  target(p: Car, towers: Tower[], remotes: Iterable<RemoteCar>) {
+    let best = Infinity, name = '', frac = 0;
+    if (p.alive) {
+      for (const t of towers) {
+        if (!t.alive) continue;
+        const d = Math.hypot(t.x - p.x, t.z - p.z);
+        if (d < t.def.range + 15 && d < best) {
+          best = d; frac = t.hp / t.def.hp;
+          name = `${t.kind === 'stark' ? 'Goldturm' : t.kind === 'feuer' ? 'Feuerturm' : 'Wachturm'} · ${Math.max(0, Math.ceil(t.hp))} / ${t.def.hp}`;
+        }
+      }
+      for (const r of remotes) {
+        const c = r.car;
+        if (!c.alive) continue;
+        const d = Math.hypot(c.x - p.x, c.z - p.z);
+        if (d < 90 && d < best) { best = d; frac = c.hp / c.maxHp; name = `${r.name} · ${Math.max(0, Math.ceil(c.hp))} / ${c.maxHp}`; }
+      }
+    }
+    this.set(this.tName, 'target', name || 'kein Ziel in Reichweite');
+    this.tName.classList.toggle('none', !name);
+    this.tHp.style.width = `${name ? Math.max(0, frac) * 100 : 0}%`;
   }
 
   private onlineEl: HTMLElement | null = null;
@@ -45,10 +90,11 @@ export class Hud {
     if (!this.onlineEl) {
       this.onlineEl = document.createElement('span');
       this.onlineEl.className = 'tw online';
+      this.onlineEl.innerHTML = '<i>Spieler</i><b></b>';
       document.getElementById('top')!.appendChild(this.onlineEl);
     }
-    const t = full ? `Server voll (${max})` : connected ? `Online: <b>${count}/${max}</b>` : 'Offline';
-    if (t !== this.onlineTxt) { this.onlineTxt = t; this.onlineEl.innerHTML = t; this.onlineEl.classList.toggle('off', !connected); }
+    const t = full ? `voll (${max})` : connected ? `${count}/${max}` : 'offline';
+    if (t !== this.onlineTxt) { this.onlineTxt = t; this.onlineEl.lastElementChild!.textContent = t; this.onlineEl.classList.toggle('off', !connected); }
   }
 
   wallet(save: SaveData, sessionTowers: number, crates: number, total: number) {
@@ -60,6 +106,9 @@ export class Hud {
 
   fritz(text: string, sec = 3.5) {
     this.fritzEl.textContent = text;
+    this.fritzEl.title = text;
+    // Animation neu starten, damit jede neue Meldung kurz aufblitzt
+    this.fritzEl.classList.remove('on'); void this.fritzEl.offsetWidth;
     this.fritzEl.classList.add('on');
     this.fritzT = sec;
   }
@@ -79,64 +128,71 @@ export class Hud {
   update(dt: number) {
     if (this.fritzT > 0) {
       this.fritzT -= dt;
-      if (this.fritzT <= 0) this.fritzEl.classList.remove('on');
+      if (this.fritzT <= 0) { this.fritzEl.classList.remove('on'); this.fritzEl.textContent = 'Kein Funkspruch'; }
     }
   }
 
-  /** Höhenkarte einmal vorberechnen: helle Kämme, dunkle Täler */
-  private background(W: number): HTMLCanvasElement {
-    if (this.mapBg) return this.mapBg;
-    const c = document.createElement('canvas');
-    c.width = c.height = W;
-    const g = c.getContext('2d')!;
-    const img = g.createImageData(W, W);
-    for (let py = 0; py < W; py++) {
-      for (let px = 0; px < W; px++) {
-        const x = (px / W) * HALF * 2 - HALF, z = (py / W) * HALF * 2 - HALF;
-        const h = heightAt(x, z);
-        const shade = h - heightAt(x - 1, z - 1); // Licht von Nordwest
-        const t = Math.max(0, Math.min(1, (h + 5) / 12 + shade * 0.6));
-        const i = (py * W + px) * 4;
-        img.data[i] = 90 + t * 100;
-        img.data[i + 1] = 75 + t * 88;
-        img.data[i + 2] = 60 + t * 70;
-        img.data[i + 3] = 255;
-      }
-    }
-    g.putImageData(img, 0, 0);
-    this.mapBg = c;
-    return c;
-  }
-
-  minimap(cars: Car[], towers: Tower[], crates: { x: number; z: number; taken: boolean }[]) {
+  private sweep = 0;
+  /** Rundes Radar: du in der Mitte, Fahrtrichtung zeigt nach oben */
+  minimap(p: Car, towers: Tower[], crates: { x: number; z: number; taken: boolean }[], remotes: Iterable<RemoteCar>, dt: number) {
     const g = this.map;
-    const W = 170;
-    const s = W / (HALF * 2);
-    const X = (x: number) => (x + HALF) * s;
-    g.drawImage(this.background(W), 0, 0);
+    const W = 190, R = W / 2, RANGE = 170; // Meter bis zum Rand
+    const s = (R - 6) / RANGE;
+    this.sweep = (this.sweep + dt * 2.4) % (Math.PI * 2);
+    g.clearRect(0, 0, W, W);
+    g.save();
+    g.beginPath(); g.arc(R, R, R, 0, Math.PI * 2); g.clip();
+    const bg = g.createRadialGradient(R, R, 10, R, R, R);
+    bg.addColorStop(0, '#16261c'); bg.addColorStop(1, '#070d09');
+    g.fillStyle = bg; g.fillRect(0, 0, W, W);
+    // Gitter: Ringe und Speichen
+    g.strokeStyle = 'rgba(110, 200, 130, 0.22)'; g.lineWidth = 1;
+    for (const f of [0.25, 0.5, 0.75]) { g.beginPath(); g.arc(R, R, R * f, 0, Math.PI * 2); g.stroke(); }
+    for (let i = 0; i < 12; i++) {
+      const a = (i / 12) * Math.PI * 2;
+      g.beginPath(); g.moveTo(R, R); g.lineTo(R + Math.cos(a) * R, R + Math.sin(a) * R); g.stroke();
+    }
+    // Abtaststrahl mit Nachleuchten
+    for (let i = 0; i < 14; i++) {
+      const a0 = this.sweep - i * 0.045;
+      g.fillStyle = `rgba(120, 230, 140, ${0.16 * (1 - i / 14)})`;
+      g.beginPath(); g.moveTo(R, R); g.arc(R, R, R, a0 - 0.05, a0); g.closePath(); g.fill();
+    }
+    // Welt so drehen, dass die Fahrtrichtung oben ist
+    g.translate(R, R);
+    g.rotate(p.heading - Math.PI);
+    const inR = (dx: number, dz: number, pad = 0) => dx * dx + dz * dz < ((RANGE + pad) ** 2);
     for (const t of towers) {
       if (!t.alive) continue;
-      g.strokeStyle = 'rgba(214,43,31,0.6)'; g.lineWidth = 1;
-      g.beginPath(); g.arc(X(t.x), X(t.z), TOWER_RANGE * s, 0, 7); g.stroke();
-      g.fillStyle = '#d62b1f';
-      g.fillRect(X(t.x) - 3, X(t.z) - 3, 6, 6);
+      const dx = t.x - p.x, dz = t.z - p.z;
+      if (!inR(dx, dz, t.def.range)) continue;
+      g.strokeStyle = 'rgba(255, 80, 60, 0.35)';
+      g.beginPath(); g.arc(dx * s, dz * s, t.def.range * s, 0, Math.PI * 2); g.stroke();
+      g.fillStyle = t.kind === 'stark' ? '#ffcc33' : t.kind === 'feuer' ? '#ff7a2a' : '#ff4a3a';
+      g.fillRect(dx * s - 3.5, dz * s - 3.5, 7, 7);
     }
+    g.fillStyle = '#fff2a0';
     for (const c of crates) {
       if (c.taken) continue;
-      g.fillStyle = '#ffd21a';
-      g.fillRect(X(c.x) - 2.5, X(c.z) - 2.5, 5, 5);
+      const dx = c.x - p.x, dz = c.z - p.z;
+      if (!inR(dx, dz)) continue;
+      g.beginPath(); g.arc(dx * s, dz * s, 2.2, 0, Math.PI * 2); g.fill();
     }
-    for (const c of cars) {
+    for (const r of remotes) {
+      const c = r.car;
       if (!c.alive) continue;
+      const dx = c.x - p.x, dz = c.z - p.z;
+      if (!inR(dx, dz)) continue;
       g.fillStyle = '#' + c.color.toString(16).padStart(6, '0');
-      g.strokeStyle = '#1e140c'; g.lineWidth = 1.5;
-      g.save();
-      g.translate(X(c.x), X(c.z));
-      g.rotate(-c.heading + Math.PI);
-      g.beginPath();
-      g.moveTo(0, -6); g.lineTo(4.5, 5); g.lineTo(-4.5, 5); g.closePath();
+      g.strokeStyle = '#000'; g.lineWidth = 1;
+      g.beginPath(); g.arc(dx * s, dz * s, 3.6, 0, Math.PI * 2); g.fill(); g.stroke();
+    }
+    g.restore();
+    // eigenes Auto: grüner Pfeil in der Mitte
+    if (p.alive) {
+      g.fillStyle = '#7dff8a'; g.strokeStyle = '#04210b'; g.lineWidth = 1.5;
+      g.beginPath(); g.moveTo(R, R - 8); g.lineTo(R + 5.5, R + 6); g.lineTo(R, R + 3); g.lineTo(R - 5.5, R + 6); g.closePath();
       g.fill(); g.stroke();
-      g.restore();
     }
   }
 

@@ -8,18 +8,18 @@
   <body>
     <canvas id="game"></canvas>
     <div id="hud">
-      <div id="board" class="paper">
-        <div class="tape"></div>
-        <div class="title" id="carname">ROSTBÜFFEL</div>
-        <div class="row"><span>Panzerung</span><div class="bar"><i id="hp"></i></div></div>
-        <div class="row"><span>Hitze</span><div class="bar"><i id="heat"></i></div></div>
-        <div class="row"><span>Turbo</span><div class="bar"><i id="turbo"></i></div></div>
-        <div class="row special"><span>Waffe</span><b id="weapon">–</b></div>
+      <div id="top" class="steel"><span class="coin silber"><i>Silber</i><b id="silber">0</b></span><span class="coin gold"><i>Gold</i><b id="gold">0</b></span><span class="tw"><i>Türme</i><b id="towers">0</b></span><span class="tw"><i>Kisten</i><b id="crates">0/10</b></span></div>
+      <div id="target" class="steel"><i>Dein Ziel</i><b id="tname">kein Ziel in Reichweite</b><div class="bar"><i id="thp"></i></div></div>
+      <div id="console">
+        <div class="seg steel weapon"><i>Waffe</i><b id="weapon">–</b><small id="carname">ROSTBÜFFEL</small></div>
+        <div class="seg steel heatseg"><i>Hitze</i><div class="bar"><i id="heat"></i></div><small id="heattxt">kalt</small></div>
+        <div class="seg steel funk"><i>Funk-Fritz</i><div id="fritz">Kein Funkspruch</div></div>
+        <div class="seg steel armor"><i>Panzerung</i><small>aktuell / maximal</small><b><span id="hpnum">100</span> / <span id="hpmax">100</span></b><div class="bar"><i id="hp"></i></div></div>
+        <div class="seg steel speed"><i>Tempo</i><b id="speed">0</b><small>km/h</small></div>
+        <div class="seg steel turboseg"><i>Turbo</i><b id="turbonum">40 %</b><div class="bar"><i id="turbo"></i></div></div>
       </div>
-      <div id="top" class="paper"><span class="coin silber"><b id="silber">0</b> Silber</span><span class="coin gold"><b id="gold">0</b> Gold</span><span class="tw">Türme: <b id="towers">0</b></span><span class="tw">Kisten: <b id="crates">0/10</b></span></div>
-      <div id="fritz"></div>
       <div id="center"></div>
-      <canvas id="minimap" width="170" height="170"></canvas>
+      <div id="radar" class="steel"><canvas id="minimap" width="190" height="190"></canvas><i>Radar</i></div>
       <div id="pops"></div>
       <div id="overlay"></div>
     </div>
