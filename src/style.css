@@ -500,3 +500,10 @@ body.touch #radar { top: 170px; }
 #touch .tbtns.small button:not(.hbrake), #touch .tbtns.side button, #touch .tbtns.top button, #touch .tfire { box-shadow: 0 .8vmin 0 rgba(0,0,0,.45); transition: transform .06s, box-shadow .06s; }
 #touch button:active, #touch button.on { transform: translateY(.7vmin); box-shadow: 0 .1vmin 0 rgba(0,0,0,.45); }
 #touch .pedal:active, #touch .pedal.on { transform: none; box-shadow: none; }
+/* Textfelder müssen auswählbar sein, sonst öffnet manche Handy-Ansicht keine Tastatur */
+input, textarea { -webkit-user-select: text; user-select: text; touch-action: manipulation; }
+body.touch #overlay input { font-size: 16px; padding: 6px 8px; }
+/* Handy: Radar und Spielanzeigen nur während der Fahrt, Chat oben in der Mitte */
+body.touch:not(.playing) #radar, body.touch:not(.playing) #console { display: none; }
+body.touch #chat { left: 50%; transform: translateX(-50%); bottom: auto; top: 30vmin; width: min(460px, 60vw); }
+body.touch #chat input { font-size: 16px; }

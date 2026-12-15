@@ -274,12 +274,17 @@ function fitHud() {
 }
 addEventListener('resize', fitHud);
 fitHud();
+// Handy-Chat: im Klick selbst fokussieren, sonst öffnet Android die Tastatur nicht
+document.querySelector('#touch [data-t="chat"]')?.addEventListener('click', () => {
+  if (state === 'play') { keys.clear(); hud.chat.open(); }
+});
 function touchTick(dt: number) {
   touch.show(state === 'play');
   if (!touch.enabled || state !== 'play') return;
   for (const t of touch.takeTaps()) {
     sfx.init();
-    if (t === 'nitro') game.fireNitro();
+    if (t === 'chat') continue; // läuft direkt über den Klick (Tastatur braucht eine echte Berührung)
+    else if (t === 'nitro') game.fireNitro();
     else if (t === 'repair') game.startRepair();
     else if (t === 'weapon') cycleWeapon(1);
     else if (t === 'ammo') cycleAmmo();

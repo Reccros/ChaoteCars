@@ -17,8 +17,18 @@ public class MainActivity extends Activity {
     super.onCreate(state);
     requestWindowFeature(Window.FEATURE_NO_TITLE);
     getWindow().addFlags(WindowManager.LayoutParams.FLAG_FULLSCREEN | WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    // auch den Bereich neben der Kamera-Aussparung nutzen (kein schwarzer Rand links)
+    if (android.os.Build.VERSION.SDK_INT >= 28) {
+      WindowManager.LayoutParams lp = getWindow().getAttributes();
+      lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+      getWindow().setAttributes(lp);
+    }
     web = new WebView(this);
     setContentView(web);
+    // Textfelder (Name, Chat): WebView muss fokussierbar sein, sonst öffnet sich die Tastatur nicht
+    web.setFocusable(true);
+    web.setFocusableInTouchMode(true);
+    web.requestFocus(View.FOCUS_DOWN);
     WebSettings s = web.getSettings();
     s.setJavaScriptEnabled(true);
     s.setDomStorageEnabled(true);
