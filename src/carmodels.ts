@@ -772,7 +772,7 @@ export function buildSenfdose(root: THREE.Group, color: number): ModelResult {
   return { wheels: b.wheels, turretZ: -0.9, turretY: 2.45 };
 }
 
-// ---------- Keilblitz: kantiger Elektro-Pickup aus flachen Stahlplatten ----------
+// ---------- Blaues Wunder (id keilblitz): kantiger Elektro-Pickup aus flachen Stahlplatten ----------
 export function buildKeilblitz(root: THREE.Group, color: number): ModelResult {
   const b = new Builder(root);
   const paint = mat('keilblech' + color, () => new THREE.MeshStandardMaterial({ color, roughness: 0.32, metalness: 0.6, map: grime() }));
