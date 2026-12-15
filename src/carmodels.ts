@@ -5,7 +5,7 @@ import * as THREE from 'three';
 // mit Schmutz- und Rostschicht, Glas, Scheinwerfern, Felgen mit Speichen und Profilreifen.
 
 export interface WheelRig { steer: THREE.Group; spin: THREE.Group; front: boolean; }
-export interface ModelResult { wheels: WheelRig[]; turretZ: number; turretY: number; }
+export interface ModelResult { wheels: WheelRig[]; turretZ: number; turretY: number; travel?: number; } // travel: sichtbarer Federweg (0 = starr)
 
 // ---------- Materialien ----------
 let grimeTex: THREE.CanvasTexture | null = null;
@@ -665,11 +665,11 @@ export function buildWuestenwolf(root: THREE.Group): ModelResult {
   return { wheels: b.wheels, turretZ: -0.35, turretY: 2.48 };
 }
 
-// ---------- Dünenhai: langer Wüstenbuggy mit Rohrrahmen und GFK-Hülle ----------
+// ---------- Dünenhai: schwarzer Top-Buggy mit Rohrrahmen und Langhub-Federung ----------
 export function buildDuenenhai(root: THREE.Group, color: number): ModelResult {
   const b = new Builder(root);
   const paint = M.paint(color);
-  const white = M.cream();
+  const trim = M.steel(); // dünne Silberlinien auf dem schwarzen Lack
   const tube = M.dark();
   const fz = 1.95, rz = -1.75, wr = 0.7;
   // flache Bodenwanne und flacher Bug
@@ -678,7 +678,7 @@ export function buildDuenenhai(root: THREE.Group, color: number): ModelResult {
   // Seitenhülle mit Zierstreifen
   for (const s of [-1, 1]) {
     b.shell({ x: s * 0.8, z0: -1.4, z1: 1.0, bottom: 0.85, width: 0.12, m: paint, bevel: 0.02, top: [[1.0, 1.35], [-1.4, 1.5]] });
-    b.box(0.13, 0.08, 2.3, white, s * 0.8, 1.2, -0.2);
+    b.box(0.13, 0.05, 2.3, trim, s * 0.8, 1.2, -0.2);
   }
   // Heckmotor unter Gitterabdeckung, große Hutze auf dem Dach
   b.rbox(1.1, 0.55, 1.0, 0.06, M.steel(), 0, 1.25, -1.55);
@@ -730,7 +730,7 @@ export function buildDuenenhai(root: THREE.Group, color: number): ModelResult {
     b.wheel(s * 1.2, 0.7, fz, wr, 0.5, { front: true, offroad: true, spokes: 6, rim: M.chrome() });
     b.wheel(s * 1.25, 0.7, rz, wr, 0.55, { front: false, offroad: true, spokes: 6, rim: M.chrome() });
   }
-  return { wheels: b.wheels, turretZ: -1.55, turretY: 1.95 };
+  return { wheels: b.wheels, turretZ: -1.55, turretY: 1.95, travel: 0.32 };
 }
 
 // ---------- Senfdose: großer, gelber Kombi-SUV mit langem Dach ----------

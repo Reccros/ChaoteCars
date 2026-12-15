@@ -36,6 +36,12 @@ export class Car {
   grounded = true;
   drifting = false;
   boosting = false;
+  /** Federung (nur Autos mit travel > 0): Karosserie federt, Räder bleiben am Boden */
+  travel = 0;
+  suspOff = 0;
+  suspVel = 0;
+  droop = 0;
+  private wheelBaseY: number[] = [];
   landing = 0;   // Aufprallstärke der letzten Landung (für Sound), wird vom Spiel zurückgesetzt
   smokeT = 0;
   fwdSpeed = 0;
@@ -76,6 +82,10 @@ export class Car {
     const build = id === 'senfdose' ? buildSenfdose : id === 'duenenhai' ? buildDuenenhai : id === 'wuestenwolf' ? buildWuestenwolf : id === 'sandfloh' ? buildSandfloh : id === 'brummbaer' ? buildBrummbaer : id === 'zischer' ? buildZischer : buildRostbueffel;
     const res = build(this.body, d.color);
     this.wheels = res.wheels;
+    this.travel = res.travel ?? 0;
+    this.wheelBaseY = this.wheels.map(w => w.steer.position.y);
+    this.suspOff = this.suspVel = this.droop = 0;
+    this.body.position.y = 0;
     this.turretZ = res.turretZ; this.turretY = res.turretY;
     const base = new THREE.Mesh(new THREE.CylinderGeometry(0.5, 0.62, 0.3, 16), M.steel());
     base.castShadow = true;
@@ -228,13 +238,16 @@ export class Car {
         this.y += this.vy * dt;
       } else {
         this.y = gh;
-        this.vy = clamp(implied, -30, 25);
+        const nv = clamp(implied, -30, 25);
+        if (this.travel > 0) this.suspVel -= clamp(nv - this.vy, -6, 6) * 0.12; // Bodenwellen federn
+        this.vy = nv;
       }
     } else {
       this.vy -= G * dt;
       this.y += this.vy * dt;
       if (this.y <= gh) {
         this.landing = Math.max(0, -this.vy);
+        if (this.travel > 0) this.suspVel -= Math.min(9, this.landing * 0.45); // Landung einfedern
         this.y = gh; this.vy = 0; this.grounded = true;
       }
     }
@@ -260,6 +273,15 @@ export class Car {
     this.turret.rotation.y = this.aimAngle - this.heading;
     this.body.rotation.z = clamp(this.latSpeed * 0.012, -0.12, 0.12);
     this.body.rotation.x = this.grounded ? 0 : clamp(-this.vy * 0.02, -0.3, 0.3);
+    if (this.travel > 0) {
+      // Feder-Dämpfer: Karosserie schwingt, Räder bleiben am Boden und hängen in der Luft aus
+      const t = this.travel, k = Math.min(dt, 0.05);
+      this.suspVel += (-160 * this.suspOff - 11 * this.suspVel) * k;
+      this.suspOff = clamp(this.suspOff + this.suspVel * k, -t, t * 0.6);
+      this.droop += ((this.grounded ? 0 : t) - this.droop) * (1 - Math.exp(-8 * k));
+      this.body.position.y = this.suspOff;
+      this.wheels.forEach((w, i) => { w.steer.position.y = this.wheelBaseY[i] - this.suspOff - this.droop; });
+    }
     for (const w of this.wheels) {
       w.spin.rotation.x = this.wheelSpin;
       if (w.front) w.steer.rotation.y += (-this.ctl.steer * 0.38 - w.steer.rotation.y) * (1 - Math.exp(-12 * dt));
