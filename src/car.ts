@@ -54,8 +54,8 @@ export class Car {
   pitchVel = 0;
   private accF = 0;
   private crestCd = 0;
-  /** Wie lange schon stark gelenkt wird (0..1): je länger, desto mehr Tempo geht verloren */
-  steerLoad = 0;
+  /** Wie lange schon gedriftet wird (0..1): je länger, desto mehr Tempo geht verloren */
+  driftLoad = 0;
   private prevFwd = 0;
   private wheelBaseY: number[] = [];
   private wheelX: number[] = [];
@@ -226,12 +226,12 @@ export class Car {
       fwd *= Math.exp(-drag * dt);
       if (Math.abs(lat) > 4 && this.speed > 10) this.turbo = Math.min(1, this.turbo + 0.16 * d.turboCharge * dt);
       lat *= Math.exp(-grip * dt);
-      // Lenken kostet Tempo (Reifen schieben quer): etwas sofort, bei langem starkem Einschlag immer mehr
+      // Driften kostet Tempo (Reifen rutschen quer): etwas sofort, je länger der Drift, desto mehr
       const st = Math.abs(c.steer);
-      this.steerLoad = st > 0.5 && fwd > 8
-        ? Math.min(1, this.steerLoad + (st - 0.3) * 0.45 * dt)
-        : Math.max(0, this.steerLoad - 1.2 * dt);
-      if (fwd > 8) fwd *= Math.exp(-st * (0.08 + 0.32 * this.steerLoad) * clamp(fwd / 30, 0.3, 1.4) * dt);
+      this.driftLoad = this.drifting && fwd > 8
+        ? Math.min(1, this.driftLoad + (0.25 + 0.25 * st) * dt)
+        : Math.max(0, this.driftLoad - 1.2 * dt);
+      if (this.drifting && fwd > 8) fwd *= Math.exp(-(0.5 + 0.5 * st) * (0.1 + 0.35 * this.driftLoad) * clamp(fwd / 30, 0.3, 1.4) * dt);
       const sf = clamp(fwd / 7, -1, 1);
       this.heading -= c.steer * steerRate * sf * dt;
       const nfx = Math.sin(this.heading), nfz = Math.cos(this.heading);
