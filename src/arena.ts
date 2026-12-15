@@ -561,9 +561,9 @@ export class Arena {
 
   private buildTerrain() {
     const size = HALF * 2 + 260, seg = 600;
-    const valley = new THREE.Color(0x76654f), crest = new THREE.Color(0xb6a385);
+    const valley = new THREE.Color(0x58554f), crest = new THREE.Color(0x8e8a82); // graues Ödland: Kies und Staub
     const scorch = new THREE.Color(0x2b2622), ash = new THREE.Color(0x8a857e), tmp = new THREE.Color();
-    const rock = new THREE.Color(0x6a5c4f), rockDark = new THREE.Color(0x4a4038), rockTmp = new THREE.Color(), roadCol = new THREE.Color(0x5e4a3a);
+    const rock = new THREE.Color(0x5e5a55), rockDark = new THREE.Color(0x3e3b38), rockTmp = new THREE.Color(), roadCol = new THREE.Color(0x5e4a3a);
     const cityGrey = new THREE.Color(0x66696c), asphalt = new THREE.Color(0x323438), curb = new THREE.Color(0x8c8e90);
     const padGrey = new THREE.Color(0x5b5853), oil = new THREE.Color(0x161311), oilTmp = new THREE.Color();
     const rnd = seeded(4);
@@ -642,7 +642,7 @@ export class Arena {
     const mat = weathered(new THREE.MeshStandardMaterial({
       color: 0xffffff, map: sand.map, normalMap: sand.normalMap, normalScale: new THREE.Vector2(0.9, 0.9),
       roughness: 0.97, metalness: 0, vertexColors: true,
-    }), { scale: 9, tint: 0.3, bump: 0.25, dirt: 0x5a3e2a });
+    }), { scale: 9, tint: 0.3, bump: 0.25, dirt: 0x3e3a35 });
 
     const geo = new THREE.PlaneGeometry(size, size, seg, seg);
     geo.rotateX(-Math.PI / 2);

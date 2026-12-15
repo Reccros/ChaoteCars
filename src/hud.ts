@@ -380,39 +380,36 @@ export class Hud {
       <div class="paper"><div class="tape"></div><div class="stamp">PROTOTYP 0.5</div>
         <h1>CHAOTEN CARS</h1>
         <h2>Glutkessel – eine zerbombte Dünenwüste voller Wachtürme</h2>
+        <div class="goal">
+          <div><b>🎯 Ziel</b>Türme zerstören → Silber und Gold</div>
+          <div><b>📦 Kisten</b>drüberfahren → Silber</div>
+          <div><b>🛒 Shop (B)</b>bessere Waffen, Autos, Tuning</div>
+        </div>
         <table class="keys">
-          <tr><td>W A S D / Pfeile</td><td>Fahren und lenken</td></tr>
-          <tr><td>Maus</td><td>Zielen</td></tr>
-          <tr><td>Linke Maustaste</td><td>Schießen (gekaufte Waffe)</td></tr>
-          <tr><td>1 – 4</td><td>Gekaufte Waffe wechseln</td></tr>
-          <tr><td>T</td><td>Munition wechseln: Silber oder Gold</td></tr>
-          <tr><td>G · Q</td><td>Rauchgranate · Blendgranate werfen (dorthin, wo die Maus zielt)</td></tr>
-          <tr><td>Leertaste</td><td>Springen (Höhe je nach Auto, Sandfloh: Doppelsprung)</td></tr>
-          <tr><td>F</td><td>Nitro-Schub zünden (Schübe gibt es im Shop für Gold)</td></tr>
-          <tr><td>Shift</td><td>Handbremse / Drift</td></tr>
-          <tr><td>B</td><td>Shop-Seite: Autos und Waffen</td></tr>
+          <tr><td>W A S D</td><td>Fahren</td></tr>
+          <tr><td>Maus · Linksklick</td><td>Zielen · Schießen</td></tr>
+          <tr><td>Leertaste · Shift</td><td>Springen · Driften</td></tr>
+          <tr><td>F · R</td><td>Nitro · Reparatur</td></tr>
+          <tr><td>1 – 4 · T</td><td>Waffe · Munition wechseln</td></tr>
+          <tr><td>G · Q · X</td><td>Rauch · Blendgranate · Mine</td></tr>
+          <tr><td>B · Esc</td><td>Shop · Menü</td></tr>
+        </table>
+        <details class="padhelp"><summary>Alle Tasten und Controller</summary>
+        <table class="keys">
           <tr><td>V</td><td>Kamera: hinter dem Auto / von oben</td></tr>
-          <tr><td>Esc / P</td><td>Menü: Weiterspielen, Optionen, Freunde, Verlassen</td></tr>
-          <tr><td>Enter</td><td>Chat: Nachricht schreiben</td></tr>
-          <tr><td>R</td><td>Nanobot-Reparatur: ein Schwarm flickt deine Panzerung</td></tr>
+          <tr><td>Enter</td><td>Chat</td></tr>
           <tr><td>H · M · N</td><td>Hupe · Ton aus · Neustart</td></tr>
         </table>
-        <details class="padhelp"><summary>Mit Controller spielen (Xbox / PlayStation)</summary>
         <table class="keys padkeys">
-          <tr><td>RT · LT</td><td>Gas · Bremse und Rückwärts (stufenlos)</td></tr>
-          <tr><td>Linker Stick</td><td>Lenken</td></tr>
-          <tr><td>Rechter Stick</td><td>Zielen (loslassen = geradeaus)</td></tr>
-          <tr><td>RB</td><td>Schießen</td></tr>
-          <tr><td>LB</td><td>Nitro-Schub (Turbo)</td></tr>
-          <tr><td>A · B</td><td>Springen · Handbremse / Drift</td></tr>
-          <tr><td>X · Y</td><td>Reparatur · Munition wechseln</td></tr>
-          <tr><td>Steuerkreuz ◀ ▶</td><td>Waffe wechseln</td></tr>
-          <tr><td>Steuerkreuz ▲ ▼</td><td>Rauchgranate · Blendgranate</td></tr>
-          <tr><td>Linker Stick drücken · Rechter Stick drücken</td><td>Mine legen · Kamera wechseln</td></tr>
-          <tr><td>Start · Back (Select)</td><td>Menü · Shop</td></tr>
-          <tr><td>In Menüs</td><td>Steuerkreuz/Stick wählen, A drücken, B zurück, LB/RB Shop-Reiter</td></tr>
+          <tr><td>RT · LT</td><td>Gas · Bremse</td></tr>
+          <tr><td>Linker / rechter Stick</td><td>Lenken / Zielen</td></tr>
+          <tr><td>RB · LB</td><td>Schießen · Nitro</td></tr>
+          <tr><td>A · B</td><td>Springen · Driften</td></tr>
+          <tr><td>X · Y</td><td>Reparatur · Munition</td></tr>
+          <tr><td>Steuerkreuz</td><td>Waffe (◀ ▶) · Granaten (▲ ▼)</td></tr>
+          <tr><td>Start · Back</td><td>Menü · Shop</td></tr>
         </table></details>
-        <div>Du startest ohne Waffe. Sammle Kisten ein, kauf dir im Shop (B) die erste Waffe und leg die Türme um. Jeder Turm greift dich an, sobald du in seinem roten Kreis bist. Ein zerstörter Turm bringt Silber und Gold. Ohne Waffe kannst du Türme auch mit Schwung rammen. Kisten sind die einzigen Drops: einfach drüberfahren, jede gibt etwas Silber. Rostige Tanklager gehen mit einer riesigen Explosion hoch.</div>
+        <div class="tip">Du startest mit der <b>Sandbüchse</b>. Rostige Tanklager gehen mit einer riesigen Explosion hoch!</div>
         <div class="namerow">Dein Name: <input id="pname" maxlength="16" placeholder="Fahrer" value="${(localStorage.getItem('blechbrand-name') ?? '').replace(/"/g, '')}"> <span class="hint">Mitspieler sehen ihn über deinem Auto, wenn sie dich sehen können.</span></div>
         ${isApp() ? `<div class="namerow">Server (PC): <input id="psrv" maxlength="40" value="${appServer().replace(/"/g, '')}"> <span class="hint">Adresse deines PCs im WLAN, z. B. 192.168.178.24:8787</span></div>` : ''}
         <div class="go">Klicken zum Losfahren! (Controller: A)</div>

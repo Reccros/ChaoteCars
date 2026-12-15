@@ -275,11 +275,11 @@ export function sandTextures(): { map: THREE.CanvasTexture; normalMap: THREE.Can
   for (let i = 0; i < S * S; i++) {
     const hv = img.data[i * 4] / 255;
     const grain = rnd();
-    const v = 0.88 + hv * 0.1 + (grain - 0.5) * 0.05;
-    const warm = grain < 0.02 ? 0.88 : 1; // vereinzelte dunkle Körner
+    const v = 0.86 + hv * 0.12 + (grain - 0.5) * 0.08;
+    const warm = grain < 0.06 ? 0.7 : grain < 0.12 ? 0.86 : 1; // viel dunkler Kies
     ci.data[i * 4] = clamp(255 * v * warm, 0, 255);
-    ci.data[i * 4 + 1] = clamp(250 * v * warm, 0, 255);
-    ci.data[i * 4 + 2] = clamp(240 * v * warm * (grain > 0.97 ? 0.9 : 1), 0, 255);
+    ci.data[i * 4 + 1] = clamp(252 * v * warm, 0, 255);
+    ci.data[i * 4 + 2] = clamp(248 * v * warm, 0, 255);
     ci.data[i * 4 + 3] = 255;
   }
   g.putImageData(ci, 0, 0);
