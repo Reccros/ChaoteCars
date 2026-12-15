@@ -3,7 +3,7 @@ import * as THREE from 'three';
 import { Game, type PlayerInput } from './game';
 import { Hud, type MenuPage, type ShopTab } from './hud';
 import { DECAL_PRICE, PAINT_PRICE, TUNE_PRICE, emptyTune, ownedLevel, type DecalId, type TunePart } from './tuning';
-import { OLD_ROAD_HALF, canalAt, gradAt, heightAt, oldRoadX, rayTerrain, roadAt, streetAt, zoneAt, CITY, REFINERY } from './arena';
+import { OLD_ROAD_HALF, ringQuery, canalAt, gradAt, heightAt, oldRoadX, rayTerrain, roadAt, streetAt, zoneAt, CITY, REFINERY } from './arena';
 import { loadSave, resetSave, storeSave } from './save';
 import { grenadeDef, type GrenadeId } from './grenades';
 import { AMMO, WEAPONS, ammoDef, ammoOf, ammoPrice, weaponDef, type AmmoId, type WeaponId } from './weapons';
@@ -866,7 +866,9 @@ function frame(now: number) {
     let bk = back;
     for (let i = 0; i < 6 && heightAt(p.x + bx * bk, p.z + bz * bk) + 2.5 > p.y + up + 2.5; i++) bk *= 0.7;
     const cx = p.x + bx * bk, cz = p.z + bz * bk;
-    const cy = Math.max(p.y + up, heightAt(cx, cz) + 2.5);
+    let cy = Math.max(p.y + up, heightAt(cx, cz) + 2.5);
+    // im Tunnel der Bergstraße bleibt die Kamera unter der Decke
+    if (ringQuery(p.x, p.z).tunnel) { const cq = ringQuery(cx, cz); if (cq.d < 8) cy = Math.min(cy, cq.e + 5.5); }
     camPos.lerp(tmpV.set(cx, cy, cz), 1 - Math.exp(-10 * dt));
     const lookDist = back + 7;
     camLook.lerp(tmpV.set(p.x - bx * 7, p.y + 1.8 + Math.tan(camTilt * 0.75) * lookDist, p.z - bz * 7), 1 - Math.exp(-12 * dt));
@@ -931,4 +933,5 @@ if (import.meta.env.DEV) {
   w.blechbrandPad = pad;
   w.blechbrandState = () => state;
   w.blechbrandCam = (c: number[] | null) => { devCam = c; };
+  w.blechbrandCamPos = () => [camPos.x, camPos.y, camPos.z];
 }

@@ -36,7 +36,20 @@ function ringPath(): [number, number][] {
     const rr = R + 9 * Math.sin(a * 7 + 0.8) + 5 * Math.sin(a * 13);
     pts.push([rr * Math.sign(c) * Math.abs(c) ** (2 / n), rr * Math.sign(s) * Math.abs(s) ** (2 / n)]);
   }
-  return pts;
+  // nach Weglänge gleichmäßig neu verteilen (sonst liegen die Punkte in den Ecken eng und die Steigung wird dort zu groß)
+  const fine: [number, number][] = [];
+  for (let i = 0; i < pts.length; i++) {
+    const [ax, az] = pts[i], [bx, bz] = pts[(i + 1) % pts.length];
+    const m = Math.max(1, Math.ceil(Math.hypot(bx - ax, bz - az) / 0.5));
+    for (let k = 0; k < m; k++) fine.push([ax + (bx - ax) * (k / m), az + (bz - az) * (k / m)]);
+  }
+  const out: [number, number][] = [fine[0]];
+  let acc = 0;
+  for (let i = 1; i < fine.length; i++) {
+    acc += Math.hypot(fine[i][0] - fine[i - 1][0], fine[i][1] - fine[i - 1][1]);
+    if (acc >= STEP) { out.push(fine[i]); acc = 0; }
+  }
+  return out;
 }
 
 /** Höhenverlauf: geglättetes Gelände, Steigung begrenzt; wo der Fels hoch darüber liegt: Tunnel */

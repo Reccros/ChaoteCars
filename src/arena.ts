@@ -1031,7 +1031,7 @@ export class Arena {
   tunnelChunks: { mesh: THREE.Object3D; x: number; z: number }[] = [];
   private buildRingTunnels() {
     const wall = new THREE.MeshStandardMaterial({ color: 0x6a645c, roughness: 0.95, side: THREE.DoubleSide });
-    const rockMat = new THREE.MeshStandardMaterial({ color: 0x5a4c40, roughness: 1, side: THREE.DoubleSide });
+    const rockMat = new THREE.MeshStandardMaterial({ color: 0x5a4c40, roughness: 1 });
     const lamp = new THREE.MeshBasicMaterial({ color: 0xffd890 });
     const R = RING_HALF + 1.5, H = 8;
     for (const L of ringLines()) {
@@ -1063,11 +1063,20 @@ export class Arena {
             idx.push(A, B, A + 1, A + 1, B, B + 1);
           }
           const g = new THREE.Group();
-          for (const [pp, mat] of [[pos, wall], [rpos, rockMat]] as const) {
+          for (const [pp, mat, inward] of [[pos, wall, true], [rpos, rockMat, false]] as const) {
+            // einseitig: die Innenwand sieht man nur von innen, den Fels nur von außen
+            // (sonst steckt die Kamera zwischen beiden Schalen und alles wird dunkel)
             const geo = new THREE.BufferGeometry();
             geo.setAttribute('position', new THREE.Float32BufferAttribute(pp, 3));
             geo.setIndex(idx);
             geo.computeVertexNormals();
+            const ny = (geo.attributes.normal as THREE.BufferAttribute).getY(ARC / 2);
+            if ((ny > 0) === inward) {
+              const flipped: number[] = [];
+              for (let q = 0; q < idx.length; q += 3) flipped.push(idx[q], idx[q + 2], idx[q + 1]);
+              geo.setIndex(flipped);
+              geo.computeVertexNormals();
+            }
             const m = new THREE.Mesh(geo, mat);
             m.castShadow = m.receiveShadow = true;
             g.add(m);
@@ -1090,8 +1099,9 @@ export class Arena {
   /** Tunnelstücke direkt über dem Spieler ausblenden, damit man das Auto im Tunnel sieht */
   updateTunnels(px: number, pz: number, cx: number, cy: number, cz: number) {
     // nur ausblenden, wenn die Kamera über der Tunneldecke steht; von innen sieht man die Röhre
-    const above = cy > heightAt(cx, cz) + 7.5;
-    for (const c of this.tunnelChunks) c.mesh.visible = !above || Math.hypot(c.x - px, c.z - pz) > 28;
+    const rq = ringQuery(cx, cz);
+    const above = rq.d > RING_HALF + 2 || cy > rq.e + 7.2;
+    for (const c of this.tunnelChunks) c.mesh.visible = !above || (Math.hypot(c.x - px, c.z - pz) > 28 && Math.hypot(c.x - cx, c.z - cz) > 20);
   }
 
   /** Sprungschanzen am Kanalrand: Holzbohlen auf einem Stahlgerüst, folgt genau der Rampe im Gelände */
