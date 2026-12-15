@@ -74,6 +74,8 @@ export const M = {
   canvas: () => mat('canvas', () => new THREE.MeshStandardMaterial({ color: 0x6f6a4c, roughness: 1, map: grime() })),
   seat: () => mat('seat', () => new THREE.MeshStandardMaterial({ color: 0x2b2520, roughness: 0.9 })),
   red: () => mat('red', () => new THREE.MeshStandardMaterial({ color: 0xb8231c, roughness: 0.4, metalness: 0.3 })),
+  silver: () => mat('silver', () => new THREE.MeshStandardMaterial({ color: 0xe4e8ec, roughness: 0.28, metalness: 0.8 })),
+  gloss: (color: number) => mat('gloss' + color, () => new THREE.MeshStandardMaterial({ color, roughness: 0.3, metalness: 0.45 })),
   cream: () => mat('cream', () => new THREE.MeshStandardMaterial({ color: 0xeee3c8, roughness: 0.5, metalness: 0.2, map: grime() })),
 };
 
@@ -737,4 +739,92 @@ export function buildDuenenhai(root: THREE.Group, color: number): ModelResult {
     b.wheel(s * 1.25, 0.7, rz, wr, 0.55, { front: false, offroad: true, spokes: 6, rim: M.chrome() });
   }
   return { wheels: b.wheels, turretZ: -1.55, turretY: 1.95 };
+}
+// ---------- Kirschbock: kantiger Luxus-Geländewagen in Hellrot mit silbernen Anbauteilen ----------
+export function buildKirschbock(root: THREE.Group, color: number): ModelResult {
+  const b = new Builder(root);
+  const paint = M.gloss(color);
+  const silver = M.silver();
+  const W = 2.2, wr = 0.52, wy = 0.52, fz = 1.5, rz = -1.45;
+  // Unterbau: senkrechte Seiten, flache, waagerechte Haube
+  b.shell({
+    z0: -2.4, z1: 2.4, bottom: 0.5, width: W, m: paint, bevel: 0.04,
+    arches: [[fz, wy, wr + 0.1], [rz, wy, wr + 0.1]],
+    top: [[2.46, 0.62], [2.46, 1.3], [2.38, 1.36], [0.95, 1.38], [-2.4, 1.38]],
+  });
+  b.liner(fz, wy, wr + 0.1, W - 0.1); b.liner(rz, wy, wr + 0.1, W - 0.1);
+  // Kastenaufbau: fast senkrechte Frontscheibe, flaches Dach, senkrechtes Heck
+  b.shell({ z0: -2.4, z1: 0.95, bottom: 1.32, width: W - 0.08, m: paint, bevel: 0.04, top: [[0.95, 1.38], [0.76, 2.3], [-2.34, 2.32], [-2.4, 2.26]] });
+  b.pane(0.94, 1.44, 0.78, 2.24, W - 0.4, 0.05);
+  // Seitenfenster: vorne, hinten, Heckfenster seitlich
+  b.sideGlass([[-0.15, 1.52], [0.74, 1.52], [0.6, 2.18], [-0.15, 2.18]], W - 0.04);
+  b.sideGlass([[-1.25, 1.52], [-0.27, 1.52], [-0.27, 2.18], [-1.25, 2.18]], W - 0.04);
+  b.sideGlass([[-2.2, 1.52], [-1.37, 1.52], [-1.37, 2.18], [-2.2, 2.18]], W - 0.04);
+  // Dachkante als Regenrinne
+  for (const s of [-1, 1]) b.box(0.04, 0.04, 3.2, M.dark(), s * (W / 2 - 0.02), 2.3, -0.75);
+  // eckige Kotflügelverbreiterungen und Blinker oben auf den vorderen Kotflügeln
+  for (const s of [-1, 1]) {
+    for (const z of [fz, rz]) {
+      b.box(0.08, 0.06, 1.4, paint, s * (W / 2 + 0.03), 1.18, z);
+      b.box(0.08, 0.5, 0.06, paint, s * (W / 2 + 0.03), 0.95, z + 0.68);
+      b.box(0.08, 0.5, 0.06, paint, s * (W / 2 + 0.03), 0.95, z - 0.68);
+    }
+    b.box(0.22, 0.1, 0.2, M.amber(), s * 0.88, 1.43, 2.25);
+    b.box(0.24, 0.03, 0.22, silver, s * 0.88, 1.38, 2.25);
+  }
+  // Türen: Fugen, außenliegende Scharniere, silberne Griffe, Spiegel
+  for (const s of [-1, 1]) {
+    const x = s * (W / 2 + 0.005);
+    for (const z of [0.9, -0.21, -1.31]) b.box(0.01, 1.4, 0.025, M.liner(), x, 1.55, z);
+    for (const y of [1.15, 1.95]) b.box(0.05, 0.12, 0.08, M.dark(), x + s * 0.02, y, 0.86);
+    b.box(0.04, 0.06, 0.2, silver, x + s * 0.02, 1.25, 0.3);
+    b.box(0.04, 0.06, 0.2, silver, x + s * 0.02, 1.25, -0.8);
+    b.mirror(s * (W / 2 + 0.02), 1.72, 0.78, paint);
+  }
+  // Front: Grill mit drei silbernen Querstreben, runde Scheinwerfer
+  b.box(1.0, 0.42, 0.05, M.plastic(), 0, 1.05, 2.47);
+  for (let i = 0; i < 3; i++) b.box(0.98, 0.05, 0.05, silver, 0, 0.92 + i * 0.13, 2.5);
+  b.box(1.06, 0.48, 0.03, silver, 0, 1.05, 2.455);
+  for (const s of [-1, 1]) b.roundLight(s * 0.72, 1.06, 2.48, 0.15, 1);
+  // silberne Frontstoßstange, um die Ecken bis zu den Radkästen gezogen
+  b.rbox(2.24, 0.3, 0.32, 0.07, silver, 0, 0.66, 2.52);
+  for (const s of [-1, 1]) {
+    b.box(0.14, 0.3, 0.34, silver, s * 1.06, 0.66, 2.26);
+    b.cyl(0.06, 0.06, M.head(), s * 0.75, 0.66, 2.69, 'z', 12); // Nebelscheinwerfer
+    b.box(0.08, 0.08, 0.1, M.dark(), s * 0.5, 0.5, 2.68); // Abschleppöse
+  }
+  b.box(1.4, 0.05, 0.1, M.plastic(), 0, 0.78, 2.69);
+  // silberne untere Seitenschürzen zwischen den Rädern mit Trittfläche
+  const skirtZ0 = rz + wr + 0.14, skirtZ1 = fz - wr - 0.14;
+  for (const s of [-1, 1]) {
+    const len = skirtZ1 - skirtZ0, zc = (skirtZ0 + skirtZ1) / 2;
+    b.rbox(0.16, 0.24, len, 0.04, silver, s * (W / 2 + 0.04), 0.64, zc);
+    b.box(0.2, 0.025, len - 0.1, M.plastic(), s * (W / 2 + 0.06), 0.77, zc);
+    // Schürzenstücke vor und hinter den Rädern
+    b.box(0.14, 0.24, 0.16, silver, s * (W / 2 + 0.03), 0.64, fz + wr + 0.2);
+    b.box(0.14, 0.24, 0.16, silver, s * (W / 2 + 0.03), 0.64, rz - wr - 0.2);
+  }
+  // Heck: seitlich angeschlagene Hecktür mit Ersatzrad, hohe Rückleuchten
+  b.pane(-2.4, 1.55, -2.4, 2.15, W - 0.7, 0.03);
+  b.box(0.01, 1.5, 0.03, M.liner(), 0.95, 1.55, -2.41);
+  for (const s of [-1, 1]) {
+    b.box(0.18, 0.5, 0.05, M.tail(), s * 0.96, 1.0, -2.42);
+    b.box(0.18, 0.1, 0.05, M.amber(), s * 0.96, 1.3, -2.42);
+  }
+  b.spare(-0.05, 1.3, -2.58, 0.48, 0.28, 'z');
+  b.cyl(0.36, 0.06, paint, -0.05, 1.3, -2.73, 'z', 24); // Radabdeckung in Wagenfarbe
+  b.cyl(0.4, 0.02, silver, -0.05, 1.3, -2.71, 'z', 24);
+  b.box(0.52, 0.14, 0.02, M.cream(), 0, 0.92, -2.43);
+  // silberne Heckstoßstange mit Trittschutz und Ecken
+  b.rbox(2.24, 0.3, 0.3, 0.07, silver, 0, 0.66, -2.5);
+  for (const s of [-1, 1]) b.box(0.14, 0.3, 0.34, silver, s * 1.06, 0.66, -2.24);
+  b.box(1.2, 0.04, 0.12, M.plastic(), 0, 0.82, -2.55);
+  // Auspuff unter der Heckstoßstange
+  b.cyl(0.05, 0.3, M.steel(), -0.7, 0.45, -2.6, 'z', 10);
+  // Räder: grobe Geländereifen auf silbernen Felgen
+  for (const s of [-1, 1]) {
+    b.wheel(s * 0.98, wy, fz, wr, 0.38, { front: true, offroad: true, spokes: 5, rim: silver });
+    b.wheel(s * 0.98, wy, rz, wr, 0.38, { front: false, offroad: true, spokes: 5, rim: silver });
+  }
+  return { wheels: b.wheels, turretZ: -0.75, turretY: 2.34 };
 }

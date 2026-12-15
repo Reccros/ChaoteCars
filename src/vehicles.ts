@@ -1,6 +1,6 @@
 // Die vier Chassis aus dem Konzept (eigene Entwürfe). Der Rostbüffel ist gratis, die anderen gibt es im Shop.
 
-export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer' | 'wuestenwolf' | 'duenenhai';
+export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer' | 'wuestenwolf' | 'duenenhai' | 'kirschbock';
 
 export interface VehicleDef {
   id: VehicleId;
@@ -55,6 +55,11 @@ export const VEHICLES: VehicleDef[] = [
     id: 'duenenhai', name: 'Dünenhai', klasse: 'Langstrecken-Buggy', desc: 'Langer Radstand, riesiger Federweg. Fliegt über Dünen und landet weich.',
     stars: { tempo: 5, panzerung: 3, masse: 2, sprung: 4, nitro: 4 },
     maxHp: 90, maxSpeed: 49, accel: 28, grip: 6.8, steer: 2.75, mass: 1.1, radius: 1.9, turboCharge: 1.3, jump: 12.5, airJumps: 0, nitro: { power: 1.9, top: 1.55, burn: 0.36 }, ramBonus: 0.9, color: 0x2f6f8f, price: 650, currency: 'silber',
+  },
+  {
+    id: 'kirschbock', name: 'Kirschbock', klasse: 'Kasten-Geländewagen', desc: 'Kantiger Luxus-Geländewagen in Hellrot mit silbernen Stoßstangen und Seitenschürzen. Kräftig, stabil und edel.',
+    stars: { tempo: 4, panzerung: 4, masse: 4, sprung: 2, nitro: 3 },
+    maxHp: 125, maxSpeed: 41, accel: 26, grip: 7.6, steer: 2.65, mass: 1.6, radius: 1.95, turboCharge: 1.1, jump: 10.5, airJumps: 0, nitro: { power: 1.85, top: 1.45, burn: 0.32 }, ramBonus: 1.3, color: 0xf0605a, price: 800, currency: 'silber',
   },
 ];
 
