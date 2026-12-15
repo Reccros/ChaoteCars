@@ -17,7 +17,7 @@ export const HALF = 200 * S;
 export const RIM_START = 166 * S;
 const MOUNTAIN_HEIGHT = 85;
 /** Ab dieser Steigung kommt kein Auto mehr hoch */
-export const MAX_SLOPE = 0.82; // 50 % mehr Steigfähigkeit als früher (0.55)
+export const MAX_SLOPE = 1.3; // Hänge und Randberge sind hochfahrbar (früher 0.82)
 
 const smooth = (a: number, b: number, x: number) => {
   const t = clamp((x - a) / (b - a), 0, 1);

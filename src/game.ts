@@ -1303,7 +1303,7 @@ export class Game {
       const c = n.car;
       if (!c.alive) continue;
       for (const k of this.crates) {
-        if (k.taken || Math.hypot(k.x - c.x, k.z - c.z) > 4 || Math.abs(c.y - k.y) > 3.5) continue;
+        if (k.taken || Math.hypot(k.x - c.x, k.z - c.z) > c.radius + 1.2 || Math.abs(c.y - k.y) > 3.5 * CAR_H) continue;
         k.taken = true; k.respawn = CRATE_RESPAWN; k.mesh.visible = false;
         n.crates++;
         for (let i = 0; i < 10; i++) this.particle(k.x, k.y + 1, k.z, (Math.random() - 0.5) * 12, 4 + Math.random() * 6, (Math.random() - 0.5) * 12, 0.9, 0.3, 0xc9a06a, 0, 22, false);
@@ -1312,7 +1312,8 @@ export class Game {
       }
     }
     if (!near || !p.alive) return;
-    if (nd > 3.5 || Math.abs(p.y - near.y) > 3.5) return;
+    // Einsammelbereich wächst mit der Autogröße: Kiste zählt, sobald sie unter der Karosserie liegt
+    if (nd > p.radius + 1.2 || Math.abs(p.y - near.y) > 3.5 * CAR_H) return;
     this.sessionStats.crates++;
     this.addXp(XP.kiste);
     // Kiste zerschlagen: zufällige kleine Menge Silber
@@ -1383,7 +1384,7 @@ export class Game {
       l.mesh.visible = l.life > 10 || Math.sin(l.t * 14) > -0.3;
       if (l.life <= 0) { this.scene.remove(l.mesh); this.loot.splice(i, 1); continue; }
       if (!p.alive || l.t < 0.6) continue;
-      if (Math.hypot(l.x - p.x, l.z - p.z) > 4 || Math.abs(p.y - l.y) > 4) continue;
+      if (Math.hypot(l.x - p.x, l.z - p.z) > p.radius + 1.5 || Math.abs(p.y - l.y) > 4 * CAR_H) continue;
       this.scene.remove(l.mesh);
       this.loot.splice(i, 1);
       this.openLoot(l);

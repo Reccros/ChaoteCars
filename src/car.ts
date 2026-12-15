@@ -558,8 +558,10 @@ export class Car {
       this.vz = nfz * fwd - nfx * lat;
       // Hangabtrieb: bergab wird man schneller, bergauf langsamer
       const [gx, gz] = gradGround(this.x, this.z, this.y + 1);
-      this.vx -= gx * G * 0.75 * dt;
-      this.vz -= gz * G * 0.75 * dt;
+      // Allrad-Grip: bergauf zieht der Hang weniger stark, damit steile Dünen und Randberge erklimmbar sind
+      const upK = (this.vx * gx + this.vz * gz) > 0 && c.throttle > 0 ? 0.45 : 0.75;
+      this.vx -= gx * G * upK * dt;
+      this.vz -= gz * G * upK * dt;
     } else {
       // in der Luft lässt sich das Auto leicht drehen
       this.heading -= c.steer * steerRate * 0.35 * dt;

@@ -1,7 +1,7 @@
 import { AMMO, WEAPONS, emptyAmmo, weaponDef, type AmmoId, type AmmoStock, type WeaponId, type WeaponKind } from './weapons';
 import { emptyGrenades, type GrenadeStock } from './grenades';
 import { emptyPlates, type PlateStock } from './plates';
-import type { DecalId, TuneStock } from './tuning';
+import { DECALS, PAINTS, type DecalId, type TuneStock } from './tuning';
 import { VEHICLES, type VehicleId } from './vehicles';
 
 // Spielstand (Währungen und gekaufte Waffen) bleibt im Browser gespeichert.
@@ -50,7 +50,33 @@ function importFromLink() {
   } catch { /* kaputter Link: nichts ändern */ }
 }
 
+/** Test-Schalter: in der Heimnetz-Browserversion ist alles freigeschaltet (zum Ausprobieren mit Freunden).
+ *  Aus: ALLES_FREI auf false setzen. Der vorherige Spielstand liegt in blechbrand-save-backup. */
+const ALLES_FREI = true;
+function heimnetz() {
+  const h = location.hostname;
+  return h === 'localhost' || h === '127.0.0.1' || /^192\.168\./.test(h) || /^10\./.test(h);
+}
+function allesFrei(s: SaveData): SaveData {
+  if (!ALLES_FREI || !heimnetz() || navigator.userAgent.includes('ChaotenCarsApp')) return s;
+  if (!localStorage.getItem('blechbrand-save-backup')) localStorage.setItem('blechbrand-save-backup', localStorage.getItem(KEY) ?? JSON.stringify(s));
+  s.silber = Math.max(s.silber, 999999);
+  s.gold = Math.max(s.gold, 99999);
+  for (const w of WEAPONS) if (!s.owned.includes(w.id)) s.owned.push(w.id);
+  for (const v of VEHICLES) if (!s.ownedCars.includes(v.id)) s.ownedCars.push(v.id);
+  for (const k of Object.keys(s.ammo) as WeaponKind[]) { s.ammo[k].standard = Math.max(s.ammo[k].standard, 999); s.ammo[k].elite = Math.max(s.ammo[k].elite, 999); }
+  for (const g of Object.keys(s.grenades) as (keyof GrenadeStock)[]) s.grenades[g] = Math.max(s.grenades[g], 99);
+  s.nitro = Math.max(s.nitro, 99);
+  for (const p of PAINTS) if (!s.paints.includes(p.color)) s.paints.push(p.color);
+  for (const d of DECALS) if (!s.decals.includes(d.id)) s.decals.push(d.id);
+  return s;
+}
+
 export function loadSave(): SaveData {
+  return allesFrei(loadSaveRaw());
+}
+
+function loadSaveRaw(): SaveData {
   importFromLink();
   try {
     const raw = localStorage.getItem(KEY);
