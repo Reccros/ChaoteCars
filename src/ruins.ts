@@ -968,14 +968,7 @@ export function buildOldRoad(ctx: RuinCtx) {
     b.box(0x4a3a30, f, 0.5, 0.4, 0.07, 0.2, 3.1, 0.1, 0, 0, 0.4, false); // Rostfleck
   }
 
-  // --- Liegengebliebene Wracks auf der Fahrbahn
-  for (let i = 0; i < 9; i++) {
-    const z = (rnd() - 0.5) * (zEnd * 2 - 80);
-    if (!onRoad(z)) continue;
-    const x = oldRoadX(z) + (rnd() - 0.5) * W * 0.7;
-    if (!freeOf(ctx, x, z, 6)) continue;
-    burntCar(ctx, b, rnd, x, z, (rnd() < 0.5 ? 0 : Math.PI) + (rnd() - 0.5) * 1.2);
-  }
+  // (Wracks auf der Fahrbahn auf Nutzerwunsch entfernt)
 
   // --- Eingestürzte Autobahnbrücke quer über der Straße: die Mitte ist heruntergefallen
   {
