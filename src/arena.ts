@@ -1,6 +1,7 @@
 import type { TowerKind } from './tower';
 import * as THREE from 'three';
 import { chalkTexture, clamp, mesh, seeded, toon } from './render';
+import { buildCity, buildRefinery, type RuinCtx } from './ruins';
 
 // Karte "Glutkessel": eine verwüstete Wüste nach dem Krieg.
 // Weite, sanft rollende Dünen, ein paar Bombenkrater, ein zerstörtes Windrad in der Ebene.
@@ -35,6 +36,31 @@ function craterAt(x: number, z: number): number {
     else if (q < 1.6) h += d * 0.2 * (1 - smooth(1, 1.6, q));
   }
   return h;
+}
+
+/**
+ * Bauflächen: die graue Ruinenstadt im Nordwesten und die verfallene Ölraffinerie im Südosten.
+ * Dort wird das Gelände eingeebnet (rechteckige Fläche mit weichem Rand).
+ */
+export interface Zone { x: number; z: number; hw: number; hd: number; edge: number; }
+export const CITY: Zone = { x: -240, z: -200, hw: 92, hd: 88, edge: 28 };
+export const REFINERY: Zone = { x: 215, z: 322, hw: 68, hd: 56, edge: 24 };
+/** Straßenraster der Stadt: alle 44 m eine 11 m breite Straße */
+export const CITY_PITCH = 44;
+export const STREET_HALF = 5.5;
+
+/** 1 innerhalb einer Zone, weicher Übergang am Rand, 0 außerhalb */
+export function zoneAt(zn: Zone, x: number, z: number): number {
+  const d = Math.max(Math.abs(x - zn.x) - zn.hw, Math.abs(z - zn.z) - zn.hd);
+  return 1 - smooth(0, zn.edge, d);
+}
+
+/** 1 auf einer Stadtstraße, 0 in den Häuserblocks */
+export function streetAt(x: number, z: number): number {
+  const lx = x - CITY.x, lz = z - CITY.z;
+  const ox = Math.abs(lx - Math.round(lx / CITY_PITCH) * CITY_PITCH);
+  const oz = Math.abs(lz - Math.round(lz / CITY_PITCH) * CITY_PITCH);
+  return 1 - smooth(STREET_HALF - 1, STREET_HALF + 0.5, Math.min(ox, oz));
 }
 
 /**
@@ -75,6 +101,7 @@ function mountainHeight(m: Mountain, wx: number, wz: number): number | null {
   return h;
 }
 let lastRoad = 0;
+const ZONES = [CITY, REFINERY];
 
 /** 1 auf einer Bergstraße, 0 daneben (für die Färbung) */
 export function roadAt(wx: number, wz: number): number {
@@ -94,6 +121,11 @@ export function heightAt(wx: number, wz: number): number {
     2.0 * Math.sin((x + z) * 0.024 + 1.3) +
     0.7 * Math.sin(x * 0.043 - z * 0.031);
   h += craterAt(x, z);
+  // Stadt und Raffinerie stehen auf fast ebenem Grund
+  for (const zn of ZONES) {
+    const k = zoneAt(zn, wx, wz);
+    if (k > 0) h *= 1 - k * 0.85;
+  }
   for (const m of MOUNTAINS) {
     const mh = mountainHeight(m, wx, wz);
     if (mh !== null) { h += mh; break; }
@@ -204,6 +236,7 @@ export class Arena {
     this.buildWindTurbine(68 * S, -44 * S);
     this.buildCover();
     this.buildSmoke();
+    this.buildZones();
     this.buildAsh();
     scene.add(this.group);
   }
@@ -213,7 +246,12 @@ export class Arena {
     const valley = new THREE.Color(0x76654f), crest = new THREE.Color(0xb6a385);
     const scorch = new THREE.Color(0x2b2622), ash = new THREE.Color(0x8a857e), tmp = new THREE.Color();
     const rock = new THREE.Color(0x6a5c4f), rockDark = new THREE.Color(0x4a4038), rockTmp = new THREE.Color(), roadCol = new THREE.Color(0x5e4a3a);
+    const cityGrey = new THREE.Color(0x66696c), asphalt = new THREE.Color(0x323438), curb = new THREE.Color(0x8c8e90);
+    const padGrey = new THREE.Color(0x5b5853), oil = new THREE.Color(0x161311), oilTmp = new THREE.Color();
     const rnd = seeded(4);
+    const oilSpots: [number, number, number][] = [];
+    const ro = seeded(91);
+    for (let i = 0; i < 16; i++) oilSpots.push([REFINERY.x + (ro() - 0.5) * 2 * REFINERY.hw, REFINERY.z + (ro() - 0.5) * 2 * REFINERY.hd, 4 + ro() * 9]);
     const burns: [number, number, number][] = [];
     for (let i = 0; i < 260; i++) burns.push([(rnd() - 0.5) * 2 * RIM_START, (rnd() - 0.5) * 2 * RIM_START, 4 + rnd() * 9]);
 
@@ -237,6 +275,26 @@ export class Arena {
         for (const [bx, bz, br] of burns) {
           const q = Math.hypot(x - bx, z - bz) / br;
           if (q < 1) tmp.lerp(q < 0.6 ? scorch : ash, 0.5 * (1 - q));
+        }
+        // Graue Stadt: Betonstaub, Asphaltstraßen mit hellen Bordsteinkanten
+        const ck = zoneAt(CITY, x, z);
+        if (ck > 0) {
+          tmp.lerp(cityGrey, ck * 0.92);
+          const st = streetAt(x, z);
+          const lx = x - CITY.x, lz = z - CITY.z;
+          const edge = Math.min(Math.abs(Math.abs(lx - Math.round(lx / CITY_PITCH) * CITY_PITCH) - STREET_HALF - 1),
+            Math.abs(Math.abs(lz - Math.round(lz / CITY_PITCH) * CITY_PITCH) - STREET_HALF - 1));
+          if (edge < 1.2 && st < 0.5) tmp.lerp(curb, ck * 0.6);
+          if (st > 0) tmp.lerp(asphalt, ck * st * 0.85);
+        }
+        // Raffinerie: ölgetränkter Beton, schwarze Lachen
+        const rk = zoneAt(REFINERY, x, z);
+        if (rk > 0) {
+          tmp.lerp(padGrey, rk * 0.85);
+          for (const [ox, oz, or] of oilSpots) {
+            const q = Math.hypot(x - ox, z - oz) / or;
+            if (q < 1) tmp.lerp(oilTmp.copy(oil), rk * 0.85 * (1 - smooth(0.5, 1, q)));
+          }
         }
         // Bergflanken als Fels, die Straße als festgefahrene Piste
         const steep = Math.hypot(gx, gz);
@@ -387,6 +445,7 @@ export class Arena {
       for (const [sx, sz] of this.spawnPoints) if (Math.hypot(x - sx, z - sz) < 14 + pad) return false;
       for (const [cx, cz] of this.cratePoints) if (Math.hypot(x - cx, z - cz) < 6 + pad) return false;
       if (Math.hypot(x - 68 * S, z + 44 * S) < 30 + pad) return false; // Windrad
+      for (const zn of ZONES) if (zoneAt(zn, x, z) > 0.01) return false; // Stadt und Raffinerie haben eigene Ruinen
       for (const [px, pz] of placed) if (Math.hypot(x - px, z - pz) < 18 + pad) return false;
       return true;
     };
@@ -527,6 +586,31 @@ export class Arena {
     this.placeBox(g, x, z, 3.2, 6, 2.3, rot);
   }
 
+  /** Graue Ruinenstadt und verfallene Ölraffinerie (siehe ruins.ts) */
+  private buildZones() {
+    const ctx: RuinCtx = {
+      group: this.group,
+      solids: this.solids,
+      keepFree: [...this.cratePoints, ...this.spawnPoints, ...this.tankSpots, ...this.towerSpots.map(([x, z]) => [x, z] as [number, number])],
+      smoke: (x, z, y) => this.addSmokeColumn(x, z, y, seeded(Math.round(x * 7 + z))),
+    };
+    buildCity(ctx);
+    this.flame = buildRefinery(ctx);
+  }
+
+  private flame: THREE.Object3D | null = null;
+
+  /** Eine einzelne Rauchsäule über einem Punkt */
+  private addSmokeColumn(x: number, z: number, y: number, rnd: () => number) {
+    const geo = new THREE.IcosahedronGeometry(1, 1);
+    const base = new THREE.Vector3(x, y, z);
+    for (let i = 0; i < 16; i++) {
+      const m = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ color: 0x1f1c1a, transparent: true, opacity: 0.5, depthWrite: false }));
+      this.group.add(m);
+      this.smokes.push({ mesh: m, base, t: i / 16, speed: 0.035 + rnd() * 0.02 });
+    }
+  }
+
   /** Rauchsäulen von brennenden Ruinen */
   private buildSmoke() {
     const rnd = seeded(23);
@@ -566,6 +650,12 @@ export class Arena {
       s.mesh.position.set(s.base.x + Math.sin(time * 0.2 + k * 6) * 3 + k * 25, s.base.y + k * 80, s.base.z + k * 8);
       s.mesh.scale.setScalar(3 + k * 16);
       (s.mesh.material as THREE.MeshBasicMaterial).opacity = 0.55 * (1 - k) * Math.min(1, k * 8);
+    }
+    // Restflamme auf dem Fackelturm der Raffinerie flackert
+    if (this.flame) {
+      const f = 1 + Math.sin(time * 13) * 0.12 + Math.sin(time * 31) * 0.08;
+      this.flame.scale.set(f, 1 + Math.sin(time * 9 + 1) * 0.2, f);
+      this.flame.rotation.z = Math.sin(time * 1.7) * 0.15;
     }
     // Rotor quietscht im Wind hin und her
     this.rotor.rotation.z = Math.sin(time * 0.35) * 0.25 + Math.sin(time * 1.3) * 0.03;

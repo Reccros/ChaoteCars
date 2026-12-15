@@ -1,6 +1,6 @@
 import type { Thumbs } from './preview';
 import type { Settings } from './settings';
-import { HALF, heightAt } from './arena';
+import { CITY, HALF, REFINERY, heightAt, zoneAt } from './arena';
 import type { Car } from './car';
 import type { Tower } from './tower';
 import { TOWER_RANGE } from './tower';
@@ -101,6 +101,9 @@ export class Hud {
         img.data[i + 1] = 75 + t * 88;
         img.data[i + 2] = 60 + t * 70;
         img.data[i + 3] = 255;
+        // Stadt und Raffinerie grau einfärben
+        const zk = Math.max(zoneAt(CITY, x, z), zoneAt(REFINERY, x, z));
+        if (zk > 0.3) for (let c = 0; c < 3; c++) img.data[i + c] = img.data[i + c] * (1 - zk * 0.8) + (70 + t * 50) * zk * 0.8;
       }
     }
     g.putImageData(img, 0, 0);
