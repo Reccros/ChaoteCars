@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { weathered } from './render';
 
 // Detaillierte, realistischere Fahrzeugmodelle (eigene Entwürfe).
 // Karosserien entstehen aus Seitenprofilen mit echten Radkästen, dazu PBR-Materialien
@@ -57,26 +58,34 @@ function mat(key: string, make: () => THREE.Material) {
   if (!m) { m = make(); cache.set(key, m); }
   return m;
 }
+/** Fahrzeug-Verwitterung im Modellraum (wandert nicht mit, wenn das Auto fährt) */
+const Wx = <T extends THREE.MeshStandardMaterial>(m: T, tint = 0.15, bump = 0.1, scale = 2) =>
+  weathered(m, { space: 'object', tint, bump, scale, dirt: 0x6a5238 });
+/** Autolack: Grundlack mit Klarlackschicht darüber (spiegelt Himmel und Sonne) */
+const lacquer = (color: number, rough: number, metal: number, coat: number, map: THREE.Texture | null = grime()) =>
+  Wx(new THREE.MeshPhysicalMaterial({ color, roughness: rough, metalness: metal, map, clearcoat: coat, clearcoatRoughness: 0.18 }), 0.12, 0.03);
+
 export const M = {
-  paint: (color: number) => mat('paint' + color, () => new THREE.MeshStandardMaterial({ color, roughness: 0.55, metalness: 0.35, map: grime() })),
-  matte: (color: number) => mat('matte' + color, () => new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.1, map: grime() })),
-  rubber: () => mat('rubber', () => new THREE.MeshStandardMaterial({ color: 0x1c1b1a, roughness: 0.95, metalness: 0 })),
-  steel: () => mat('steel', () => new THREE.MeshStandardMaterial({ color: 0x5a5856, roughness: 0.45, metalness: 0.85 })),
-  chrome: () => mat('chrome', () => new THREE.MeshStandardMaterial({ color: 0xd8d8d8, roughness: 0.18, metalness: 1 })),
-  dark: () => mat('dark', () => new THREE.MeshStandardMaterial({ color: 0x232220, roughness: 0.7, metalness: 0.4 })),
-  plastic: () => mat('plastic', () => new THREE.MeshStandardMaterial({ color: 0x141414, roughness: 0.8, metalness: 0.05 })),
-  glass: () => mat('glass', () => new THREE.MeshStandardMaterial({ color: 0x16222a, roughness: 0.05, metalness: 0.9, transparent: true, opacity: 0.88 })),
-  head: () => mat('head', () => new THREE.MeshStandardMaterial({ color: 0xfff6d8, emissive: 0xfff0c0, emissiveIntensity: 1.3, roughness: 0.2 })),
-  tail: () => mat('tail', () => new THREE.MeshStandardMaterial({ color: 0x8a0d0d, emissive: 0x7a0505, emissiveIntensity: 0.9, roughness: 0.3 })),
-  amber: () => mat('amber', () => new THREE.MeshStandardMaterial({ color: 0xd98a1a, emissive: 0x6a3a05, emissiveIntensity: 0.7, roughness: 0.3 })),
-  liner: () => mat('liner', () => new THREE.MeshStandardMaterial({ color: 0x151412, roughness: 1, side: THREE.DoubleSide })),
-  wood: () => mat('wood', () => new THREE.MeshStandardMaterial({ color: 0x6e5236, roughness: 0.9, map: grime() })),
-  canvas: () => mat('canvas', () => new THREE.MeshStandardMaterial({ color: 0x6f6a4c, roughness: 1, map: grime() })),
-  seat: () => mat('seat', () => new THREE.MeshStandardMaterial({ color: 0x2b2520, roughness: 0.9 })),
-  red: () => mat('red', () => new THREE.MeshStandardMaterial({ color: 0xb8231c, roughness: 0.4, metalness: 0.3 })),
-  silver: () => mat('silver', () => new THREE.MeshStandardMaterial({ color: 0xe4e8ec, roughness: 0.28, metalness: 0.8 })),
-  gloss: (color: number) => mat('gloss' + color, () => new THREE.MeshStandardMaterial({ color, roughness: 0.3, metalness: 0.45 })),
-  cream: () => mat('cream', () => new THREE.MeshStandardMaterial({ color: 0xeee3c8, roughness: 0.5, metalness: 0.2, map: grime() })),
+  paint: (color: number) => mat('paint' + color, () => lacquer(color, 0.5, 0.3, 0.55)),
+  matte: (color: number) => mat('matte' + color, () => Wx(new THREE.MeshStandardMaterial({ color, roughness: 0.85, metalness: 0.1, map: grime() }), 0.2, 0.1)),
+  rubber: () => mat('rubber', () => Wx(new THREE.MeshStandardMaterial({ color: 0x1e1d1c, roughness: 0.92, metalness: 0 }), 0.2, 0.25, 0.8)),
+  steel: () => mat('steel', () => Wx(new THREE.MeshStandardMaterial({ color: 0x5f5c59, roughness: 0.42, metalness: 0.9 }), 0.25, 0.1, 1.5)),
+  chrome: () => mat('chrome', () => new THREE.MeshStandardMaterial({ color: 0xe2e2e2, roughness: 0.12, metalness: 1 })),
+  dark: () => mat('dark', () => Wx(new THREE.MeshStandardMaterial({ color: 0x252422, roughness: 0.65, metalness: 0.45 }), 0.2, 0.1)),
+  plastic: () => mat('plastic', () => Wx(new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.78, metalness: 0.0 }), 0.15, 0.1)),
+  // Glas: kaum eigene Farbe, durchscheinend, spiegelt je flacher man draufschaut umso stärker
+  glass: () => mat('glass', () => new THREE.MeshPhysicalMaterial({ color: 0x0c1418, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.72, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.6 })),
+  head: () => mat('head', () => new THREE.MeshStandardMaterial({ color: 0xfff6d8, emissive: 0xfff0c0, emissiveIntensity: 2.2, roughness: 0.15 })),
+  tail: () => mat('tail', () => new THREE.MeshStandardMaterial({ color: 0x8a0d0d, emissive: 0xa00808, emissiveIntensity: 1.4, roughness: 0.2 })),
+  amber: () => mat('amber', () => new THREE.MeshStandardMaterial({ color: 0xd98a1a, emissive: 0x8a4a05, emissiveIntensity: 1.1, roughness: 0.2 })),
+  liner: () => mat('liner', () => Wx(new THREE.MeshStandardMaterial({ color: 0x161513, roughness: 1, side: THREE.DoubleSide }), 0.2, 0.15)),
+  wood: () => mat('wood', () => Wx(new THREE.MeshStandardMaterial({ color: 0x6e5236, roughness: 0.9, map: grime() }), 0.3, 0.2, 1.2)),
+  canvas: () => mat('canvas', () => Wx(new THREE.MeshStandardMaterial({ color: 0x6f6a4c, roughness: 1, map: grime() }), 0.25, 0.2, 1)),
+  seat: () => mat('seat', () => Wx(new THREE.MeshStandardMaterial({ color: 0x2b2520, roughness: 0.9 }), 0.15, 0.1)),
+  red: () => mat('red', () => lacquer(0xb8231c, 0.4, 0.3, 0.5, null)),
+  silver: () => mat('silver', () => Wx(new THREE.MeshStandardMaterial({ color: 0xe4e8ec, roughness: 0.26, metalness: 0.85 }), 0.12, 0.1)),
+  gloss: (color: number) => mat('gloss' + color, () => lacquer(color, 0.32, 0.4, 0.9, null)),
+  cream: () => mat('cream', () => lacquer(0xeee3c8, 0.5, 0.15, 0.4)),
 };
 
 // ---------- Bauhelfer ----------
@@ -619,7 +628,7 @@ function camo(): THREE.CanvasTexture {
 
 export function buildWuestenwolf(root: THREE.Group): ModelResult {
   const b = new Builder(root);
-  const paint = mat('camo', () => new THREE.MeshStandardMaterial({ color: 0xffffff, map: camo(), roughness: 0.85, metalness: 0.15 }));
+  const paint = mat('camo', () => Wx(new THREE.MeshStandardMaterial({ color: 0xffffff, map: camo(), roughness: 0.85, metalness: 0.15 }), 0.2, 0.1));
   const W = 2.55, wr = 0.62, wy = 0.62, fz = 1.75, rz = -1.65;
   // breite, flache Wanne mit schräger Haube und kantigem Heck
   b.shell({
@@ -851,7 +860,7 @@ export function buildKirschbock(root: THREE.Group, color: number): ModelResult {
 // ---------- Blaues Wunder (id keilblitz): kantiger Elektro-Pickup aus flachen Stahlplatten ----------
 export function buildKeilblitz(root: THREE.Group, color: number): ModelResult {
   const b = new Builder(root);
-  const paint = mat('keilblech' + color, () => new THREE.MeshStandardMaterial({ color, roughness: 0.32, metalness: 0.6, map: grime() }));
+  const paint = mat('keilblech' + color, () => lacquer(color, 0.3, 0.6, 0.7));
   const W = 2.3, wr = 0.64, wy = 0.64, fz = 1.9, rz = -1.85;
   // Dachlinie: gerade Rampe vom Bug zur Spitze über den Vordersitzen, dann lang und flach zum Heck
   const peak = 2.18, noseY = 1.12, tailY = 1.5;

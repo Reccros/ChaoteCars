@@ -1,6 +1,5 @@
 import './style.css';
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { Game, type PlayerInput } from './game';
 import { Hud } from './hud';
 import { heightAt, rayTerrain } from './arena';
@@ -10,6 +9,7 @@ import { vehicleDef, type VehicleId } from './vehicles';
 import { clamp, wrapAngle } from './render';
 import * as sfx from './sfx';
 import { shopThumbs } from './preview';
+import { Post } from './post';
 import { QUALITY_RATIO, SIGHT_FAR, defaultSettings, loadSettings, storeSettings, type Settings } from './settings';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -18,8 +18,9 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, 2));
 renderer.shadowMap.enabled = true;
 renderer.shadowMap.type = THREE.PCFShadowMap;
 
+// Filmische Farbwiedergabe
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 0.95;
+renderer.toneMappingExposure = 0.9;
 
 // Abenddämmerung nach dem Krieg: tiefe, rote Sonne, lange Schatten, Staubdunst in Orange und Violett
 const scene = new THREE.Scene();
@@ -27,59 +28,86 @@ const scene = new THREE.Scene();
 const SUN_DIR = new THREE.Vector3(-0.78, 0.17, 0.6).normalize();
 const haze = 0x8a6458;
 scene.fog = new THREE.Fog(haze, 90, 430);
-scene.add(new THREE.HemisphereLight(0xa8a2c8, 0x5a4638, 1.3));
-const sun = new THREE.DirectionalLight(0xffb27a, 2.1);
+// Himmelslicht kommt jetzt hauptsächlich aus der Umgebungskarte (siehe unten), daher nur noch schwach
+const hemi = new THREE.HemisphereLight(0x9a96c0, 0x6a4a36, 0.45);
+scene.add(hemi);
+const sun = new THREE.DirectionalLight(0xffb27a, 3.2);
 sun.castShadow = true;
 sun.shadow.mapSize.set(4096, 4096);
-Object.assign(sun.shadow.camera, { left: -130, right: 130, top: 130, bottom: -130, near: 1, far: 700 });
-sun.shadow.bias = -0.0004;
-sun.shadow.normalBias = 0.6;
+// engerer Schattenbereich = schärfere Schatten am Auto; weiche Kanten per PCF-Radius
+Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 700 });
+sun.shadow.bias = -0.0003;
+sun.shadow.normalBias = 0.4;
+sun.shadow.radius = 2.5;
+sun.shadow.blurSamples = 12;
 scene.add(sun);
 scene.add(sun.target);
 // schwaches Gegenlicht aus Osten, damit die Schattenseiten nicht schwarz werden
-const rim = new THREE.DirectionalLight(0x7a84c0, 0.8);
+const rim = new THREE.DirectionalLight(0x7a84c0, 0.35);
 rim.position.set(1, 0.6, -0.7);
 scene.add(rim);
 
-// Himmel als Kuppel: Farbverlauf vom violetten Zenit zum glühenden Horizont, Sonnenscheibe und Hof
-const sky = new THREE.Mesh(
-  new THREE.SphereGeometry(1400, 48, 24),
-  new THREE.ShaderMaterial({
-    side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { sunDir: { value: SUN_DIR } },
-    vertexShader: `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
-    fragmentShader: `
-      uniform vec3 sunDir; varying vec3 vDir;
-      void main() {
-        float h = vDir.y;
-        vec3 zenith = vec3(0.16, 0.14, 0.30);
-        vec3 mid = vec3(0.55, 0.34, 0.38);
-        vec3 horizon = vec3(0.98, 0.52, 0.26);
-        vec3 ground = vec3(0.42, 0.28, 0.22);
-        vec3 col = h > 0.0 ? mix(horizon, mid, smoothstep(0.0, 0.18, h)) : mix(horizon, ground, smoothstep(0.0, -0.08, h));
-        col = mix(col, zenith, smoothstep(0.15, 0.75, h));
-        float d = max(dot(normalize(vDir), normalize(sunDir)), 0.0);
-        // Horizont leuchtet zur Sonne hin stärker
-        col += vec3(0.9, 0.38, 0.12) * pow(d, 6.0) * (1.0 - smoothstep(0.0, 0.5, h)) * 0.8;
-        col += vec3(1.0, 0.62, 0.3) * pow(d, 60.0) * 0.9;
-        col += vec3(1.0, 0.85, 0.6) * smoothstep(0.9985, 0.9995, d) * 2.5;
-        gl_FragColor = vec4(col, 1.0);
-        #include <tonemapping_fragment>
-        #include <colorspace_fragment>
-      }`,
-  }),
-);
+// Himmel als Kuppel: Farbverlauf vom violetten Zenit zum glühenden Horizont, Sonnenscheibe, Hof
+// und dünne, von unten angestrahlte Staub- und Schleierwolken (alles im Shader berechnet)
+const skyMat = new THREE.ShaderMaterial({
+  side: THREE.BackSide, depthWrite: false, fog: false,
+  uniforms: { sunDir: { value: SUN_DIR } },
+  vertexShader: `varying vec3 vDir; void main() { vDir = normalize(position); gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }`,
+  fragmentShader: `
+    uniform vec3 sunDir; varying vec3 vDir;
+    float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+    float noise(vec2 p) {
+      vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+      return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
+    }
+    float fbm(vec2 p) { float v = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { v += a * noise(p); p = p * 2.03 + 7.1; a *= 0.5; } return v; }
+    void main() {
+      vec3 dir = normalize(vDir);
+      float h = dir.y;
+      vec3 zenith = vec3(0.13, 0.12, 0.27);
+      vec3 mid = vec3(0.50, 0.32, 0.37);
+      vec3 horizon = vec3(1.0, 0.55, 0.28);
+      vec3 ground = vec3(0.40, 0.27, 0.20);
+      vec3 col = h > 0.0 ? mix(horizon, mid, smoothstep(0.0, 0.2, h)) : mix(horizon, ground, smoothstep(0.0, -0.1, h));
+      col = mix(col, zenith, smoothstep(0.15, 0.8, h));
+      float d = max(dot(dir, normalize(sunDir)), 0.0);
+      // Horizont leuchtet zur Sonne hin stärker (Streuung im Staub)
+      col += vec3(0.9, 0.38, 0.12) * pow(d, 6.0) * (1.0 - smoothstep(0.0, 0.5, h)) * 0.9;
+      col += vec3(1.0, 0.62, 0.3) * pow(d, 60.0) * 1.1;
+      // Wolkenschleier: auf eine gedachte Wolkendecke projiziert
+      if (h > 0.01) {
+        vec2 uv = dir.xz / (h + 0.08) * 1.6;
+        float c = smoothstep(0.48, 0.85, fbm(uv + vec2(3.0, 1.0)));
+        float thin = smoothstep(0.35, 0.9, fbm(uv * 3.0 - 2.0)) * 0.35;
+        float cov = clamp(c + thin, 0.0, 1.0) * smoothstep(0.01, 0.12, h) * (1.0 - smoothstep(0.55, 0.95, h) * 0.6);
+        vec3 lit = mix(vec3(0.42, 0.30, 0.36), vec3(1.25, 0.62, 0.32), pow(d, 3.0));
+        col = mix(col, lit, cov * 0.7);
+      }
+      col += vec3(1.0, 0.85, 0.6) * smoothstep(0.9985, 0.9995, d) * 6.0;
+      gl_FragColor = vec4(col, 1.0);
+      #include <tonemapping_fragment>
+      #include <colorspace_fragment>
+    }`,
+});
+const sky = new THREE.Mesh(new THREE.SphereGeometry(1400, 48, 24), skyMat);
 sky.renderOrder = -1;
 scene.add(sky);
 
-// Umgebungsspiegelung für Lack, Chrom und Glas der Fahrzeuge
+// Umgebungsspiegelung und Himmelslicht aus genau diesem Himmel (statt Studio-Licht):
+// Lack, Glas und Metall spiegeln die Abendsonne, Schattenseiten bekommen das violette Himmelslicht.
 const pmrem = new THREE.PMREMGenerator(renderer);
-scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
-scene.environmentIntensity = 0.55;
+{
+  const envScene = new THREE.Scene();
+  envScene.add(new THREE.Mesh(new THREE.SphereGeometry(50, 48, 24), skyMat));
+  scene.environment = pmrem.fromScene(envScene, 0, 0.1, 200).texture;
+}
+scene.environmentIntensity = 0.9;
 
 const camera = new THREE.PerspectiveCamera(50, 1, 0.5, 1600);
+const post = new Post(renderer, scene, camera);
 function resize() {
   renderer.setSize(innerWidth, innerHeight, false);
+  post.setSize(innerWidth, innerHeight, renderer.getPixelRatio());
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
 }
@@ -91,6 +119,7 @@ const settings = loadSettings();
 function applySettings() {
   sfx.setVolumes(settings.master / 100, settings.engine / 100, settings.effects / 100);
   renderer.setPixelRatio(Math.min(devicePixelRatio, QUALITY_RATIO[settings.quality]));
+  post.setQuality(settings.quality);
   if (renderer.shadowMap.enabled !== settings.shadows) {
     renderer.shadowMap.enabled = settings.shadows;
     sun.castShadow = settings.shadows;
@@ -453,7 +482,7 @@ function frame(now: number) {
   hud.update(dt);
   hud.target(p, game.towers, game.remotes.list.values());
   hud.minimap(p, game.towers, game.crates, game.remotes.list.values(), dt);
-  renderer.render(scene, camera);
+  post.render(dt);
 }
 requestAnimationFrame(frame);
 

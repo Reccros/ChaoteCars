@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { CITY, CITY_PITCH, MOUNTAINS, OLD_ROAD_HALF, REFINERY, RIM_START, STREET_HALF, circleSolid, craterDepth, groundUnder, heightAt, mountainAt, oldRoadX, type Solid } from './arena';
-import { mesh, seeded, toon } from './render';
+import { mesh, normalMapFrom, seeded, toon } from './render';
 
 // Zwei Orte nach dem Krieg, komplett im Code gebaut:
 // - "Aschgrau": eine graue Stadt aus zerbombten Wohnblocks, Skeletten, eingestürzten Häusern und Wracks.
@@ -907,7 +907,11 @@ export function buildOldRoad(ctx: RuinCtx) {
   geo.setAttribute('uv', new THREE.Float32BufferAttribute(uv, 2));
   geo.setIndex(idx);
   geo.computeVertexNormals();
-  const mat = toon(0xffffff, asphaltTexture());
+  const at = asphaltTexture();
+  const mat = toon(0xffffff, at);
+  mat.normalMap = normalMapFrom(at.image as HTMLCanvasElement, 2.5);
+  mat.normalMap.wrapS = THREE.ClampToEdgeWrapping;
+  mat.roughness = 0.92;
   mat.alphaTest = 0.5;
   mat.polygonOffset = true;
   mat.polygonOffsetFactor = -2;

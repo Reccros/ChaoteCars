@@ -1,6 +1,6 @@
 import type { TowerKind } from './tower';
 import * as THREE from 'three';
-import { chalkTexture, clamp, mesh, seeded, toon } from './render';
+import { clamp, mesh, sandTextures, seeded, weathered } from './render';
 import { buildCity, buildOldRoad, buildRefinery, type RuinCtx } from './ruins';
 
 // Karte "Glutkessel": eine verwüstete Wüste nach dem Krieg.
@@ -392,6 +392,11 @@ export function solidAt(solids: Solid[], x: number, y: number, z: number): Solid
   return null;
 }
 
+/** Halbe Kantenlänge des Bereichs, in dem Asche um den Spieler herum treibt, und der Staubschwaden */
+const ASH_BOX = 75, DUST_BOX = 160;
+/** Windrichtung und -stärke (m/s) für Asche, Staub und Rauch */
+const WIND_X = 3.2, WIND_Z = -1.4;
+
 interface Smoke { mesh: THREE.Mesh; base: THREE.Vector3; t: number; speed: number; }
 
 export class Arena {
@@ -399,6 +404,7 @@ export class Arena {
   solids: Solid[] = [];
   private smokes: Smoke[] = [];
   private ash!: THREE.Points;
+  private dust: { s: THREE.Sprite; base: number; ph: number; speed: number }[] = [];
   private rotor = new THREE.Group();
 
   /** Mitte: schwache Türme (Silber), außen: starke Festungstürme (Gold) */
@@ -501,10 +507,15 @@ export class Arena {
       geo.computeVertexNormals();
     };
 
-    const tex = chalkTexture('#ffffff');
-    tex.repeat.set(240, 240);
-    const mat = toon(0xffffff, tex);
-    mat.vertexColors = true;
+    // Sand: feine Körner und Windrippel als Normalenkarte (ca. 5 m je Kachel),
+    // darüber großflächige Verwitterung im Shader, damit sich die Kacheln nicht sichtbar wiederholen
+    const sand = sandTextures();
+    sand.map.repeat.set(size / 5, size / 5);
+    sand.normalMap.repeat.copy(sand.map.repeat);
+    const mat = weathered(new THREE.MeshStandardMaterial({
+      color: 0xffffff, map: sand.map, normalMap: sand.normalMap, normalScale: new THREE.Vector2(0.9, 0.9),
+      roughness: 0.97, metalness: 0, vertexColors: true,
+    }), { scale: 9, tint: 0.3, bump: 0.25, dirt: 0x5a3e2a });
 
     const geo = new THREE.PlaneGeometry(size, size, seg, seg);
     geo.rotateX(-Math.PI / 2);
@@ -820,20 +831,53 @@ export class Arena {
     }
   }
 
-  /** Asche und Staub, die um den Spieler herum durch die Luft treiben */
+  /**
+   * Asche und Staub als echte Teilchen in der Welt: sie hängen nicht an der Kamera, sondern treiben
+   * mit dem Wind über die Wüste. Man fährt durch sie hindurch und sieht sie an sich vorbeiziehen.
+   * Nur damit es nie leer wird, werden Teilchen, die zu weit hinter dem Spieler liegen,
+   * auf der gegenüberliegenden Seite wieder eingesetzt (außerhalb des Blickfelds, weil sie dort im Dunst liegen).
+   */
   private buildAsh() {
-    const n = 1400;
+    const soft = (inner: string, outer: string) => {
+      const c = document.createElement('canvas');
+      c.width = c.height = 64;
+      const g = c.getContext('2d')!;
+      const gr = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+      gr.addColorStop(0, inner);
+      gr.addColorStop(1, outer);
+      g.fillStyle = gr;
+      g.fillRect(0, 0, 64, 64);
+      const t = new THREE.CanvasTexture(c);
+      t.colorSpace = THREE.SRGBColorSpace;
+      return t;
+    };
+    // feine Ascheflocken
+    const n = 2200;
     const p = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) {
-      p[i * 3] = (Math.random() - 0.5) * 140;
-      p[i * 3 + 1] = Math.random() * 40;
-      p[i * 3 + 2] = (Math.random() - 0.5) * 140;
+      p[i * 3] = (Math.random() - 0.5) * ASH_BOX * 2;
+      p[i * 3 + 1] = Math.random() * 30;
+      p[i * 3 + 2] = (Math.random() - 0.5) * ASH_BOX * 2;
     }
     const geo = new THREE.BufferGeometry();
     geo.setAttribute('position', new THREE.BufferAttribute(p, 3));
-    this.ash = new THREE.Points(geo, new THREE.PointsMaterial({ color: 0x9a948c, size: 0.35, transparent: true, opacity: 0.7, depthWrite: false }));
+    this.ash = new THREE.Points(geo, new THREE.PointsMaterial({
+      color: 0xb0a89c, size: 0.16, sizeAttenuation: true, map: soft('rgba(255,255,255,1)', 'rgba(255,255,255,0)'),
+      transparent: true, opacity: 0.8, depthWrite: false,
+    }));
     this.ash.frustumCulled = false;
     this.group.add(this.ash);
+    // große, flache Staubschwaden dicht über dem Boden, die der Wind über die Ebene schiebt
+    const dustTex = soft('rgba(255,255,255,0.55)', 'rgba(255,255,255,0)');
+    for (let i = 0; i < 70; i++) {
+      const m = new THREE.Sprite(new THREE.SpriteMaterial({ map: dustTex, color: 0xc89a72, transparent: true, opacity: 0, depthWrite: false }));
+      const x = (Math.random() - 0.5) * DUST_BOX * 2, z = (Math.random() - 0.5) * DUST_BOX * 2;
+      m.position.set(x, heightAt(x, z) + 2, z);
+      const sc = 14 + Math.random() * 22;
+      m.scale.set(sc * 1.8, sc * 0.45, 1);
+      this.dust.push({ s: m, base: 0.1 + Math.random() * 0.16, ph: Math.random() * 6.28, speed: 0.6 + Math.random() * 0.6 });
+      this.group.add(m);
+    }
   }
 
   update(dt: number, time: number, cx = 0, cy = 0, cz = 0) {
@@ -852,16 +896,34 @@ export class Arena {
     }
     // Rotor quietscht im Wind hin und her
     this.rotor.rotation.z = Math.sin(time * 0.35) * 0.25 + Math.sin(time * 1.3) * 0.03;
-    this.ash.position.set(cx, cy - 5, cz);
+    // Wind aus Südwest: alle Teilchen treiben in der Welt, nicht mit der Kamera
     const pos = this.ash.geometry.attributes.position as THREE.BufferAttribute;
+    const B = ASH_BOX;
     for (let i = 0; i < pos.count; i++) {
-      let x = pos.getX(i) + (4 + Math.sin(i) * 1.5) * dt;
-      let y = pos.getY(i) - (0.6 + (i % 5) * 0.15) * dt;
-      if (x > 70) x -= 140;
-      if (y < -2) y += 42;
-      pos.setXY(i, x, y);
+      const gust = 1 + Math.sin(time * 0.7 + i * 0.13) * 0.4;
+      let x = pos.getX(i) + WIND_X * gust * dt + Math.sin(time * 1.3 + i) * 0.4 * dt;
+      let y = pos.getY(i) - (0.35 + (i % 5) * 0.12) * dt + Math.sin(time * 2 + i * 0.7) * 0.25 * dt;
+      let z = pos.getZ(i) + WIND_Z * gust * dt;
+      // weit hinter dem Spieler gelandet? Dann auf der anderen Seite des Bereichs wieder einsetzen
+      if (x - cx > B) x -= 2 * B; else if (x - cx < -B) x += 2 * B;
+      if (z - cz > B) z -= 2 * B; else if (z - cz < -B) z += 2 * B;
+      // Höhe grob am Spieler ausrichten (Teilchen unter dem Boden verdeckt das Gelände ohnehin)
+      if (y < cy - 6) y = cy + 16 + Math.random() * 14;
+      else if (y > cy + 34) y = cy - 4;
+      pos.setXYZ(i, x, y, z);
     }
     pos.needsUpdate = true;
+    for (const d of this.dust) {
+      const p = d.s.position;
+      p.x += WIND_X * d.speed * 1.6 * dt;
+      p.z += WIND_Z * d.speed * 1.6 * dt;
+      if (p.x - cx > DUST_BOX) p.x -= 2 * DUST_BOX; else if (p.x - cx < -DUST_BOX) p.x += 2 * DUST_BOX;
+      if (p.z - cz > DUST_BOX) p.z -= 2 * DUST_BOX; else if (p.z - cz < -DUST_BOX) p.z += 2 * DUST_BOX;
+      p.y += (heightAt(p.x, p.z) + 2.2 - p.y) * Math.min(1, dt * 2);
+      // langsam auf- und abschwellen; ganz nah an der Kamera ausblenden, damit sie nicht das Bild verdecken
+      const near = Math.min(1, Math.max(0, (Math.hypot(p.x - cx, p.z - cz) - 8) / 20));
+      (d.s.material as THREE.SpriteMaterial).opacity = d.base * (0.6 + 0.4 * Math.sin(time * 0.25 + d.ph)) * near;
+    }
   }
 }
 

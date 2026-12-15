@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import { mesh } from './render';
+import { mesh, toonUnique } from './render';
 import { heightAt } from './arena';
 
 // Wachturm: greift immer einen Spieler an, der in seiner Reichweite ist.
@@ -34,7 +34,7 @@ export class Tower {
   gunY: number;
   /** Mitte des Turmkörpers für Treffer und Effekte */
   midY: number;
-  private headMats: THREE.MeshToonMaterial[] = [];
+  private headMats: THREE.MeshStandardMaterial[] = [];
   glow: THREE.Mesh | null = null;
   /** rotes Visier des Goldturms */
   visor: THREE.Mesh | null = null;
@@ -99,7 +99,7 @@ export class Tower {
     const ring = mesh(new THREE.CylinderGeometry(R * 0.5, R * 0.5, 0.5, 16), 0x2f2a25);
     ring.position.y = deckY + 1.1;
     this.group.add(ring);
-    const dome = mesh(new THREE.SphereGeometry(R * 0.45, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), kind === 'stark' ? 0x7a1e14 : kind === 'feuer' ? 0x2a2420 : 0xb5401c);
+    const dome = mesh(new THREE.SphereGeometry(R * 0.45, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2), toonUnique(kind === 'stark' ? 0x7a1e14 : kind === 'feuer' ? 0x2a2420 : 0xb5401c));
     this.head.add(dome);
     if (kind === 'feuer') {
       // glühende Feuerschale statt Rohr
@@ -116,11 +116,11 @@ export class Tower {
     this.barrelX = barrels;
     for (const bx of barrels) {
       const thick = kind === 'stark' ? 1.45 : 1;
-      const gun = mesh(new THREE.CylinderGeometry(0.3 * thick, 0.38 * thick, R * 0.9, 10), 0x2f2a25);
+      const gun = mesh(new THREE.CylinderGeometry(0.3 * thick, 0.38 * thick, R * 0.9, 10), toonUnique(0x2f2a25));
       gun.rotation.x = Math.PI / 2;
       gun.position.set(bx, R * 0.18, R * 0.3 + R * 0.45);
       this.head.add(gun);
-      this.headMats.push(gun.material as THREE.MeshToonMaterial);
+      this.headMats.push(gun.material as THREE.MeshStandardMaterial);
       if (kind === 'stark') {
         // Laserrohr: Kühlringe und eine rot glühende Linse an der Spitze
         for (const k of [0.35, 0.6, 0.85]) {
@@ -142,7 +142,7 @@ export class Tower {
       const domeR = (y: number) => Math.sqrt(Math.max(0, vr * vr - y * y));
       const band = (h: number, out: number, t0: number, tl: number) =>
         new THREE.CylinderGeometry(domeR(vy + h / 2) + out, domeR(vy - h / 2) + out, h, 24, 1, true, t0, tl);
-      const frame = mesh(band(1.0, 0.1, -1.25, 2.5), 0x14110f, { edges: false });
+      const frame = mesh(band(1.0, 0.1, -1.25, 2.5), toonUnique(0x14110f), { edges: false });
       (frame.material as THREE.Material).side = THREE.DoubleSide;
       frame.position.y = vy;
       this.head.add(frame);
@@ -159,11 +159,11 @@ export class Tower {
       haze.position.y = vy;
       this.head.add(haze);
     } else {
-      const eye = mesh(new THREE.BoxGeometry(R * 0.4, 0.35, 0.2), 0xffd21a, { edges: false });
+      const eye = mesh(new THREE.BoxGeometry(R * 0.4, 0.35, 0.2), new THREE.MeshStandardMaterial({ color: 0xffd21a, emissive: 0xffb81a, emissiveIntensity: 2.2 }), { edges: false });
       eye.position.set(0, R * 0.33, R * 0.36);
       this.head.add(eye);
     }
-    this.headMats.push(dome.material as THREE.MeshToonMaterial);
+    this.headMats.push(dome.material as THREE.MeshStandardMaterial);
     this.head.position.y = deckY + 1.35;
     this.group.add(this.head);
     this.gunY = this.head.position.y + (kind === 'feuer' ? R * 0.6 : R * 0.18);
