@@ -18,7 +18,8 @@ export class Net {
   onMessage: Handler = () => {};
   private ws: WebSocket | null = null;
   private retry = 0;
-  private name = '';
+  /** eigener Spielername */
+  name = '';
 
   constructor() {
     // Lebenszeichen, auch wenn der Tab im Hintergrund ist und nicht gezeichnet wird

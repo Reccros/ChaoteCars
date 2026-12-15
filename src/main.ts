@@ -106,12 +106,21 @@ applySettings();
 const save = loadSave();
 const hud = new Hud();
 const game = new Game(scene, camera, hud, save);
+hud.chat.onSend = (text) => {
+  if (game.net.connected) game.net.send({ t: 'chat', text });
+  else hud.chat.add('info', 'Offline: Chat geht nur mit Mehrspieler-Server.');
+};
 
 // ---------- Eingabe ----------
 const keys = new Set<string>();
 const mouse = new THREE.Vector2();
 let lmb = false;
 addEventListener('keydown', (e) => {
+  if (hud.chat.isOpen) return;
+  if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+    if (state === 'play') { e.preventDefault(); keys.clear(); lmb = false; hud.chat.open(); }
+    return;
+  }
   keys.add(e.code);
   if (e.code === 'Space' || e.code.startsWith('Arrow') || e.code === 'Tab') e.preventDefault();
   if (e.repeat) return;
@@ -338,7 +347,7 @@ function openMenu(page: 'main' | 'optionen' | 'freunde') {
 }
 
 function togglePause() {
-  if (state === 'play') { state = 'pause'; lmb = false; openMenu('main'); }
+  if (state === 'play') { state = 'pause'; lmb = false; hud.chat.close(); openMenu('main'); }
   else if (state === 'pause') { state = 'play'; hud.hideOverlay(); }
 }
 

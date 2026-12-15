@@ -201,3 +201,17 @@ body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user
 .shoppage .card.goldver { border-color: #b8860b; background: linear-gradient(180deg, #3a2e18, #2e241b 40%); }
 .shoppage .card.goldver h4 { color: #f2c23a; }
 .shoppage .card.goldver .stat b { background: linear-gradient(90deg, #d9a21a, #fff3a8); }
+/* Chat und Zerstörungs-Log unten links */
+#chat { position: absolute; left: 18px; bottom: 90px; width: min(380px, 34vw); display: flex; flex-direction: column; gap: 4px; font-size: 14px; }
+#chat .lines { max-height: 190px; overflow: hidden; display: flex; flex-direction: column; gap: 2px; }
+#chat .line { align-self: flex-start; max-width: 100%; padding: 2px 8px; background: rgba(42, 29, 20, 0.72); color: #f4e7c9; border-radius: 3px; overflow-wrap: anywhere; transition: opacity 1.2s; }
+#chat .line.old { opacity: 0; }
+#chat .line .name { font-weight: bold; color: #ffd21a; }
+#chat .line.log { color: #ffb27a; }
+#chat .line.log .name { color: #ff8a3d; }
+#chat .line.info { color: #c9bda4; font-style: italic; }
+#chat input { display: none; pointer-events: auto; font: 14px 'Trebuchet MS', sans-serif; padding: 5px 8px; border: 2px solid #3b2a1c; border-radius: 3px; background: #f4e7c9; color: #2a1d14; outline: none; }
+#chat.open { pointer-events: auto; }
+#chat.open input { display: block; }
+#chat.open .lines { overflow-y: auto; background: rgba(42, 29, 20, 0.35); border-radius: 3px; }
+#chat.open .line.old { opacity: 1; }
