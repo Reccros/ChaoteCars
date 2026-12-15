@@ -631,23 +631,25 @@ export class Hud {
           <p class="muted">Einmal gekaufte Farben und Aufkleber (✓) kannst du jederzeit gratis wechseln, auch in „Meine Garage“. Bei 10 Gold-Platten glänzt das Auto immer golden.</p></div></div>`;
     } else if (tab === 'munition') {
       const sorts = AMMO.map((a) => `<button data-ammosel="${a.id}" class="${save.ammoSel === a.id ? 'on' : ''}">${a.short}</button>`).join('');
-      cards = `<div class="ammo-intro">Jede Waffe braucht Munition, und es gibt sie immer in zwei Ausführungen: <b>Silber-Munition</b> für Silber und die viel stärkere <b>Gold-Munition</b> für Gold.
+      cards = `<div class="ammo-intro">Jede Waffe braucht Munition. Es gibt sie in zwei Ausführungen: normale <b>Silber-Munition</b> und weiter unten die viel stärkere <b>Gold-Munition (Elite)</b>.
         Verschossen wird die gewählte Sorte, ist sie leer, die andere. Wechseln im Spiel mit <b>T</b>.
-        <div class="ammo-sel">Gewählte Sorte: ${sorts}</div></div>` + WEAPON_KINDS.map((w) => {
-        const owned = WEAPONS.some((x) => x.kind === w.kind && save.owned.includes(x.id));
-        const rows = AMMO.map((a) => {
+        <div class="ammo-sel">Gewählte Sorte: ${sorts}</div></div>`;
+      for (const a of AMMO) {
+        const elite = a.id === 'elite';
+        cards += `<h3 class="nade-head ${elite ? 'elite-head' : ''}">${elite ? 'GOLD-MUNITION · ELITE' : 'SILBER-MUNITION'}</h3>`;
+        cards += WEAPON_KINDS.map((w) => {
+          const owned = WEAPONS.some((x) => x.kind === w.kind && save.owned.includes(x.id));
           const price = ammoPrice(w, a.id);
           const afford = (a.currency === 'gold' ? save.gold : save.silber) >= price;
-          return `<div class="ammo-row ${a.id}"><span class="aname">${a.short}<small>${a.desc}</small></span>
-            <span class="have">${save.ammo[w.kind][a.id]}</span>
-            <button data-buyammo="${w.id}:${a.id}" ${owned && afford ? '' : 'disabled'}>+${w.pack} · ${coin(a.currency, price)}</button></div>`;
+          return `<div class="card ammo-card ${elite ? 'elite' : ''}">
+            ${pic(thumbs.items[`ammo_${w.kind}_${elite ? 'elite' : 'standard'}`] ?? thumbs.weapons[w.id])}
+            <div class="body"><h4>${w.name} <small>${w.unit} · für Silber- und Gold-Version</small></h4>
+              ${owned ? '' : '<p class="muted">Erst die Waffe kaufen, dann gibt es Munition dafür.</p>'}
+              <div class="ammo-row ${a.id}"><span class="aname">${a.short}<small>${a.desc}</small></span>
+                <span class="have">${save.ammo[w.kind][a.id]}</span>
+                <button data-buyammo="${w.id}:${a.id}" ${owned && afford ? '' : 'disabled'}>+${w.pack} · ${coin(a.currency, price)}</button></div></div></div>`;
         }).join('');
-        return `<div class="card ammo-card">
-          ${pic(thumbs.items[`ammo_${w.kind}_${save.ammoSel === 'elite' ? 'elite' : 'standard'}`] ?? thumbs.weapons[w.id])}
-          <div class="body"><h4>${w.name} <small>${w.unit} · für Silber- und Gold-Version</small></h4>
-            ${owned ? '' : '<p class="muted">Erst die Waffe kaufen, dann gibt es Munition dafür.</p>'}
-            ${rows}</div></div>`;
-      }).join('');
+      }
       cards += `<h3 class="nade-head">GRANATEN</h3>` + GRENADES.map((g) => {
         const afford = (g.currency === 'gold' ? save.gold : save.silber) >= g.price;
         return `<div class="card nade-card ${g.id}">

@@ -868,3 +868,11 @@ export function lockLost() {
   if (!ctx) return;
   tone('square', 1200, 400, 0.2, env(0.05, 0.002, 0.2));
 }
+
+/** Sandbüchse: trockener, scharfer Knall mit kurzem Nachhall */
+export function rifle(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  noiseSrc(0.04).connect(filter('highpass', 1800)).connect(env(0.7 * vol, 0.001, 0.04, 0, 0.7));
+  noiseSrc(0.18).connect(filter('bandpass', 1400, 500, 0.16, 1.2)).connect(env(0.45 * vol, 0.002, 0.17, 0, 0.9));
+  tone('sine', 160, 55, 0.14, env(0.6 * vol, 0.001, 0.15));
+}

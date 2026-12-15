@@ -445,3 +445,7 @@ body.touch #overlay .shop, body.touch .shoppage { -webkit-overflow-scrolling: to
 .swatch.own { box-shadow: inset 0 0 0 2px rgba(255,255,255,.35); }
 @media (max-width: 900px) { .shoppage .card.garage-card { grid-column: 1 / -1; } }
 html, body { touch-action: manipulation; overscroll-behavior: none; }
+/* Gold-Munition: eigener Bereich mit gold-orangem Elite-Rahmen */
+.shoppage .nade-head.elite-head { color: #f2b43a; text-shadow: 0 0 10px rgba(242, 150, 40, 0.55); }
+.shoppage .ammo-card.elite { border: 2px solid #f0a028; box-shadow: 0 0 0 1px #ffd36a inset, 0 0 16px rgba(240, 150, 30, 0.45); background: linear-gradient(160deg, rgba(90, 60, 10, 0.55), rgba(40, 26, 8, 0.75)); }
+.shoppage .ammo-card.elite h4 { color: #ffcf5a; }

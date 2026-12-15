@@ -29,7 +29,7 @@ export interface SaveData {
 }
 
 const KEY = 'blechbrand-save-v1';
-const fresh = (): SaveData => ({ silber: 150, gold: 0, owned: [], equipped: null, towers: 0, vehicle: 'rostbueffel', ownedCars: ['rostbueffel'], bestLap: null, ammo: emptyAmmo(), ammoSel: 'standard', wv: 2, grenades: emptyGrenades(), nitro: 3, plates: emptyPlates(), xp: 0, tuning: {}, plateStore: emptyPlates(), paints: [], decals: [] });
+const fresh = (): SaveData => ({ silber: 150, gold: 0, owned: ['buechse'], equipped: 'buechse', towers: 0, vehicle: 'rostbueffel', ownedCars: ['rostbueffel'], bestLap: null, ammo: { ...emptyAmmo(), buechse: { standard: 60, elite: 0 } }, ammoSel: 'standard', wv: 2, grenades: emptyGrenades(), nitro: 3, plates: emptyPlates(), xp: 0, tuning: {}, plateStore: emptyPlates(), paints: [], decals: [] });
 
 export function loadSave(): SaveData {
   try {
@@ -55,6 +55,12 @@ export function loadSave(): SaveData {
         ammo[id].elite = old?.[id]?.elite ?? 0;
       }
       if (!old) for (const id of s.owned) ammo[weaponDef(id).kind].standard = weaponDef(id).starter;
+      // Startwaffe für alle: ältere Spielstände bekommen die Sandbüchse samt Startmunition dazu
+      if (!s.owned.includes('buechse')) {
+        s.owned.unshift('buechse');
+        if (!old?.buechse) ammo.buechse.standard = weaponDef('buechse').starter;
+        if (!s.equipped) s.equipped = 'buechse';
+      }
       s.ammo = ammo;
       s.grenades = { ...emptyGrenades(), ...parsed.grenades };
       s.plates = { ...emptyPlates(), ...parsed.plates };

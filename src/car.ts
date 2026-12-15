@@ -344,6 +344,13 @@ export class Car {
       add(new THREE.BoxGeometry(0.5, 0.36, 0.7), M.steel(), 0, 0.55, 0.05);
       add(new THREE.BoxGeometry(0.16, 0.3, 0.42), M.wood(), 0, 0.4, -0.45);
       add(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 10), M.dark(), 0, 0.33, 0.55, 'z');
+    } else if (kind === 'buechse') {
+      // Sandbüchse: ein langer Lauf mit Mündungsbremse, Verschluss, Zielfernrohr, Holzschaft
+      add(new THREE.CylinderGeometry(0.07, 0.08, 1.9, 12), M.steel(), 0, 0.55, 0.95, 'z');
+      add(new THREE.BoxGeometry(0.2, 0.16, 0.26), M.dark(), 0, 0.55, 1.95);
+      add(new THREE.BoxGeometry(0.3, 0.3, 0.7), M.steel(), 0, 0.55, 0.0);
+      add(new THREE.CylinderGeometry(0.07, 0.07, 0.6, 12), M.dark(), 0, 0.8, 0.1, 'z');
+      add(new THREE.BoxGeometry(0.16, 0.34, 0.5), M.wood(), 0, 0.45, -0.5);
     } else {
       for (const sx of [-0.25, 0.25]) {
         add(new THREE.BoxGeometry(0.42, 0.42, 1.4), M.matte(0x4a5a36), sx, 0.62, 0.3);

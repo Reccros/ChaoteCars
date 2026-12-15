@@ -203,3 +203,22 @@ export function buildRocketAmmo(elite: boolean): THREE.Group {
   add(g, new THREE.BoxGeometry(0.5, 0.06, 0.3), ITEM_MAT.steelDark(), 0.05, 0.03, 0);
   return g;
 }
+
+/** Büchsenpatronen: vier lange Patronen (Messinghülse, Spitzgeschoss), eine liegt */
+export function buildRounds(elite: boolean): THREE.Group {
+  const g = new THREE.Group();
+  const tip = elite ? ITEM_MAT.gold() : std('i-copper', { color: 0xb5651d, roughness: 0.35, metalness: 1 });
+  const round = (x: number, z: number, lying: boolean, ry: number) => {
+    const r = new THREE.Group();
+    add(r, new THREE.CylinderGeometry(0.06, 0.065, 0.42, 16), ITEM_MAT.brass(), 0, 0.21, 0);
+    add(r, new THREE.CylinderGeometry(0.045, 0.06, 0.08, 16), ITEM_MAT.brass(), 0, 0.46, 0);
+    add(r, new THREE.ConeGeometry(0.045, 0.2, 16), tip, 0, 0.6, 0);
+    add(r, new THREE.CylinderGeometry(0.068, 0.068, 0.02, 16), ITEM_MAT.brass(), 0, 0.01, 0);
+    r.position.set(x, lying ? 0.07 : 0, z);
+    if (lying) r.rotation.set(0, ry, Math.PI / 2); else r.rotation.y = ry;
+    g.add(r);
+  };
+  round(-0.2, 0, false, 0); round(-0.04, -0.1, false, 0); round(0.12, 0.02, false, 0);
+  round(0.05, 0.3, true, 0.5);
+  return g;
+}
