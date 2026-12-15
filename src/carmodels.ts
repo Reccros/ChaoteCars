@@ -847,3 +847,57 @@ export function buildKirschbock(root: THREE.Group, color: number): ModelResult {
   }
   return { wheels: b.wheels, turretZ: -0.75, turretY: 2.34 };
 }
+
+// ---------- Blaues Wunder (id keilblitz): kantiger Elektro-Pickup aus flachen Stahlplatten ----------
+export function buildKeilblitz(root: THREE.Group, color: number): ModelResult {
+  const b = new Builder(root);
+  const paint = mat('keilblech' + color, () => new THREE.MeshStandardMaterial({ color, roughness: 0.32, metalness: 0.6, map: grime() }));
+  const W = 2.3, wr = 0.64, wy = 0.64, fz = 1.9, rz = -1.85;
+  // Dachlinie: gerade Rampe vom Bug zur Spitze über den Vordersitzen, dann lang und flach zum Heck
+  const peak = 2.18, noseY = 1.12, tailY = 1.5;
+  const roofY = (z: number) => (z >= 0 ? peak - (peak - noseY) * (z / 2.85) : peak + (peak - tailY) * (z / 2.85));
+  b.shell({
+    z0: -2.85, z1: 2.85, bottom: 0.62, width: W, m: paint, bevel: 0.025,
+    arches: [[fz, wy, wr + 0.14], [rz, wy, wr + 0.14]],
+    top: [[2.9, 0.72], [2.9, noseY], [0, peak], [-2.85, tailY], [-2.9, 0.72]],
+  });
+  // Radkästen: obere Hälfte abdecken
+  for (const z of [fz, rz]) b.liner(z, wy, wr + 0.14, W - 0.1).rotation.x = 0;
+  // riesige, flache Frontscheibe auf der Rampe und Dachglas hinter der Spitze
+  b.pane(1.2, roofY(1.2) + 0.02, 0.06, peak - 0.02, W - 0.42, 0.04);
+  b.pane(-0.06, peak - 0.02, -0.95, roofY(-0.95) + 0.02, W - 0.55, 0.04);
+  // Seitenfenster als Trapez unter der Dachlinie
+  b.sideGlass([[1.12, 1.6], [-1.12, 1.6], [-1.12, roofY(-1.12) - 0.11], [0, peak - 0.12]], W + 0.02);
+  // Abdeckung der Ladefläche: Fugen und Griffleiste
+  for (const z of [-1.25, -2.05]) {
+    const seam = b.box(W - 0.3, 0.015, 0.03, M.plastic(), 0, roofY(z) + 0.035, z);
+    seam.rotation.x = Math.atan((peak - tailY) / 2.85);
+  }
+  // Seiten: schwarze Verkleidung unten, scharfe Kante, Türfugen ohne Griffe, Kameraspiegel
+  for (const s of [-1, 1]) {
+    const x = s * (W / 2 + 0.01);
+    b.box(0.04, 0.2, 2.2, M.plastic(), x, 0.72, 0.02);
+    b.box(0.03, 0.03, 4.75, M.dark(), x, 1.38, -0.47);
+    for (const z of [1.15, 0.0, -1.15]) b.box(0.01, 0.82, 0.025, M.liner(), x, 1.2, z);
+    b.box(0.08, 0.06, 0.14, M.plastic(), s * (W / 2 + 0.04), 1.62, 1.15);
+  }
+  // Front: durchgehende Lichtleiste statt Grill, glatte Bugplatte, Unterfahrschutz
+  b.box(W - 0.05, 0.05, 0.05, M.head(), 0, noseY - 0.03, 2.94);
+  b.box(W - 0.02, 0.09, 0.03, M.plastic(), 0, noseY - 0.03, 2.925);
+  for (const s of [-1, 1]) b.box(0.3, 0.08, 0.04, M.head(), s * 0.85, 0.82, 2.93);
+  b.box(1.5, 0.12, 0.3, M.steel(), 0, 0.62, 2.82);
+  // Heck: Leuchtband über die volle Breite, glatte Klappe, Anhängerkupplung
+  b.box(W - 0.05, 0.05, 0.05, M.tail(), 0, tailY - 0.07, -2.94);
+  b.box(W - 0.02, 0.09, 0.03, M.plastic(), 0, tailY - 0.07, -2.925);
+  b.box(W - 0.3, 0.012, 0.02, M.liner(), 0, 0.92, -2.92);
+  b.box(1.8, 0.14, 0.2, M.plastic(), 0, 0.68, -2.86);
+  b.cyl(0.06, 0.2, M.steel(), 0, 0.6, -3.0, 'z', 10);
+  // Unterboden-Akku als flache Platte
+  b.box(W - 0.4, 0.1, 2.0, M.dark(), 0, 0.56, 0);
+  // Räder: große Geländereifen mit geschlossenen Aero-Felgen
+  for (const s of [-1, 1]) {
+    b.wheel(s * 1.0, wy, fz, wr, 0.44, { front: true, offroad: true, spokes: 6, rim: M.dark() });
+    b.wheel(s * 1.0, wy, rz, wr, 0.44, { front: false, offroad: true, spokes: 6, rim: M.dark() });
+  }
+  return { wheels: b.wheels, turretZ: -1.75, turretY: roofY(-1.75) + 0.05 };
+}

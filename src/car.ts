@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { clamp, mesh, toon } from './render';
 import { HALF, MAX_SLOPE, gradAt, heightAt } from './arena';
 import { weaponDef, type WeaponId } from './weapons';
-import { M, buildBrummbaer, buildDuenenhai, buildKirschbock, buildWuestenwolf, buildRostbueffel, buildSandfloh, buildZischer, type WheelRig } from './carmodels';
+import { M, buildBrummbaer, buildDuenenhai, buildKirschbock, buildKeilblitz, buildWuestenwolf, buildRostbueffel, buildSandfloh, buildZischer, type WheelRig } from './carmodels';
 import { vehicleDef, type VehicleDef, type VehicleId } from './vehicles';
 
 export interface Controls {
@@ -95,7 +95,7 @@ export class Car {
     this.body.clear();
     this.wheels = [];
     this.turret.clear();
-    const build = id === 'kirschbock' ? buildKirschbock : id === 'duenenhai' ? buildDuenenhai : id === 'wuestenwolf' ? buildWuestenwolf : id === 'sandfloh' ? buildSandfloh : id === 'brummbaer' ? buildBrummbaer : id === 'zischer' ? buildZischer : buildRostbueffel;
+    const build = id === 'keilblitz' ? buildKeilblitz : id === 'kirschbock' ? buildKirschbock : id === 'duenenhai' ? buildDuenenhai : id === 'wuestenwolf' ? buildWuestenwolf : id === 'sandfloh' ? buildSandfloh : id === 'brummbaer' ? buildBrummbaer : id === 'zischer' ? buildZischer : buildRostbueffel;
     const res = build(this.body, d.color);
     this.wheels = res.wheels;
     this.turretZ = res.turretZ; this.turretY = res.turretY;

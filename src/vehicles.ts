@@ -1,6 +1,6 @@
 // Die vier Chassis aus dem Konzept (eigene Entwürfe). Der Rostbüffel ist gratis, die anderen gibt es im Shop.
 
-export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer' | 'wuestenwolf' | 'duenenhai' | 'kirschbock';
+export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer' | 'wuestenwolf' | 'duenenhai' | 'kirschbock' | 'keilblitz';
 
 export interface VehicleDef {
   id: VehicleId;
@@ -60,6 +60,11 @@ export const VEHICLES: VehicleDef[] = [
     id: 'kirschbock', name: 'Kirschbock', klasse: 'Kasten-Geländewagen', desc: 'Kantiger Luxus-Geländewagen in Hellrot mit silbernen Stoßstangen und Seitenschürzen. Kräftig, stabil und edel.',
     stars: { tempo: 4, panzerung: 4, masse: 4, sprung: 2, nitro: 3 },
     maxHp: 125, maxSpeed: 41, accel: 26, grip: 7.6, steer: 2.65, mass: 1.6, radius: 1.95, turboCharge: 1.1, jump: 10.5, airJumps: 0, nitro: { power: 1.85, top: 1.45, burn: 0.32 }, ramBonus: 1.3, color: 0xf0605a, price: 800, currency: 'silber',
+  },
+  {
+    id: 'keilblitz', name: 'Blaues Wunder', klasse: 'Elektro-Pickup', desc: 'Kantiger, blauer Elektro-Truck aus flachen Stahlplatten. Zieht sofort los, ist schwer gepanzert und rammt hart.',
+    stars: { tempo: 4, panzerung: 5, masse: 4, sprung: 2, nitro: 4 },
+    maxHp: 145, maxSpeed: 42, accel: 32, grip: 7.6, steer: 2.5, mass: 1.9, radius: 2.1, turboCharge: 1.2, jump: 10, airJumps: 0, nitro: { power: 2.1, top: 1.5, burn: 0.3 }, ramBonus: 1.4, color: 0x1f5fc4, price: 1200, currency: 'silber',
   },
 ];
 
