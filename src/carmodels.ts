@@ -1016,3 +1016,159 @@ export function buildKeilblitz(root: THREE.Group, color: number): ModelResult {
   }
   return { wheels: b.wheels, turretZ: -1.75, turretY: roofY(-1.75) + 0.05 };
 }
+
+// ---------- Frostkiste: weißer Eis-Kastenwagen (Step-Van) mit Verkaufsklappe und Kühlaggregat ----------
+export function buildFrostkiste(root: THREE.Group, color: number): ModelResult {
+  const b = new Builder(root);
+  const paint = M.gloss(color);
+  const pastel = M.gloss(0x67bfe6), pink = M.gloss(0xf08cb4), silver = M.silver();
+  const W = 2.3, wr = 0.5, wy = 0.5, fz = 1.75, rz = -1.65;
+  // hoher Kasten mit kurzer, schräger Schnauze
+  b.shell({ round: 0.25, z0: -2.7, z1: 2.55, bottom: 0.48, width: W, m: paint, bevel: 0.04,
+    arches: [[fz, wy, wr + 0.1], [rz, wy, wr + 0.1]],
+    top: [[2.6, 0.55], [2.6, 1.25], [2.45, 1.42], [1.75, 1.52], [1.32, 2.6], [1.15, 2.74], [-2.62, 2.78], [-2.7, 2.7]] });
+  b.liner(fz, wy, wr + 0.1, W - 0.1); b.liner(rz, wy, wr + 0.1, W - 0.1);
+  b.pane(1.72, 1.56, 1.34, 2.56, W - 0.3, 0.05);
+  // Fahrerhaus-Fenster und Schiebetür-Fuge
+  for (const s of [-1, 1]) {
+    b.sideGlass([[0.55, 1.6], [1.6, 1.6], [1.3, 2.48], [0.55, 2.48]], W - 0.04);
+    b.box(0.01, 1.9, 0.025, M.liner(), s * (W / 2 + 0.005), 1.5, 0.45);
+    b.mirror(s * (W / 2 + 0.04), 2.0, 1.45, M.dark());
+    // pastellblaue Zierstreifen rundum und rosa Wellenlinie darüber
+    b.box(0.02, 0.14, 5.1, pastel, s * (W / 2 + 0.01), 1.1, -0.05);
+    for (let i = 0; i < 8; i++) b.box(0.02, 0.07, 0.3, pink, s * (W / 2 + 0.012), 1.28 + (i % 2) * 0.06, -2.3 + i * 0.5);
+  }
+  // rechte Seite: große Verkaufsklappe mit Markise und Theke
+  const x = W / 2;
+  b.box(0.02, 0.85, 1.7, M.plastic(), x + 0.005, 1.95, -0.85);
+  b.sideGlass([[-1.62, 1.62], [-0.08, 1.62], [-0.08, 2.3], [-1.62, 2.3]], W + 0.02);
+  b.box(0.36, 0.05, 1.8, silver, x + 0.18, 1.5, -0.85);
+  const awning = b.box(0.7, 0.04, 1.9, pastel, x + 0.33, 2.5, -0.85);
+  awning.rotation.z = -0.35;
+  for (let i = 0; i < 5; i++) {
+    const stripe = b.box(0.71, 0.045, 0.16, M.cream(), x + 0.33, 2.505, -1.62 + i * 0.38);
+    stripe.rotation.z = -0.35;
+  }
+  // linke Seite: kleines Seitenfenster
+  b.sideGlass([[-1.3, 1.85], [-0.4, 1.85], [-0.4, 2.35], [-1.3, 2.35]], W + 0.02);
+  // Dach: Kühlaggregat mit Lüftungsrippen und ein großes Eis am Stiel als Werbeschild
+  b.rbox(1.2, 0.36, 0.85, 0.06, M.steel(), 0, 2.98, 0.4);
+  for (let i = 0; i < 6; i++) b.box(1.0, 0.02, 0.03, M.dark(), 0, 2.92 + i * 0.04, 0.83);
+  b.rbox(0.6, 0.95, 0.2, 0.18, pink, 0, 3.55, -1.9);
+  b.rbox(0.62, 0.35, 0.22, 0.12, M.cream(), 0, 3.85, -1.9);
+  b.box(0.1, 0.45, 0.08, M.wood(), 0, 2.95, -1.9);
+  // Front: Chromgrill, runde Scheinwerfer, dicke Stoßstange
+  b.box(1.1, 0.5, 0.05, M.plastic(), 0, 1.05, 2.62);
+  for (let i = 0; i < 4; i++) b.box(1.06, 0.04, 0.05, silver, 0, 0.88 + i * 0.12, 2.65);
+  for (const s of [-1, 1]) { b.roundLight(s * 0.8, 1.08, 2.62, 0.16, 1); b.box(0.2, 0.08, 0.05, M.amber(), s * 0.8, 0.82, 2.63); }
+  b.rbox(2.36, 0.28, 0.3, 0.07, silver, 0, 0.62, 2.62);
+  // Heck: zweiflügelige Tür, hohe Rückleuchten, Trittstufe
+  b.box(0.02, 1.9, 0.03, M.liner(), 0, 1.6, -2.71);
+  b.pane(-2.7, 1.9, -2.7, 2.45, W - 0.9, 0.03);
+  for (const s of [-1, 1]) { b.box(0.16, 0.55, 0.05, M.tail(), s * 1.0, 1.05, -2.72); b.box(0.06, 0.12, 0.08, silver, s * 0.12, 1.5, -2.74); }
+  b.rbox(2.3, 0.24, 0.32, 0.06, M.dark(), 0, 0.6, -2.72);
+  b.box(1.0, 0.05, 0.3, M.steel(), 0, 0.46, -2.85);
+  for (const s of [-1, 1]) {
+    b.wheel(s * 1.0, wy, fz, wr, 0.36, { front: true, spokes: 8, rim: silver });
+    b.wheel(s * 1.0, wy, rz, wr, 0.4, { front: false, spokes: 8, rim: silver });
+  }
+  return { wheels: b.wheels, turretZ: -0.6, turretY: 2.8 };
+}
+
+// ---------- Feuerfohlen: kurzer roter Muscle-Pickup mit Hutze, Überrollbügel und breiten Hinterreifen ----------
+export function buildFeuerfohlen(root: THREE.Group, color: number): ModelResult {
+  const b = new Builder(root);
+  const paint = M.gloss(color), chrome = M.chrome(), white = M.cream();
+  const W = 2.15, wf = 0.5, wrr = 0.56, fz = 1.45, rz = -1.35;
+  b.shell({ round: 0.4, z0: -2.25, z1: 2.3, bottom: 0.5, width: W, m: paint, bevel: 0.05,
+    arches: [[fz, wf, wf + 0.1], [rz, wrr, wrr + 0.1]],
+    top: [[2.38, 0.58], [2.38, 1.12], [2.2, 1.26], [0.75, 1.36], [0.25, 2.0], [-0.62, 2.03], [-0.78, 1.95], [-0.82, 1.42], [-2.2, 1.42], [-2.25, 0.62]] });
+  b.liner(fz, wf, wf + 0.1, W - 0.1); b.liner(rz, wrr, wrr + 0.1, W - 0.1);
+  b.pane(0.73, 1.4, 0.27, 1.96, W - 0.36, 0.05);
+  b.pane(-0.8, 1.48, -0.66, 1.94, W - 0.5, 0.04);
+  for (const s of [-1, 1]) {
+    b.sideGlass([[-0.6, 1.5], [0.6, 1.5], [0.24, 1.92], [-0.6, 1.92]], W - 0.04);
+    b.mirror(s * (W / 2 + 0.03), 1.6, 0.6, chrome);
+    b.box(0.01, 0.85, 0.025, M.liner(), s * (W / 2 + 0.005), 1.15, 0.7);
+    // Sidepipes unter den Türen
+    b.cyl(0.07, 1.7, chrome, s * (W / 2 + 0.08), 0.62, -0.05, 'z', 12);
+  }
+  // Ladefläche: dunkle Wanne, Überrollbügel mit Zusatzscheinwerfern
+  b.box(W - 0.3, 0.05, 1.3, M.liner(), 0, 1.4, -1.5);
+  for (const s of [-1, 1]) b.tube([s * 0.92, 1.42, -0.95], [s * 0.85, 2.15, -1.0], 0.05, M.dark());
+  b.tube([-0.85, 2.15, -1.0], [0.85, 2.15, -1.0], 0.05, M.dark());
+  for (const s of [-1, 1]) b.roundLight(s * 0.45, 2.27, -0.98, 0.1, 1);
+  // Haube: große Lufthutze und zwei weiße Rennstreifen über Haube und Dach
+  b.rbox(0.7, 0.18, 0.9, 0.05, paint, 0, 1.38, 1.55);
+  b.box(0.55, 0.1, 0.03, M.plastic(), 0, 1.42, 2.0);
+  for (const s of [-1, 1]) {
+    b.box(0.16, 0.02, 1.5, white, s * 0.2, 1.33, 1.5);
+    b.box(0.16, 0.02, 0.85, white, s * 0.2, 2.04, -0.2);
+  }
+  // Front: Chromstoßstange, eckige Scheinwerfer, schwarzer Grill
+  b.box(1.5, 0.36, 0.05, M.plastic(), 0, 0.98, 2.39);
+  for (let i = 0; i < 3; i++) b.box(1.46, 0.03, 0.05, chrome, 0, 0.88 + i * 0.1, 2.41);
+  for (const s of [-1, 1]) { b.box(0.3, 0.16, 0.05, M.head(), s * 0.88, 1.02, 2.39); b.box(0.32, 0.2, 0.03, chrome, s * 0.88, 1.02, 2.37); }
+  b.rbox(2.2, 0.24, 0.26, 0.08, chrome, 0, 0.66, 2.42);
+  // Heck
+  for (const s of [-1, 1]) b.box(0.3, 0.18, 0.05, M.tail(), s * 0.8, 1.2, -2.27);
+  b.rbox(2.2, 0.22, 0.24, 0.07, chrome, 0, 0.66, -2.28);
+  for (const s of [-1, 1]) {
+    b.wheel(s * 0.98, wf, fz, wf, 0.34, { front: true, offroad: true, spokes: 5, rim: chrome });
+    b.wheel(s * 1.0, wrr, rz, wrr, 0.46, { front: false, offroad: true, spokes: 5, rim: chrome });
+  }
+  return { wheels: b.wheels, turretZ: -1.55, turretY: 1.45 };
+}
+
+// ---------- Bergbulle: großer roter Gelände-SUV, hochgelegt, mit Monster-Reifen ----------
+export function buildBergbulle(root: THREE.Group, color: number): ModelResult {
+  const b = new Builder(root);
+  const paint = M.gloss(color), black = M.plastic(), chrome = M.chrome();
+  const W = 2.4, wr = 0.88, wy = 0.88, fz = 1.75, rz = -1.75, base = 1.25;
+  b.shell({ round: 0.35, z0: -2.6, z1: 2.6, bottom: base, width: W, m: paint, bevel: 0.05,
+    arches: [[fz, wy, wr + 0.08], [rz, wy, wr + 0.08]],
+    top: [[2.66, base + 0.05], [2.66, 2.0], [2.5, 2.1], [1.15, 2.18], [0.62, 2.98], [-2.45, 3.02], [-2.6, 2.9], [-2.62, base + 0.1]] });
+  b.pane(1.12, 2.24, 0.66, 2.92, W - 0.36, 0.05);
+  b.pane(-2.6, 2.3, -2.55, 2.82, W - 0.6, 0.03);
+  for (const s of [-1, 1]) {
+    b.sideGlass([[-0.25, 2.3], [0.95, 2.3], [0.6, 2.85], [-0.25, 2.85]], W - 0.04);
+    b.sideGlass([[-2.35, 2.3], [-0.38, 2.3], [-0.38, 2.85], [-2.35, 2.85]], W - 0.04);
+    b.mirror(s * (W / 2 + 0.03), 2.45, 0.95, black);
+    b.box(0.01, 1.2, 0.025, M.liner(), s * (W / 2 + 0.005), 1.95, -0.31);
+    // breite schwarze Kotflügelverbreiterungen über den riesigen Rädern
+    for (const z of [fz, rz]) {
+      const flare = b.add(new THREE.CylinderGeometry(wr + 0.18, wr + 0.18, 0.28, 20, 1, true, 0, Math.PI), black, s * (W / 2 + 0.06), wy, z);
+      flare.rotation.z = Math.PI / 2; flare.rotation.x = -Math.PI / 2;
+    }
+    // Trittbretter und sichtbare Federbeine (hochgelegt)
+    b.box(0.24, 0.06, 1.6, black, s * (W / 2 + 0.1), base - 0.05, 0);
+    b.suspension(s * 1.05, wy, fz, 0.45, base + 0.2);
+    b.suspension(s * 1.05, wy, rz, 0.45, base + 0.2);
+  }
+  // Rahmen und Achsen unter dem hochgelegten Aufbau
+  for (const s of [-1, 1]) b.box(0.14, 0.2, 4.6, M.dark(), s * 0.55, base - 0.2, 0);
+  for (const z of [fz, rz]) { b.cyl(0.11, 2.0, M.dark(), 0, wy, z, 'x', 12); b.cyl(0.26, 0.32, M.dark(), 0, wy, z, 'x', 14); }
+  // Dach: Gepäckträger mit LED-Lichtleiste
+  for (const s of [-1, 1]) b.box(0.05, 0.08, 2.8, M.dark(), s * 0.95, 3.1, -0.9);
+  for (let i = 0; i < 4; i++) b.box(1.95, 0.04, 0.05, M.dark(), 0, 3.14, -2.1 + i * 0.8);
+  b.box(1.7, 0.12, 0.12, black, 0, 3.12, 0.62);
+  for (let i = 0; i < 6; i++) b.box(0.22, 0.08, 0.03, M.head(), -0.65 + i * 0.26, 3.12, 0.69);
+  // Front: schwarzer Grill, Bullenfänger mit Seilwinde
+  b.box(1.5, 0.55, 0.05, black, 0, 1.75, 2.67);
+  for (let i = 0; i < 5; i++) b.box(0.05, 0.5, 0.06, chrome, -0.6 + i * 0.3, 1.75, 2.69);
+  for (const s of [-1, 1]) { b.box(0.32, 0.2, 0.05, M.head(), s * 0.92, 1.88, 2.67); b.box(0.2, 0.06, 0.05, M.amber(), s * 0.92, 1.68, 2.67); }
+  b.rbox(2.3, 0.3, 0.3, 0.06, M.dark(), 0, 1.25, 2.72);
+  b.tube([-0.8, 1.3, 2.9], [-0.7, 2.05, 2.86], 0.06, M.dark());
+  b.tube([0.8, 1.3, 2.9], [0.7, 2.05, 2.86], 0.06, M.dark());
+  b.tube([-0.7, 2.05, 2.86], [0.7, 2.05, 2.86], 0.06, M.dark());
+  b.cyl(0.14, 0.6, M.steel(), 0, 1.3, 2.92, 'x', 12);
+  // Heck: Reserverad auf der Klappe, Rückleuchten, Anhängerkupplung
+  for (const s of [-1, 1]) b.box(0.16, 0.5, 0.05, M.tail(), s * 1.05, 2.1, -2.62);
+  b.spare(0, 1.95, -2.86, 0.62, 0.36, 'z');
+  b.rbox(2.3, 0.26, 0.26, 0.06, M.dark(), 0, 1.25, -2.66);
+  for (const s of [-1, 1]) {
+    b.wheel(s * 1.12, wy, fz, wr, 0.62, { front: true, offroad: true, spokes: 6, rim: M.dark() });
+    b.wheel(s * 1.12, wy, rz, wr, 0.62, { front: false, offroad: true, spokes: 6, rim: M.dark() });
+  }
+  return { wheels: b.wheels, turretZ: -1.2, turretY: 3.05, travel: 0.25 };
+}

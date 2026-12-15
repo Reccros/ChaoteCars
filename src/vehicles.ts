@@ -1,6 +1,6 @@
 // Die vier Chassis aus dem Konzept (eigene Entwürfe). Der Rostbüffel ist gratis, die anderen gibt es im Shop.
 
-export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer' | 'wuestenwolf' | 'duenenhai' | 'kirschbock' | 'keilblitz';
+export type VehicleId = 'sandfloh' | 'rostbueffel' | 'brummbaer' | 'zischer' | 'wuestenwolf' | 'duenenhai' | 'kirschbock' | 'keilblitz' | 'frostkiste' | 'feuerfohlen' | 'bergbulle';
 
 export interface VehicleDef {
   id: VehicleId;
@@ -68,6 +68,21 @@ export const VEHICLES: VehicleDef[] = [
     id: 'keilblitz', name: 'Blaues Wunder', klasse: 'Elektro-Pickup', desc: 'Kantiger blauer Elektro-Truck. Zieht schneller los als jedes andere Auto und hat den längsten Nitro-Schub. Oben raus aber nur mittelschnell, schwer und sprungfaul.',
     stars: { tempo: 3, panzerung: 4, masse: 4, sprung: 1, nitro: 4 },
     maxHp: 145, maxSpeed: 40, accel: 44, grip: 7.6, steer: 2.4, mass: 1.9, radius: 2.1, turboCharge: 1.2, jump: 9, airJumps: 0, nitro: { power: 2.2, top: 1.4, burn: 0.22 }, ramBonus: 1.4, gears: 5, color: 0x1f5fc4, price: 1200, currency: 'silber',
+  },
+  {
+    id: 'frostkiste', name: 'Frostkiste', klasse: 'Eis-Kastenwagen', desc: 'Weißer Eiswagen mit Verkaufsklappe, Markise und Kühlaggregat auf dem Dach. Schwer wie ein Kühlschrank: viel Panzerung und harte Rammstöße, aber langsam, 4 Gänge und kaum Sprungkraft.',
+    stars: { tempo: 2, panzerung: 4, masse: 5, sprung: 1, nitro: 2 },
+    maxHp: 165, maxSpeed: 36, accel: 20, grip: 7.2, steer: 2.3, mass: 2.0, radius: 2.1, turboCharge: 1, jump: 8.5, airJumps: 0, nitro: { power: 2.1, top: 1.35, burn: 0.28 }, ramBonus: 1.7, gears: 4, color: 0xf2f2ee, price: 900, currency: 'silber',
+  },
+  {
+    id: 'feuerfohlen', name: 'Feuerfohlen', klasse: 'Muscle-Pickup', desc: 'Kurzer roter Pickup mit großer Lufthutze, Rennstreifen und breiten Hinterreifen. Spritzig und schnell, 6 Gänge und kräftiges Nitro. Dafür nur mittelmäßig gepanzert.',
+    stars: { tempo: 5, panzerung: 2, masse: 2, sprung: 3, nitro: 4 },
+    maxHp: 95, maxSpeed: 47, accel: 32, grip: 8.0, steer: 3.1, mass: 1.2, radius: 1.8, turboCharge: 1.5, jump: 11, airJumps: 0, nitro: { power: 2.3, top: 1.6, burn: 0.4 }, ramBonus: 1.0, gears: 6, color: 0xc8241e, price: 1500, currency: 'silber',
+  },
+  {
+    id: 'bergbulle', name: 'Bergbulle', klasse: 'Monster-Geländewagen', desc: 'Großer roter Gelände-SUV, hochgelegt auf riesigen Stollenreifen. Springt hoch, klettert jeden Hang hoch, hält viel aus und walzt beim Rammen alles platt. 5 Gänge.',
+    stars: { tempo: 3, panzerung: 5, masse: 5, sprung: 4, nitro: 3 },
+    maxHp: 190, maxSpeed: 41, accel: 26, grip: 7.8, steer: 2.4, mass: 2.1, radius: 2.2, turboCharge: 1, jump: 13, airJumps: 0, nitro: { power: 2, top: 1.45, burn: 0.3 }, ramBonus: 1.75, gears: 5, color: 0xb51f1a, price: 25, currency: 'gold',
   },
 ];
 
