@@ -253,49 +253,97 @@ export function towerShot(vol = 1) {
   tone('sine', 110, 45, 0.22, env(0.8 * vol, 0.001, 0.24));
 }
 
-/** Goldturm-Laser: kräftiges, fallendes Surren mit Bass und Hall */
-export function laserShot(vol = 1) {
-  if (!ctx || vol < 0.02) return;
-  const v = vol;
-  // scharfer Einsatz
-  noiseSrc(0.03).connect(filter('highpass', 4000)).connect(env(0.35 * v, 0.001, 0.03));
-  // Hauptton: Sägezahn rauscht von hoch nach tief durch ein mitlaufendes Bandpassfilter
-  const dist = distortion(3);
-  dist.connect(env(0.32 * v, 0.004, 0.32, 0, 0.7));
-  const bp = filter('bandpass', 3200, 420, 0.3, 3);
-  bp.connect(dist);
-  tone('sawtooth', 1500, 160, 0.3, bp);
-  tone('square', 760, 95, 0.28, env(0.07 * v, 0.003, 0.28));
-  // Bassdruck
-  tone('sine', 140, 48, 0.25, env(0.55 * v, 0.002, 0.26));
-  // leichtes Schimmern hinterher
-  tone('sine', 2400, 1800, 0.18, env(0.05 * v, 0.01, 0.18, 0.05, 0.8), 0.05);
+/** FM-Ton: Träger mit Modulator, dessen Stärke abklingt (metallisch-elektrischer Laserklang) */
+function fm(f0: number, f1: number, ratio: number, idx0: number, idx1: number, dur: number, out: AudioNode, delay = 0) {
+  const c = ctx!, t = now() + delay;
+  const car = c.createOscillator(), mod = c.createOscillator(), mg = c.createGain();
+  car.frequency.setValueAtTime(f0, t); car.frequency.exponentialRampToValueAtTime(Math.max(20, f1), t + dur);
+  mod.frequency.setValueAtTime(f0 * ratio, t); mod.frequency.exponentialRampToValueAtTime(Math.max(20, f1 * ratio), t + dur);
+  mg.gain.setValueAtTime(f0 * idx0, t); mg.gain.exponentialRampToValueAtTime(Math.max(1, f1 * idx1), t + dur);
+  mod.connect(mg).connect(car.frequency);
+  car.connect(out);
+  car.start(t); mod.start(t); car.stop(t + dur + 0.05); mod.stop(t + dur + 0.05);
 }
 
-/** Laser trifft das eigene Auto: Zischen, harter Blechschlag, dumpfer Wumms, Knistern */
+/** Raum-Echo: kurzes Ping-Pong mit Rückkopplung, für den Nachhall der Laser */
+function echo(time: number, fb: number, v: number): AudioNode {
+  const c = ctx!, inp = c.createGain(), d = c.createDelay(1), g = c.createGain(), lp = c.createBiquadFilter(), out = c.createGain();
+  d.delayTime.value = time; g.gain.value = fb; lp.type = 'lowpass'; lp.frequency.value = 2400; out.gain.value = v;
+  inp.connect(d).connect(lp).connect(g).connect(d);
+  lp.connect(out).connect(fxBus);
+  setTimeout(() => { try { inp.disconnect(); g.disconnect(); out.disconnect(); } catch { /* schon weg */ } }, 2500);
+  return inp;
+}
+
+/** Goldturm-Laser: kurzes Aufladen, dann ein schweres, elektrisches Zappen mit Bassdruck und Echo über die Wüste */
+export function laserShot(vol = 1) {
+  if (!ctx || vol < 0.02) return;
+  const v = vol, p = 0.92 + Math.random() * 0.16; // jeder Schuss etwas anders
+  // Aufladen: leises steigendes Sirren
+  tone('sine', 260 * p, 1900 * p, 0.11, env(0.06 * v, 0.09, 0.03));
+  const d0 = 0.1;
+  // Einsatz: scharfer Knack
+  noiseSrc(0.025, d0).connect(filter('highpass', 5000, 5000, 0.02, 0.7, d0)).connect(env(0.4 * v, 0.001, 0.025, d0));
+  // Kern: FM-Zappen von hoch nach tief, verzerrt, mit Echo
+  const dist = distortion(4);
+  const main = env(0.3 * v, 0.003, 0.42, d0, 0.6);
+  dist.connect(main);
+  main.connect(echo(0.13 + Math.random() * 0.05, 0.38, 0.5 * v));
+  fm(2200 * p, 140 * p, 1.5, 3.5, 0.6, 0.42, dist, d0);
+  // zweite, leicht verstimmte Stimme für Breite (Schwebung)
+  const bp = filter('bandpass', 2600 * p, 300, 0.38, 2.5, d0);
+  bp.connect(env(0.16 * v, 0.003, 0.38, d0, 0.5));
+  tone('sawtooth', 1210 * p, 118 * p, 0.38, bp, d0);
+  tone('sawtooth', 1190 * p, 112 * p, 0.38, bp, d0);
+  // Bassdruck und Luftverdrängung
+  tone('sine', 150, 42, 0.3, env(0.6 * v, 0.002, 0.32, d0));
+  noiseSrc(0.25, d0).connect(filter('lowpass', 900, 150, 0.25, 0.7, d0)).connect(env(0.22 * v, 0.004, 0.25, d0));
+  // Glitzern hinterher
+  fm(3400 * p, 2600 * p, 2.01, 1.2, 0.3, 0.3, env(0.035 * v, 0.02, 0.3, d0 + 0.06, 0.9), d0 + 0.06);
+}
+
+/** Laser trifft das eigene Auto: Plasma-Schlag, harter Blechschlag, Stromknistern, glühendes Brutzeln */
 export function laserHit(vol = 1) {
   if (!ctx || vol < 0.02) return;
   const v = vol;
-  tone('sine', 120, 38, 0.22, env(0.9 * v, 0.001, 0.25));
-  noiseSrc(0.05).connect(filter('highpass', 2000)).connect(env(0.55 * v, 0.001, 0.05));
-  metal(v * 1.3, 300 + Math.random() * 120, 0.45);
-  // Brutzeln des glühenden Blechs
-  noiseSrc(0.45).connect(filter('bandpass', 5200, 2200, 0.45, 1.4)).connect(env(0.3 * v, 0.01, 0.45, 0.02, 0.3));
-  for (let i = 0; i < 6; i++) {
-    const dl = 0.05 + Math.random() * 0.35;
-    noiseSrc(0.02, dl).connect(filter('highpass', 3500, 3500, 0.02, 0.7, dl)).connect(env(0.22 * v * Math.random(), 0.001, 0.02, dl));
+  // Schlag: Bass, Knall, Blech
+  tone('sine', 130, 34, 0.28, env(1.0 * v, 0.001, 0.3));
+  noiseSrc(0.05).connect(filter('highpass', 2000)).connect(env(0.6 * v, 0.001, 0.05));
+  metal(v * 1.3, 300 + Math.random() * 120, 0.5);
+  // Plasma: fallender FM-Ton, verzerrt
+  const dist = distortion(6);
+  dist.connect(env(0.22 * v, 0.001, 0.25, 0, 0.5));
+  fm(1600, 90, 0.7, 6, 1, 0.25, dist);
+  // Stromknistern: viele kurze, ungleichmäßige Funken
+  for (let i = 0; i < 12; i++) {
+    const dl = 0.02 + Math.random() * 0.5;
+    noiseSrc(0.015, dl).connect(filter('bandpass', 3000 + Math.random() * 4000, 3000, 0.015, 2, dl)).connect(env(0.28 * v * Math.random(), 0.001, 0.015, dl));
   }
-  const lp = filter('lowpass', 1800);
-  lp.connect(env(0.12 * v, 0.001, 0.12));
-  tone('sawtooth', 900, 120, 0.12, lp);
+  // Brummen der überladenen Elektrik, klingt aus
+  const hum = filter('lowpass', 700);
+  hum.connect(env(0.09 * v, 0.01, 0.6, 0.05));
+  tone('sawtooth', 100, 96, 0.6, hum, 0.05);
+  // Brutzeln des glühenden Blechs
+  noiseSrc(0.6).connect(filter('bandpass', 5200, 2000, 0.6, 1.4)).connect(env(0.28 * v, 0.02, 0.6, 0.03, 0.3));
 }
 
-/** Laser schlägt in Sand oder Deckung ein: kurzes Zischen mit dumpfem Puff */
+/** Laser schlägt in Sand oder Deckung ein: Plasma-Puff, Zischen, singender Abpraller, Sand rieselt */
 export function laserImpact(vol = 1) {
   if (!ctx || vol < 0.02) return;
-  noiseSrc(0.3).connect(filter('bandpass', 4200, 1400, 0.3, 1.2)).connect(env(0.28 * vol, 0.003, 0.3, 0, 0.3));
-  noiseSrc(0.15).connect(filter('lowpass', 600, 180, 0.12)).connect(env(0.35 * vol, 0.002, 0.14));
-  tone('sine', 95, 40, 0.15, env(0.35 * vol, 0.001, 0.16));
+  const v = vol;
+  tone('sine', 110, 36, 0.2, env(0.5 * v, 0.001, 0.22, 0, 0.3));
+  noiseSrc(0.12).connect(filter('lowpass', 1400, 200, 0.12)).connect(env(0.4 * v, 0.002, 0.13));
+  const dist = distortion(3);
+  dist.connect(env(0.12 * v, 0.001, 0.18, 0, 0.6));
+  fm(1300, 120, 1.3, 4, 0.5, 0.18, dist);
+  // Zischen des glühenden Flecks
+  noiseSrc(0.5).connect(filter('bandpass', 4800, 1600, 0.5, 1.2)).connect(env(0.22 * v, 0.01, 0.5, 0.02, 0.3));
+  // manchmal ein singender Abpraller
+  if (Math.random() < 0.45) tone('sine', 2600 + Math.random() * 800, 900, 0.35, env(0.05 * v, 0.005, 0.35, 0.03, 0.8), 0.03);
+  for (let i = 0; i < 5; i++) {
+    const dl = 0.05 + Math.random() * 0.3;
+    noiseSrc(0.012, dl).connect(filter('highpass', 4000, 4000, 0.012, 0.7, dl)).connect(env(0.15 * v * Math.random(), 0.001, 0.012, dl));
+  }
 }
 
 /** Treffer am Goldturm: schwerer Panzerstahl, tiefes Dröhnen mit Nachhall */
