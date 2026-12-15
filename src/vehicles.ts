@@ -45,8 +45,8 @@ export const VEHICLES: VehicleDef[] = [
   },
   {
     id: 'wuestenwolf', name: 'Wüstenwolf', klasse: 'Militär-Geländewagen', desc: 'Breiter Militär-Geländewagen mit durchgehendem Panzeraufbau in dunklem Waldtarn. Liegt satt auf der Piste und steckt viel weg.',
-    stars: { tempo: 4, panzerung: 4, masse: 4 },
-    maxHp: 135, maxSpeed: 40, accel: 26, grip: 8.2, steer: 2.6, mass: 1.8, radius: 2.0, turboCharge: 1.1, ramBonus: 1.35, color: 0x3a4829, price: 5, currency: 'gold',
+    stars: { tempo: 4, panzerung: 5, masse: 4 },
+    maxHp: 180, maxSpeed: 40, accel: 26, grip: 8.2, steer: 2.6, mass: 1.8, radius: 2.0, turboCharge: 1.1, ramBonus: 1.35, color: 0x3a4829, price: 5, currency: 'gold',
   },
   {
     id: 'duenenhai', name: 'Dünenhai', klasse: 'Langstrecken-Buggy', desc: 'Langer Radstand, riesiger Federweg. Fliegt über Dünen und landet weich.',
