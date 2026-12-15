@@ -1,7 +1,8 @@
 import './style.css';
 import * as THREE from 'three';
 import { Game, type PlayerInput } from './game';
-import { Hud, type MenuPage } from './hud';
+import { Hud, type MenuPage, type ShopTab } from './hud';
+import { DECAL_PRICE, PAINT_PRICE, TUNE_PRICE, emptyTune, type DecalId, type TunePart } from './tuning';
 import { heightAt, rayTerrain } from './arena';
 import { loadSave, resetSave, storeSave } from './save';
 import { grenadeDef, type GrenadeId } from './grenades';
@@ -253,7 +254,7 @@ function startTutorial() {
   tips.forEach((t, i) => setTimeout(() => hud.fritz(t, 5.5), i * 6000));
 }
 
-const SHOP_TABS = ['autos', 'waffen', 'munition'] as const;
+const SHOP_TABS = ['autos', 'tuning', 'waffen', 'munition'] as const;
 
 /** Controller jedes Bild abfragen: Knöpfe im Spiel und Bedienung der Menüs */
 function padTick(dt: number) {
@@ -391,7 +392,7 @@ function cycleAmmo() {
   }
 }
 
-let shopTab: 'autos' | 'waffen' | 'munition' = 'autos';
+let shopTab: ShopTab = 'autos';
 /** Shop neu aufbauen, Scrollposition bleibt erhalten */
 function showShop() {
   const scrollers = [hud.overlay, ...hud.overlay.querySelectorAll<HTMLElement>('.shoppage, .cards')];
@@ -424,6 +425,7 @@ hud.overlay.addEventListener('click', (e) => {
       save.vehicle = buyCar;
       storeSave(save);
       game.player.setVehicle(buyCar);
+      game.player.setTune(save.tuning[buyCar]);
       game.player.hp = game.player.maxHp;
       sfx.buy();
       hud.fritz(`${v.name} gekauft! Steht schon vollgetankt bereit.`, 3);
@@ -435,6 +437,7 @@ hud.overlay.addEventListener('click', (e) => {
         resetSave(save);
         game.player.setPlates(save.plates);
         game.player.setVehicle(save.vehicle);
+        game.player.setTune(save.tuning[save.vehicle]);
         game.player.setWeapon(null);
         showShop();
       }
@@ -470,6 +473,34 @@ hud.overlay.addEventListener('click', (e) => {
       storeSave(save);
       sfx.buy();
       hud.fritz(`${g.pack} ${g.name}n eingepackt! Werfen mit ${g.key}.`, 2.5);
+      showShop();
+      return;
+    }
+    if (el.dataset.tunepart || el.dataset.paint !== undefined || el.dataset.decal !== undefined) {
+      const t = (save.tuning[save.vehicle] ??= emptyTune());
+      if (el.dataset.tunepart) {
+        const part = el.dataset.tunepart as TunePart, lv = t[part];
+        const pr = TUNE_PRICE[lv];
+        if (!pr || (pr.currency === 'gold' ? save.gold : save.silber) < pr.n) return;
+        if (pr.currency === 'gold') save.gold -= pr.n; else save.silber -= pr.n;
+        t[part] = lv + 1;
+        hud.fritz(`${part === 'motor' ? 'Motor' : part === 'reifen' ? 'Reifen' : 'Federung'} auf Stufe ${lv + 1}! Die Werkstatt hat ganze Arbeit geleistet.`, 2.5);
+      } else if (el.dataset.paint !== undefined) {
+        const c = el.dataset.paint === '' ? null : Number(el.dataset.paint);
+        if (c === t.color) return;
+        if (c !== null) { if (save.silber < PAINT_PRICE) return; save.silber -= PAINT_PRICE; }
+        t.color = c;
+        hud.fritz(c === null ? 'Zurück zum Werkslack.' : 'Frisch lackiert! Riecht noch nach Lösungsmittel.', 2);
+      } else {
+        const dcl = el.dataset.decal === '' ? null : el.dataset.decal as DecalId;
+        if (dcl === t.decal) return;
+        if (dcl !== null) { if (save.silber < DECAL_PRICE) return; save.silber -= DECAL_PRICE; }
+        t.decal = dcl;
+        hud.fritz(dcl === null ? 'Aufkleber abgezogen.' : 'Aufkleber sitzt! Sieht schnell aus.', 2);
+      }
+      game.player.setTune(t);
+      storeSave(save);
+      sfx.buy();
       showShop();
       return;
     }
@@ -524,6 +555,7 @@ hud.overlay.addEventListener('click', (e) => {
       save.vehicle = car;
       storeSave(save);
       game.player.setVehicle(car);
+      game.player.setTune(save.tuning[car]);
       game.player.hp = game.player.maxHp;
       hud.fritz(`${vehicleDef(car).name} steht bereit!`, 2.5);
       showShop();

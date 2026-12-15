@@ -103,6 +103,7 @@ export class Game {
     this.player = new Car('Du', true, scene, save.vehicle);
     this.player.setWeapon(save.equipped);
     this.player.setPlates(save.plates);
+    this.player.setTune(save.tuning[save.vehicle]);
     this.player.hp = this.player.maxHp;
     this.cars.push(this.player);
     // KI-Laster: fährt herum und sammelt Kisten

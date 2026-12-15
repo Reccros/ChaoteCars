@@ -1,6 +1,7 @@
 import { AMMO, WEAPONS, emptyAmmo, weaponDef, type AmmoId, type AmmoStock, type WeaponId, type WeaponKind } from './weapons';
 import { emptyGrenades, type GrenadeStock } from './grenades';
 import { emptyPlates, type PlateStock } from './plates';
+import type { TuneStock } from './tuning';
 import { VEHICLES, type VehicleId } from './vehicles';
 
 // Spielstand (Währungen und gekaufte Waffen) bleibt im Browser gespeichert.
@@ -19,12 +20,13 @@ export interface SaveData {
   wv: number;       // Version der Waffenliste (2 = Silber- und Gold-Versionen)
   grenades: GrenadeStock; // Rauch- und Blendgranaten
   nitro: number;    // Nitro-Schübe auf Lager
+  tuning: TuneStock; // Tuning je Auto
   xp: number;       // gesammelte Erfahrungspunkte (Level siehe level.ts)
   plates: PlateStock; // angeschraubte Panzerplatten (Silber = Stahl, Gold = Verbund), zusammen höchstens 10
 }
 
 const KEY = 'blechbrand-save-v1';
-const fresh = (): SaveData => ({ silber: 150, gold: 0, owned: [], equipped: null, towers: 0, vehicle: 'rostbueffel', ownedCars: ['rostbueffel'], bestLap: null, ammo: emptyAmmo(), ammoSel: 'standard', wv: 2, grenades: emptyGrenades(), nitro: 3, plates: emptyPlates(), xp: 0 });
+const fresh = (): SaveData => ({ silber: 150, gold: 0, owned: [], equipped: null, towers: 0, vehicle: 'rostbueffel', ownedCars: ['rostbueffel'], bestLap: null, ammo: emptyAmmo(), ammoSel: 'standard', wv: 2, grenades: emptyGrenades(), nitro: 3, plates: emptyPlates(), xp: 0, tuning: {} });
 
 export function loadSave(): SaveData {
   try {

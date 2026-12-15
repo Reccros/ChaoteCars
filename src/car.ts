@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { MAX_PLATES, emptyPlates, plateAccelMul, plateHp, plateLoad, plateSpeedMul, type PlateStock } from './plates';
 import { buildPlate } from './items3d';
+import { decalCanvas, emptyTune, tuneMul, type Tune } from './tuning';
 import { clamp, mesh, toon } from './render';
 import { HALF, MAX_SLOPE, gradAt, heightAt } from './arena';
 import { weaponDef, type WeaponId } from './weapons';
@@ -141,22 +142,37 @@ export class Car {
     this.updatePlateVisual();
   }
 
+  /** Tuning dieses Autos (Motor, Reifen, Federung, Lack, Aufkleber) */
+  tune: Tune = emptyTune();
+  private tm = tuneMul(undefined);
+  setTune(t: Tune | undefined) {
+    this.tune = { ...emptyTune(), ...t };
+    this.tm = tuneMul(this.tune);
+    this.updateLook();
+  }
+  updatePlateVisual() { this.updateLook(); }
+
   /**
-   * Platten sichtbar an die Karosserie schrauben: Strahlen von außen suchen die Blechfläche an festen Plätzen
-   * (Seiten, Bug, Heck), dort wird die Platte flach aufgesetzt. Gold-Platten zuerst. Bei 10 Gold-Platten glänzt der Lack golden.
+   * Aussehen nach Platten und Tuning: Platten werden an feste Plätze (Seiten, Bug, Heck) auf die Blechfläche
+   * geschraubt, die ein Strahl von außen findet. Gold-Platten zuerst. Bei 10 Gold-Platten glänzt der Lack golden,
+   * sonst gilt die gekaufte Lackfarbe. Aufkleber sitzen auf beiden Seiten (Rennstreifen oben über Haube und Dach).
    */
-  updatePlateVisual() {
+  updateLook() {
     this.plateGroup.removeFromParent();
     this.plateGroup = new THREE.Group();
     const goldAll = this.plates.gold >= MAX_PLATES;
+    const color = this.tune.color;
     this.body.traverse((o) => {
       const m = o as THREE.Mesh;
       if (!m.isMesh) return;
       if (m.userData.origMat) { m.material = m.userData.origMat; delete m.userData.origMat; }
-      if (goldAll && !Array.isArray(m.material) && paintMats.has(m.material)) { m.userData.origMat = m.material; m.material = goldPaint(); }
+      if (Array.isArray(m.material) || !paintMats.has(m.material)) return;
+      if (goldAll) { m.userData.origMat = m.material; m.material = goldPaint(); }
+      else if (color !== null) { m.userData.origMat = m.material; m.material = M.paint(color); }
     });
     const kinds: ('gold' | 'silber')[] = [...Array(this.plates.gold).fill('gold'), ...Array(this.plates.silber).fill('silber')].slice(0, MAX_PLATES);
-    if (!kinds.length) return;
+    const decal = this.tune.decal;
+    if (!kinds.length && !decal) return;
     this.group.updateWorldMatrix(true, true);
     const skip = new Set<THREE.Object3D>();
     for (const w of this.wheels) w.steer.traverse((o) => skip.add(o));
@@ -172,7 +188,7 @@ export class Car {
       if (!m.geometry.boundingBox) m.geometry.computeBoundingBox();
       tmp.copy(m.geometry.boundingBox!).applyMatrix4(rel.multiplyMatrices(inv, m.matrixWorld));
       box.union(tmp);
-      // dünne Teile (Rohre, Schnorchel, Antennen) taugen nicht als Fläche für eine Platte
+      // dünne Teile (Rohre, Schnorchel, Antennen) taugen nicht als Fläche
       const sz = tmp.getSize(new THREE.Vector3()), dims = [sz.x, sz.y, sz.z].sort((a, b) => a - b);
       if (dims[1] > 0.35) targets.push(m);
     });
@@ -181,39 +197,81 @@ export class Car {
     const hl = (box.max.z - box.min.z) / 2, hw = (box.max.x - box.min.x) / 2;
     const yMid = box.min.y + (box.max.y - box.min.y) * 0.4;
     const yLow = box.min.y + (box.max.y - box.min.y) * 0.32;
-    // Plätze: [Ursprung x, y, z, Richtung x, z, Breite, Höhe]
+    const ray = new THREE.Raycaster();
+    const o = new THREE.Vector3(), d = new THREE.Vector3();
+    const nm = new THREE.Matrix3();
+    /** Strahl im Auto-Raum, gibt Punkt und Flächennormale im Auto-Raum zurück */
+    const cast = (ox: number, oy: number, oz: number, dx: number, dy: number, dz: number) => {
+      o.set(ox, oy, oz).applyMatrix4(this.body.matrixWorld);
+      d.set(dx, dy, dz).transformDirection(this.body.matrixWorld);
+      ray.set(o, d);
+      const hit = ray.intersectObjects(targets, false)[0];
+      if (!hit || !hit.face) return null;
+      const p = this.body.worldToLocal(hit.point.clone());
+      nm.getNormalMatrix(rel.multiplyMatrices(inv, hit.object.matrixWorld));
+      const n = hit.face.normal.clone().applyMatrix3(nm).normalize();
+      return { p, n };
+    };
+    const Z = new THREE.Vector3(0, 0, 1);
+    this.body.add(this.plateGroup);
+
+    // Platten: [Ursprung x, y, z, Richtung x, z, Breite, Höhe]
     const side = (s: number, k: number): number[] => [cx + s * (hw + 3), yMid, cz + k * hl, -s, 0, Math.min(1.0, hl * 0.5), 0.5];
     const end = (s: number, x: number): number[] => [cx + x * hw, yLow, cz + s * (hl + 3), 0, -s, Math.min(0.62, hw * 0.55), 0.38];
     const slots = [side(-1, 0), side(1, 0), side(-1, -0.42), side(1, -0.42), end(1, -0.35), end(1, 0.35), end(-1, -0.35), end(-1, 0.35), side(-1, 0.42), side(1, 0.42)];
-    const ray = new THREE.Raycaster();
-    const o = new THREE.Vector3(), d = new THREE.Vector3(), n = new THREE.Vector3();
-    const nm = new THREE.Matrix3();
-    const Z = new THREE.Vector3(0, 0, 1);
-    this.body.add(this.plateGroup);
     kinds.forEach((kind, i) => {
       const [ox, oy, oz, dx, dz, w, h] = slots[i];
-      o.set(ox, oy, oz).applyMatrix4(this.body.matrixWorld);
-      d.set(dx, 0, dz).transformDirection(this.body.matrixWorld);
-      ray.set(o, d);
-      const hit = ray.intersectObjects(targets, false)[0];
-      let px: number, py: number, pz: number;
-      if (hit && hit.face) {
-        const p = this.body.worldToLocal(hit.point.clone());
-        nm.getNormalMatrix(rel.multiplyMatrices(inv, hit.object.matrixWorld));
-        n.copy(hit.face.normal).applyMatrix3(nm).normalize();
-        // fast senkrechte Fläche erzwingen, damit die Platte nicht auf dem Dach liegt
-        n.y *= 0.3; n.normalize();
+      const hit = cast(ox, oy, oz, dx, 0, dz);
+      const n = new THREE.Vector3(), p = new THREE.Vector3();
+      if (hit) {
+        n.copy(hit.n); n.y *= 0.3; n.normalize(); // fast senkrecht, damit die Platte nicht aufs Dach kippt
         if (n.x * dx + n.z * dz > -0.2) n.set(-dx, 0, -dz);
-        px = p.x; py = p.y; pz = p.z;
+        p.copy(hit.p);
       } else {
         n.set(-dx, 0, -dz);
-        px = dx ? cx - dx * hw : ox; py = oy; pz = dz ? cz - dz * hl : oz;
+        p.set(dx ? cx - dx * hw : ox, oy, dz ? cz - dz * hl : oz);
       }
       const plate = buildPlate(kind, w, h);
       plate.quaternion.setFromUnitVectors(Z, n);
-      plate.position.set(px + n.x * 0.005, py + n.y * 0.005, pz + n.z * 0.005);
+      plate.position.copy(p).addScaledVector(n, 0.005);
       this.plateGroup.add(plate);
     });
+
+    // Aufkleber
+    if (decal) {
+      const tex = new THREE.CanvasTexture(decalCanvas(decal));
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = 4;
+      const mat = new THREE.MeshStandardMaterial({ map: tex, transparent: true, alphaTest: 0.05, roughness: 0.45, metalness: 0.1, polygonOffset: true, polygonOffsetFactor: -4, depthWrite: false });
+      const place = (p: THREE.Vector3, n: THREE.Vector3, w: number, h: number, flip: boolean, up?: THREE.Vector3) => {
+        const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
+        // Ebene: Vorderseite zeigt nach n, „rechts“ im Bild zeigt nach vorn (+z) bzw. nach up
+        const right = up ?? new THREE.Vector3(0, 0, flip ? -1 : 1);
+        const yAxis = new THREE.Vector3().crossVectors(n, right).normalize();
+        const xAxis = new THREE.Vector3().crossVectors(yAxis, n).normalize();
+        m.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xAxis, yAxis, n));
+        m.position.copy(p).addScaledVector(n, 0.02);
+        this.plateGroup.add(m);
+      };
+      if (decal === 'streifen') {
+        // längs über Haube und Dach: mehrere Stücke, jedes auf seine Fläche gelegt
+        for (let k = -0.9; k <= 0.9; k += 0.3) {
+          const hit = cast(cx, box.max.y + 3, cz + k * hl, 0, -1, 0);
+          if (!hit || hit.n.y < 0.5) continue;
+          place(hit.p, hit.n, hl * 0.32, 0.9, false, new THREE.Vector3(0, 0, 1));
+        }
+      } else {
+        // auf beide Türen, vorn zeigt jeweils nach vorne (links gespiegelt)
+        for (const s of [-1, 1]) {
+          const hit = cast(cx + s * (hw + 3), box.min.y + (box.max.y - box.min.y) * 0.45, cz + 0.05 * hl, -s, 0, 0);
+          if (!hit) continue;
+          const n = hit.n.clone(); n.y *= 0.3; n.normalize();
+          if (n.x * s < 0.2) n.set(s, 0, 0);
+          const w = Math.min(2.2, hl * 0.9);
+          place(hit.p, n, w, w / 2, s < 0);
+        }
+      }
+    }
   }
 
   /** Chassis wechseln: Werte übernehmen und Modell neu bauen */
@@ -345,13 +403,14 @@ export class Car {
     const c = this.flipped ? NO_CTL : this.ctl;
     const d = this.def;
     const spMul = plateSpeedMul(this.plates);
-    let grip = d.grip, drag = 0.25, accel = d.accel * plateAccelMul(this.plates), maxSpeed = d.maxSpeed * spMul, steerRate = d.steer;
+    const tm = this.tm;
+    let grip = d.grip * tm.grip, drag = 0.25, accel = d.accel * plateAccelMul(this.plates) * tm.accel, maxSpeed = d.maxSpeed * spMul * tm.speed, steerRate = d.steer * tm.steer;
     this.drifting = c.drift && this.grounded;
     if (this.drifting) { grip *= 0.22; steerRate *= 1.35; }
     // Nitro: ein gezündeter Schub läuft von selbst durch (Dauer je nach Auto) und gibt Vollgas
     this.boosting = this.turbo > 0;
     if (this.boosting) {
-      accel *= d.nitro.power; maxSpeed = d.maxSpeed * spMul * d.nitro.top;
+      accel *= d.nitro.power; maxSpeed = d.maxSpeed * spMul * tm.speed * d.nitro.top;
       this.turbo = Math.max(0, this.turbo - dt / nitroTime(d));
     }
     const throttle = this.boosting ? 1 : c.throttle;
@@ -418,11 +477,12 @@ export class Car {
     {
       const [sx, sz] = gradAt(this.x, this.z);
       const slope = Math.hypot(sx, sz);
-      if (slope > MAX_SLOPE) {
+      const maxSlope = MAX_SLOPE * this.tm.slope;
+      if (slope > maxSlope) {
         const nx = sx / slope, nz = sz / slope;
         const up = this.vx * nx + this.vz * nz;
         if (up > 0) { this.vx -= up * nx * 1.3; this.vz -= up * nz * 1.3; }
-        const push = (slope - MAX_SLOPE) * 6 * dt;
+        const push = (slope - maxSlope) * 6 * dt;
         this.x -= nx * push; this.z -= nz * push;
       }
     }
@@ -435,14 +495,14 @@ export class Car {
     if (this.grounded) this.airJumpsLeft = d.airJumps;
     if (c.jump && !this.jumpHeld && this.jumpCd <= 0) {
       if (this.grounded) {
-        this.vy = Math.max(this.vy, 0) + d.jump;
+        this.vy = Math.max(this.vy, 0) + d.jump * this.tm.jump;
         this.grounded = false;
         this.jumped = true;
         this.jumpCd = JUMP_CD;
       } else if (this.airJumpsLeft > 0) {
         // Doppelsprung (nur leichte Buggys)
         this.airJumpsLeft--;
-        this.vy = Math.max(this.vy, 0) + d.jump * 0.8;
+        this.vy = Math.max(this.vy, 0) + d.jump * this.tm.jump * 0.8;
         this.jumped = true;
         this.jumpCd = 0.2;
       }

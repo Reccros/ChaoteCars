@@ -9,11 +9,13 @@ import type { RemoteCar } from './remotes';
 import { NITRO_PACKS, VEHICLES } from './vehicles';
 import { Chat } from './chat';
 import { levelOf } from './level';
+import { DECALS, DECAL_PRICE, PAINTS, PAINT_PRICE, TUNE_PARTS, TUNE_PRICE, decalCanvas, emptyTune } from './tuning';
 import { MAX_PLATES, PLATES, plateAccelMul, plateHp, plateLoad, plateSpeedMul } from './plates';
 import { REPAIR_COOLDOWN } from './nanobots';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
+export type ShopTab = 'autos' | 'tuning' | 'waffen' | 'munition';
 export type MenuPage = 'main' | 'optionen' | 'freunde' | 'steuerung' | 'hilfe';
 
 export class Hud {
@@ -508,7 +510,7 @@ export class Hud {
   }
 
   /** Eigene Shop-Seite mit den Reitern Autos, Waffen und Munition */
-  showShop(save: SaveData, tab: 'autos' | 'waffen' | 'munition', thumbs: Thumbs) {
+  showShop(save: SaveData, tab: ShopTab, thumbs: Thumbs) {
     const coin = (cur: 'silber' | 'gold', n: number) => `<span class="coin ${cur}">${n} ${cur === 'gold' ? 'Gold' : 'Silber'}</span>`;
     const pic = (url?: string) => url ? `<img src="${url}" alt="">` : '<div class="thumbwait">Bild wird gebaut…</div>';
     const bar = (label: string, n: number) => `<div class="stat"><span>${label}</span><i><b style="width:${n * 20}%"></b></i></div>`;
@@ -545,6 +547,30 @@ export class Hud {
             <span class="packs"><button data-dropplate="${d.id}" ${pl[d.id] > 0 ? '' : 'disabled'}>Abbauen${back > 0 ? ` (+${back})` : ''}</button>
             <button data-buyplate="${d.id}" ${afford && total < MAX_PLATES ? '' : 'disabled'}>+1 · ${coin(d.currency, d.price)}</button></span></div></div></div>`;
       }).join('');
+    } else if (tab === 'tuning') {
+      const v = VEHICLES.find((x) => x.id === save.vehicle)!;
+      const t = { ...emptyTune(), ...save.tuning[save.vehicle] };
+      const parts = TUNE_PARTS.map((pt) => {
+        const lv = t[pt.id], pr = TUNE_PRICE[lv];
+        const afford = pr && (pr.currency === 'gold' ? save.gold : save.silber) >= pr.n;
+        const pips = [0, 1, 2].map((i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
+        return `<div class="tune-row"><div class="tname"><b>${pt.name}</b><small>${pt.desc}</small>
+            <small class="tlvl">${lv ? `Stufe ${lv}: ${pt.levels[lv - 1]}` : 'Serie'}</small></div>
+          <span class="pips">${pips}</span>
+          ${pr ? `<button data-tunepart="${pt.id}" ${afford ? '' : 'disabled'}>Stufe ${lv + 1} · ${coin(pr.currency, pr.n)}</button>` : '<span class="tag">voll ausgebaut</span>'}</div>`;
+      }).join('');
+      const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
+      const paints = `<button data-paint="" class="swatch factory ${t.color === null ? 'on' : ''}" title="Werkslack">Werk</button>` +
+        PAINTS.map((p) => `<button data-paint="${p.color}" class="swatch ${t.color === p.color ? 'on' : ''}" title="${p.name}" style="background:${hex(p.color)}" ${t.color !== p.color && save.silber < PAINT_PRICE ? 'disabled' : ''}></button>`).join('');
+      const decals = `<button data-decal="" class="decal ${t.decal === null ? 'on' : ''}">ohne</button>` +
+        DECALS.map((d) => `<button data-decal="${d.id}" class="decal ${t.decal === d.id ? 'on' : ''}" ${t.decal !== d.id && save.silber < DECAL_PRICE ? 'disabled' : ''}><img src="${decalCanvas(d.id).toDataURL()}" alt=""><span>${d.name}</span></button>`).join('');
+      cards = `<div class="card tune-card">${pic(thumbs.cars[v.id])}
+          <div class="body"><h4>${v.name} <small>Tuning gilt nur für dieses Auto</small></h4>${parts}</div></div>
+        <div class="card tune-card"><div class="body"><h4>Lackierung <small>je ${coin('silber', PAINT_PRICE)}</small></h4>
+          <div class="swatches">${paints}</div>
+          <h4>Aufkleber <small>je ${coin('silber', DECAL_PRICE)}</small></h4>
+          <div class="decals">${decals}</div>
+          <p class="muted">Bei 10 Gold-Platten glänzt das Auto immer golden.</p></div></div>`;
     } else if (tab === 'munition') {
       const sorts = AMMO.map((a) => `<button data-ammosel="${a.id}" class="${save.ammoSel === a.id ? 'on' : ''}">${a.short}</button>`).join('');
       cards = `<div class="ammo-intro">Jede Waffe braucht Munition, und es gibt sie immer in zwei Ausführungen: <b>Silber-Munition</b> für Silber und die viel stärkere <b>Gold-Munition</b> für Gold.
@@ -601,6 +627,7 @@ export class Hud {
         </header>
         <nav>
           <button data-tab="autos" class="${tab === 'autos' ? 'on' : ''}">Autos</button>
+          <button data-tab="tuning" class="${tab === 'tuning' ? 'on' : ''}">Tuning</button>
           <button data-tab="waffen" class="${tab === 'waffen' ? 'on' : ''}">Waffen</button>
           <button data-tab="munition" class="${tab === 'munition' ? 'on' : ''}">Munition</button>
         </nav>

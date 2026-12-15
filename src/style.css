@@ -341,3 +341,19 @@ body.pad, body.pad * { cursor: none !important; }
 .menupage { max-height: 92vh; overflow-y: auto; }
 #overlay.page ~ #ranks { display: none !important; }
 body.playing #game { cursor: none; }
+
+/* ---------- Tuning ---------- */
+.shoppage .tune-card { grid-column: span 2; }
+.shoppage .tune-row { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-bottom: 1px solid #4a3a2c; }
+.shoppage .tune-row .tname { flex: 1; display: flex; flex-direction: column; gap: 2px; }
+.shoppage .tune-row .tname small { color: #b8a88c; font-size: 12px; }
+.shoppage .tune-row .tname .tlvl { color: #f0c060; }
+.shoppage .pips { display: flex; gap: 4px; }
+.shoppage .pips i { width: 16px; height: 16px; border-radius: 3px; background: #3a2e24; border: 2px solid #1e140c; }
+.shoppage .pips i.on { background: linear-gradient(#ffd46a, #e2a33a); }
+.shoppage .swatches, .shoppage .decals { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0 14px; }
+.shoppage button.swatch { width: 44px; height: 44px; padding: 0; border-radius: 50%; }
+.shoppage button.swatch.factory { width: auto; border-radius: 22px; padding: 0 12px; background: #8a7a62; }
+.shoppage button.swatch.on, .shoppage button.decal.on { outline: 3px solid #ffe27a; outline-offset: 2px; }
+.shoppage button.decal { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 4px 8px; background: #5a4a3a; color: #f1e4c8; font-size: 12px; }
+.shoppage button.decal img { width: 96px; height: 48px; aspect-ratio: auto; background: #8a7a62; border-radius: 3px; }
