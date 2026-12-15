@@ -39,7 +39,7 @@ export const VEHICLES: VehicleDef[] = [
   {
     id: 'brummbaer', name: 'Brummbär', klasse: 'Lastwagen', desc: 'Langsam und träge, aber ein Panzer auf Rädern.',
     stars: { tempo: 2, panzerung: 5, masse: 5, sprung: 1, nitro: 2 },
-    maxHp: 160, maxSpeed: 31, accel: 18, grip: 8, steer: 2.2, mass: 2.2, radius: 2.1, turboCharge: 0.9, jump: 8.5, airJumps: 0, nitro: { power: 2.3, top: 1.3, burn: 0.22 }, ramBonus: 1.5, color: 0x5d6e3a, price: 4, currency: 'gold',
+    maxHp: 160, maxSpeed: 31, accel: 18, grip: 8, steer: 2.2, mass: 2.2, radius: 2.1, turboCharge: 0.9, jump: 8.5, airJumps: 0, nitro: { power: 2.3, top: 1.3, burn: 0.22 }, ramBonus: 1.5, color: 0x5d6e3a, price: 8, currency: 'gold',
   },
   {
     id: 'zischer', name: 'Zischer', klasse: 'Sportcoupé', desc: 'Schnell und wendig. Stärkstes Nitro, lädt doppelt so schnell.',
@@ -49,12 +49,12 @@ export const VEHICLES: VehicleDef[] = [
   {
     id: 'wuestenwolf', name: 'Wüstenwolf', klasse: 'Militär-Geländewagen', desc: 'Breiter Militär-Geländewagen mit durchgehendem Panzeraufbau in dunklem Waldtarn. Liegt satt auf der Piste und steckt viel weg.',
     stars: { tempo: 4, panzerung: 5, masse: 4, sprung: 2, nitro: 3 },
-    maxHp: 180, maxSpeed: 40, accel: 26, grip: 8.2, steer: 2.6, mass: 1.8, radius: 2.0, turboCharge: 1.1, jump: 10, airJumps: 0, nitro: { power: 2, top: 1.45, burn: 0.3 }, ramBonus: 1.35, color: 0x3a4829, price: 5, currency: 'gold',
+    maxHp: 180, maxSpeed: 40, accel: 26, grip: 8.2, steer: 2.6, mass: 1.8, radius: 2.0, turboCharge: 1.1, jump: 10, airJumps: 0, nitro: { power: 2, top: 1.45, burn: 0.3 }, ramBonus: 1.35, color: 0x3a4829, price: 10, currency: 'gold',
   },
   {
-    id: 'duenenhai', name: 'Dünenhai', klasse: 'Langstrecken-Buggy', desc: 'Langer Radstand, riesiger Federweg. Fliegt über Dünen und landet weich.',
-    stars: { tempo: 5, panzerung: 3, masse: 2, sprung: 4, nitro: 4 },
-    maxHp: 90, maxSpeed: 49, accel: 28, grip: 6.8, steer: 2.75, mass: 1.1, radius: 1.9, turboCharge: 1.3, jump: 12.5, airJumps: 0, nitro: { power: 1.9, top: 1.55, burn: 0.36 }, ramBonus: 0.9, color: 0x2f6f8f, price: 650, currency: 'silber',
+    id: 'duenenhai', name: 'Dünenhai', klasse: 'Schwarzer Top-Buggy', desc: 'Pechschwarzer Langstrecken-Buggy mit Rohrkäfig und Langhub-Federung. Federt jede Landung weg und steckt mehr ein als jedes andere Auto.',
+    stars: { tempo: 5, panzerung: 5, masse: 3, sprung: 4, nitro: 4 },
+    maxHp: 220, maxSpeed: 49, accel: 29, grip: 7.2, steer: 2.75, mass: 1.5, radius: 1.9, turboCharge: 1.3, jump: 12.5, airJumps: 0, nitro: { power: 1.9, top: 1.55, burn: 0.36 }, ramBonus: 1.15, color: 0x121214, price: 15, currency: 'gold',
   },
   {
     id: 'kirschbock', name: 'Kirschbock', klasse: 'Kasten-Geländewagen', desc: 'Kantiger Luxus-Geländewagen in Hellrot mit silbernen Stoßstangen und Seitenschürzen. Kräftig, stabil und edel.',
