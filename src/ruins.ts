@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { CITY, CITY_PITCH, MOUNTAINS, OLD_ROAD_HALF, REFINERY, RIM_START, STREET_HALF, circleSolid, craterDepth, groundUnder, heightAt, mountainAt, oldRoadX, type Solid } from './arena';
+import { CITY, CITY_PITCH, MOUNTAINS, OLD_ROAD_HALF, REFINERY, RIM_START, STREET_HALF, canalAt, rampAt, circleSolid, craterDepth, groundUnder, heightAt, mountainAt, oldRoadX, type Solid } from './arena';
 import { mesh, normalMapFrom, seeded, toon } from './render';
 
 // Zwei Orte nach dem Krieg, komplett im Code gebaut:
@@ -821,7 +821,8 @@ export function buildOldRoad(ctx: RuinCtx) {
   const zEnd = RIM_START, step = 2, across = 8;
   const blocked = (x: number, z: number) =>
     mountainAt(x, z) > 0.005 || // endet am Fuß der Randberge, nicht den Hang hinauf
-     craterDepth(x, z) < -1.1 || MOUNTAINS.some((m) => Math.hypot(x - m.x, z - m.z) < m.R + 8);
+     craterDepth(x, z) < -1.1 || MOUNTAINS.some((m) => Math.hypot(x - m.x, z - m.z) < m.R + 8) ||
+     canalAt(x, z) > 0.02 || rampAt(x, z) > 0; // der Kanal hat die Straße weggerissen, davor steht die Schanze
 
   // --- Asphaltband
   const pos: number[] = [], uv: number[] = [], idx: number[] = [];

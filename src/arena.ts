@@ -299,6 +299,38 @@ function mountainIndex(wx: number, wz: number): number {
 }
 const ZONES = [CITY, REFINERY];
 
+/**
+ * Trockener Kanal: läuft quer (West–Ost) über die ganze Karte, leicht geschwungen.
+ * Flache Betonsohle, schräge Böschungen, die man gerade noch hochfahren kann.
+ */
+export const CANAL_DEPTH = 6, CANAL_BED = 8, CANAL_TOP = 17;
+export const canalZ = (x: number) => 175 + 20 * Math.sin(x * 0.005);
+/** 1 im Kanal (Sohle und Böschung), 0 außerhalb */
+export function canalAt(wx: number, wz: number): number {
+  return 1 - smooth(CANAL_BED, CANAL_TOP, Math.abs(wz - canalZ(wx)));
+}
+/**
+ * Sprungschanzen am Kanalrand: x, Seite (-1 = Nordufer, Schanze zeigt nach Süden; 1 = Südufer, zeigt nach Norden).
+ * Die Rampe steigt über RAMP_LEN Meter auf RAMP_H und endet genau an der Kanalkante.
+ */
+/** Abgestürzter Transportflieger: Mitte und Drehung (der Rumpf ist zum Durchfahren offen) */
+export const PLANE = { x: -300, z: -20, rot: 0.4 };
+export const RAMPS: [number, -1 | 1][] = [[0, -1], [-230, 1], [260, 1]];
+export const RAMP_LEN = 24, RAMP_H = 4.2, RAMP_HALF = 6;
+for (const r of RAMPS) r[0] = r[0] === 0 ? oldRoadX(canalZ(oldRoadX(175))) : r[0];
+/** Zusatzhöhe der Schanzen (0 außerhalb) */
+export function rampAt(wx: number, wz: number): number {
+  for (const [rx, side] of RAMPS) {
+    const ax = Math.abs(wx - rx);
+    if (ax > RAMP_HALF + 2) continue;
+    const d = (wz - canalZ(wx)) * side; // Abstand von der Kanalmitte, auf der Seite der Schanze positiv
+    const t = (CANAL_TOP + RAMP_LEN - d) / RAMP_LEN; // 0 am Fuß, 1 an der Kante
+    if (t <= 0 || t > 1) continue;
+    return RAMP_H * t * (1 - smooth(RAMP_HALF, RAMP_HALF + 2, ax));
+  }
+  return 0;
+}
+
 /** 1 auf einer Bergstraße, 0 daneben (für die Färbung) */
 export function roadAt(wx: number, wz: number): number {
   const i = mountainIndex(wx, wz);
@@ -321,6 +353,10 @@ export function heightAt(wx: number, wz: number): number {
   }
   const mi = mountainIndex(wx, wz);
   if (mi >= 0) h += sampleField(FIELDS[mi], FIELDS[mi].h, wx, wz);
+  // Kanal: Dünen glätten und eingraben; Schanzen obendrauf
+  const cn = canalAt(wx, wz);
+  if (cn > 0) h = h * (1 - 0.8 * cn) - CANAL_DEPTH * cn;
+  h += rampAt(wx, wz);
   // Randberge: unregelmäßiger Fuß, steile Flanken, zerklüftete Grate
   const rim = mountainAt(wx, wz);
   return rim > 0 ? h * (1 - rim) + rim * ridgeAt(wx, wz) : h;
@@ -462,13 +498,16 @@ export class Arena {
     const r = (i % 2 === 0 ? 118 : 74) * S;
     return [Math.round(Math.cos(a) * r), Math.round(Math.sin(a) * r)] as [number, number];
   }).filter(([x, z]) => MOUNTAINS.every((m) => Math.hypot(x - m.x, z - m.z) > m.R + 12))
-    .concat(MOUNTAINS.map((m) => [m.x + m.top * 0.6, m.z] as [number, number]));
+    .concat(MOUNTAINS.map((m) => [m.x + m.top * 0.6, m.z] as [number, number]))
+    .concat([[PLANE.x, PLANE.z]]); // eine normale Kiste mitten im Flugzeugwrack
   constructor(scene: THREE.Scene) {
     this.buildTerrain();
     this.buildWindTurbine(68 * S, -44 * S);
     this.buildCover();
     this.buildSmoke();
     this.buildZones();
+    this.buildPlaneWreck();
+    this.buildRamps();
     this.buildAsh();
     scene.add(this.group);
   }
@@ -533,6 +572,9 @@ export class Arena {
         if (steep > 0.3) tmp.lerp(rockTmp.copy(rock).lerp(rockDark, 0.5 + 0.5 * Math.sin(h * 0.5)), smooth(0.3, 0.7, steep));
         const road = roadAt(x, z);
         if (road > 0) tmp.lerp(roadCol, road * 0.85);
+        // Kanal: verwaschener grauer Beton, Sohle etwas dunkler mit Schlammstreifen
+        const cn = canalAt(x, z);
+        if (cn > 0.02) tmp.lerp(rockTmp.set(cn > 0.97 ? 0x77716a : 0x8a847b).lerp(rockDark, 0.12 + 0.1 * Math.sin(x * 0.07)), smooth(0.02, 0.4, cn) * 0.8);
         // Fels an den Randbergen, in Bändern geschichtet
         const m = mountainAt(x, z);
         if (m > 0.02) tmp.lerp(rockTmp.copy(rock).lerp(rockDark, 0.5 + 0.5 * Math.sin(h * 0.3)), smooth(0.05, 0.45, m));
@@ -685,6 +727,8 @@ export class Arena {
       if (Math.hypot(x - 68 * S, z + 44 * S) < 30 + pad) return false; // Windrad
       for (const zn of ZONES) if (zoneAt(zn, x, z) > 0.01) return false; // Stadt und Raffinerie haben eigene Ruinen
       if (Math.abs(x - oldRoadX(z)) < OLD_ROAD_HALF + 12 + pad) return false; // alte Straße bleibt frei
+      if (Math.abs(z - canalZ(x)) < CANAL_TOP + RAMP_LEN + 6 + pad) return false; // Kanal und Schanzen frei
+      if (Math.hypot(x - PLANE.x, z - PLANE.z) < 42 + pad) return false; // Flugzeugwrack
       for (const [px, pz] of placed) if (Math.hypot(x - px, z - pz) < 18 + pad) return false;
       return true;
     };
@@ -739,6 +783,179 @@ export class Arena {
       g.add(cab);
     }
     this.placeBox(g, x, z, 3.2, 6, 2.3, rot);
+  }
+
+  /** Abgestürzter Transportflieger: Mittelteil des Rumpfs zum Durchfahren, Bug und Heck abgebrochen, Flügel im Sand */
+  private buildPlaneWreck() {
+    const { x: px, z: pz, rot } = PLANE;
+    const c = Math.cos(rot), s = Math.sin(rot);
+    /** lokale Koordinaten (lx quer, lz längs) in Weltkoordinaten */
+    const W = (lx: number, lz: number): [number, number] => [px + lx * c + lz * s, pz - lx * s + lz * c];
+    const skin = new THREE.MeshStandardMaterial({ color: 0x9aa08c, roughness: 0.7, metalness: 0.35, side: THREE.DoubleSide });
+    const skinDark = new THREE.MeshStandardMaterial({ color: 0x4c4f45, roughness: 0.8, metalness: 0.4, side: THREE.DoubleSide });
+    const burnt = new THREE.MeshStandardMaterial({ color: 0x2a2622, roughness: 0.95, metalness: 0.2, side: THREE.DoubleSide });
+    const R = 4.3, sink = 1.3;
+    const base = groundUnder(px, pz, 8, 40, rot);
+    const g = new THREE.Group();
+    g.position.set(px, base, pz);
+    g.rotation.y = rot;
+    this.group.add(g);
+    const tube = (len: number, z: number, mat: THREE.Material, tilt = 0, roll = 0) => {
+      const m = mesh(new THREE.CylinderGeometry(R, R, len, 28, 6, true), mat);
+      m.rotation.set(Math.PI / 2 + tilt, 0, roll, 'ZXY');
+      m.position.set(0, R - sink, z);
+      g.add(m);
+      // Spanten innen
+      for (let k = -len / 2 + 1.5; k < len / 2; k += 3) {
+        const ring = mesh(new THREE.TorusGeometry(R - 0.12, 0.12, 6, 28, Math.PI * 1.25), skinDark);
+        ring.rotation.z = -Math.PI * 0.125 + roll;
+        ring.position.set(0, R - sink, z + k);
+        g.add(ring);
+      }
+      return m;
+    };
+    // Mittelteil, 18 m lang, an beiden Enden aufgerissen: hier fährt man durch
+    tube(18, 0, skin);
+    // Fensterreihe und Rumpfnummer-Streifen
+    for (const sx of [-1, 1]) {
+      for (let k = -7; k <= 7; k += 2.2) {
+        const win = mesh(new THREE.BoxGeometry(0.1, 0.45, 0.6), 0x1a1c1e);
+        win.position.set(sx * (R - 0.02) * Math.cos(0.45), R - sink + R * Math.sin(0.45), k);
+        win.rotation.z = sx * 0.45;
+        g.add(win);
+      }
+    }
+    // Brandspuren innen am Boden: verkohlte Kisten und Sitzreihen an der Wand
+    for (const sx of [-1, 1]) for (let k = -6; k <= 6; k += 2) {
+      const seat = mesh(new THREE.BoxGeometry(0.6, 0.5, 1.6), burnt);
+      seat.position.set(sx * 3.3, R - sink - 2.5, k);
+      seat.rotation.z = sx * -0.4;
+      g.add(seat);
+    }
+    // Heckteil: abgeknickt, mit Seitenleitwerk und Höhenruder
+    const tail = new THREE.Group();
+    tail.position.set(0.6, 0, -14.5);
+    tail.rotation.set(0.06, 0.18, 0.1);
+    g.add(tail);
+    const tailTube = mesh(new THREE.CylinderGeometry(R * 0.55, R, 10, 24, 1, true), skin);
+    tailTube.rotation.x = Math.PI / 2;
+    tailTube.position.set(0, R - sink + 0.6, -5);
+    tail.add(tailTube);
+    const cap = mesh(new THREE.CircleGeometry(R * 0.55, 24), skinDark);
+    cap.position.set(0, R - sink + 0.6, -10);
+    cap.rotation.y = Math.PI;
+    tail.add(cap);
+    const fin = mesh(new THREE.BoxGeometry(0.35, 7, 5), skin);
+    fin.position.set(0, R - sink + 5.5, -8.5);
+    fin.rotation.x = -0.35;
+    tail.add(fin);
+    const stab = mesh(new THREE.BoxGeometry(12, 0.3, 3), skin);
+    stab.position.set(0, R - sink + 2.4, -9);
+    stab.rotation.z = 0.12;
+    tail.add(stab);
+    // Bug: abgerissen, schräg im Sand, mit Cockpitfenstern
+    const nose = new THREE.Group();
+    nose.position.set(-3, 0, 15.5);
+    nose.rotation.set(-0.08, -0.5, -0.2);
+    g.add(nose);
+    const noseTube = mesh(new THREE.CylinderGeometry(R * 0.5, R, 7, 24, 1, true), skin);
+    noseTube.rotation.x = Math.PI / 2;
+    noseTube.position.set(0, R - sink - 0.3, 3.5);
+    nose.add(noseTube);
+    const tip = mesh(new THREE.SphereGeometry(R * 0.5, 20, 12, 0, Math.PI * 2, 0, Math.PI / 2), skin);
+    tip.rotation.x = Math.PI / 2;
+    tip.position.set(0, R - sink - 0.3, 7);
+    nose.add(tip);
+    for (const sx of [-1, 0, 1]) {
+      const cw = mesh(new THREE.BoxGeometry(0.9, 0.5, 0.1), 0x15181a);
+      cw.position.set(sx * 0.95, R - sink + 1.4, 6.3);
+      cw.rotation.set(-0.6, sx * 0.4, 0);
+      nose.add(cw);
+    }
+    // Flügel: rechter steckt schräg im Sand, linker ist abgebrochen und liegt daneben
+    const wing = (sx: number, lx: number, lz: number, rz: number, ry: number, broken: boolean) => {
+      const w = new THREE.Group();
+      w.position.set(lx, R - sink + 2.2, lz);
+      w.rotation.set(0, ry, rz);
+      g.add(w);
+      const span = broken ? 12 : 17;
+      const plate = mesh(new THREE.BoxGeometry(span, 0.45, 4.2), skin);
+      plate.position.x = sx * span / 2;
+      w.add(plate);
+      // zwei Propellertriebwerke unter dem Flügel, eins ausgebrannt
+      for (const e of broken ? [6] : [5, 10.5]) {
+        const eng = mesh(new THREE.CylinderGeometry(0.9, 1.0, 4, 14), e === 10.5 ? burnt : skinDark);
+        eng.rotation.x = Math.PI / 2;
+        eng.position.set(sx * e, -0.7, 0.8);
+        w.add(eng);
+        for (let b = 0; b < 4; b++) {
+          const blade = mesh(new THREE.BoxGeometry(0.25, 2.6, 0.08), 0x2c2a27);
+          blade.position.set(sx * e, -0.7, 2.9);
+          blade.rotation.z = b * Math.PI / 2 + 0.3 + (b === 1 ? 0.5 : 0);
+          w.add(blade);
+        }
+      }
+      return w;
+    };
+    wing(1, R - 0.6, 1, -0.16, 0, false);
+    const lw = wing(-1, -R - 6, 3, 0.05, 0.5, true);
+    lw.position.y = 0.2 - sink + 1;
+    // Trümmer im Sand
+    const rnd = seeded(4711);
+    for (let i = 0; i < 14; i++) {
+      const a = rnd() * Math.PI * 2, d = 10 + rnd() * 18;
+      const p = mesh(new THREE.BoxGeometry(0.6 + rnd() * 2, 0.15, 0.6 + rnd() * 2.5), rnd() < 0.4 ? burnt : skin);
+      p.position.set(Math.cos(a) * d, 0.05 + rnd() * 0.2, Math.sin(a) * d);
+      p.rotation.set(rnd() * 0.4, rnd() * 3, rnd() * 0.4);
+      g.add(p);
+    }
+    this.addSmokeColumn(...W(9, 4), base + 2, seeded(99));
+    // Kollision: Rumpfwände links und rechts des Durchgangs, Heck, Bug, Flügel und Triebwerke
+    const box = (lx: number, lz: number, hw: number, hd: number, h: number, ry = 0) => {
+      const [x, z] = W(lx, lz);
+      this.solids.push({ kind: 'box', x, z, r: 0, hw, hd, rot: rot + ry, y: base - 0.5, h });
+    };
+    const wallX = Math.sqrt(R * R - (R - sink) ** 2) + 0.2;
+    box(-wallX - 0.6, 0, 0.6, 9, 7.5);
+    box(wallX + 0.6, 0, 0.6, 9, 7.5);
+    box(0.6, -19, R * 0.8, 5.5, 8);
+    box(-3.2, 19, R * 0.8, 3.8, 5, -0.5);
+    box(R + 8.5, 1, 7.5, 2.2, 3.2);
+    box(-R - 10, 6.5, 6, 2.5, 2.5, 0.5);
+  }
+
+  /** Sprungschanzen am Kanalrand: Holzbohlen auf einem Stahlgerüst, folgt genau der Rampe im Gelände */
+  private buildRamps() {
+    const wood = new THREE.MeshStandardMaterial({ color: 0x8a6440, roughness: 0.9, metalness: 0 });
+    const steel = new THREE.MeshStandardMaterial({ color: 0x4a4744, roughness: 0.5, metalness: 0.8 });
+    const stripe = new THREE.MeshStandardMaterial({ color: 0xe8b21a, roughness: 0.6 });
+    for (const [rx, side] of RAMPS) {
+      // Bohlen quer zur Fahrtrichtung, jede auf ihrer Höhe
+      const n = 20;
+      for (let i = 0; i < n; i++) {
+        const d = CANAL_TOP + RAMP_LEN - (i + 0.5) * (RAMP_LEN / n);
+        const z = canalZ(rx) + d * side;
+        const y = heightAt(rx, z);
+        const plank = mesh(new THREE.BoxGeometry(RAMP_HALF * 2, 0.16, RAMP_LEN / n - 0.08), i === n - 1 ? stripe : wood);
+        plank.position.set(rx, y + 0.06, z);
+        plank.rotation.x = side * Math.atan(RAMP_H / RAMP_LEN);
+        this.group.add(plank);
+      }
+      // Kante: gelb-schwarz gestreift, darunter Stahlstützen bis in die Böschung
+      const lipZ = canalZ(rx) + CANAL_TOP * side, lipY = heightAt(rx, lipZ - side * 0.3);
+      for (const sx of [-1, 1]) {
+        const post = mesh(new THREE.CylinderGeometry(0.22, 0.22, RAMP_H + 3, 8), steel);
+        post.position.set(rx + sx * (RAMP_HALF - 0.4), lipY - (RAMP_H + 3) / 2, lipZ - side * 0.4);
+        this.group.add(post);
+        const rail = mesh(new THREE.BoxGeometry(0.25, 0.5, RAMP_LEN), steel);
+        rail.position.set(rx + sx * (RAMP_HALF + 0.1), heightAt(rx, lipZ + side * RAMP_LEN / 2) + 0.1, lipZ + side * RAMP_LEN / 2);
+        rail.rotation.x = side * Math.atan(RAMP_H / RAMP_LEN);
+        this.group.add(rail);
+      }
+      const beam = mesh(new THREE.BoxGeometry(RAMP_HALF * 2, 0.4, 0.4), steel);
+      beam.position.set(rx, lipY - 0.3, lipZ - side * 0.4);
+      this.group.add(beam);
+    }
   }
 
   /** Graue Ruinenstadt und verfallene Ölraffinerie (siehe ruins.ts) */
