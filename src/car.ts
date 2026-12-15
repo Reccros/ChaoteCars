@@ -40,7 +40,7 @@ export class Car {
   smokeT = 0;
   fwdSpeed = 0;
   latSpeed = 0;
-  private wheelSpin = 0;
+  wheelSpin = 0;
   private up = new THREE.Vector3(0, 1, 0);
   private tmpQ = new THREE.Quaternion();
   private tmpM = new THREE.Matrix4();

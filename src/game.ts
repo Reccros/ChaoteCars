@@ -1,3 +1,6 @@
+import { Net } from './net';
+import { Remotes } from './remotes';
+import { HpBar } from './hpbar';
 import * as THREE from 'three';
 import { Arena, circleSolid, groundUnder, heightAt, solidAt, toLocal, type Solid } from './arena';
 import { Explosions, boomRadius, type BoomSize } from './explosions';
@@ -12,13 +15,13 @@ import * as sfx from './sfx';
 
 export interface PlayerInput extends Controls { aimX: number; aimY: number; aimZ: number; }
 
-interface Shot { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; owner: Car | null; mesh: THREE.Mesh; }
+interface Shot { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; owner: Car | null; mesh: THREE.Mesh; visual?: boolean; }
 interface Rocket { x: number; y: number; z: number; heading: number; life: number; owner: Car; target: Tower | null; mesh: THREE.Object3D; }
 interface Lob { x0: number; z0: number; y0: number; x1: number; z1: number; y1: number; t: number; dur: number; owner: Car; mesh: THREE.Mesh; }
 interface FirePatch { x: number; z: number; r: number; life: number; owner: Car; group: THREE.Group; }
 interface Zap { line: THREE.Line; life: number; }
 interface Crate { x: number; z: number; mesh: THREE.Group; taken: boolean; respawn: number; }
-interface FuelTank { x: number; z: number; y: number; hp: number; alive: boolean; respawn: number; group: THREE.Group; solid: Solid; }
+interface FuelTank { x: number; z: number; y: number; hp: number; alive: boolean; respawn: number; group: THREE.Group; solid: Solid; bar?: HpBar; }
 interface Particle { mesh: THREE.Mesh; vx: number; vy: number; vz: number; life: number; max: number; grow: number; gravity: number; fade: boolean; }
 
 const TOWER_RESPAWN = 40;
@@ -79,7 +82,79 @@ export class Game {
     this.booms = new Explosions(scene);
     this.buildCrates();
     this.buildTanks();
+    this.remotes = new Remotes(scene, this.net, this.arena.solids, () => this.towers);
+    this.net.onMessage = (m) => this.onNet(m);
     this.reset();
+  }
+
+  // ---------- Mehrspieler ----------
+  net = new Net();
+  remotes: Remotes;
+  private netT = 0;
+  /** wer mich zuletzt getroffen hat (für die Abschussmeldung) */
+  private lastHitBy = 0;
+  private lastHitT = 0;
+
+  private netTick(dt: number) {
+    this.remotes.update(dt, this.time, this.camera);
+    this.netT -= dt;
+    if (this.net.connected && this.netT <= 0) {
+      this.netT = 1 / 15;
+      const p = this.player;
+      this.net.send({ t: 's', s: { x: +p.x.toFixed(2), y: +p.y.toFixed(2), z: +p.z.toFixed(2), h: +p.heading.toFixed(3), vx: +p.vx.toFixed(2), vz: +p.vz.toFixed(2), vy: +p.vy.toFixed(2), veh: p.def.id, wpn: p.weapon, hp: Math.round(p.hp), maxHp: p.maxHp, alive: p.alive, aim: +p.aimAngle.toFixed(3), boost: p.boosting } });
+    }
+    this.lastHitT -= dt;
+    // nicht durch Mitspieler hindurchfahren
+    const p = this.player;
+    if (!p.alive) return;
+    for (const r of this.remotes.list.values()) {
+      const c = r.car;
+      if (!r.s.alive || Math.abs(c.y - p.y) > 2.5) continue;
+      const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), min = p.radius + c.radius;
+      if (d >= min || d < 1e-4) continue;
+      const nx = dx / d, nz = dz / d;
+      p.x += nx * (min - d); p.z += nz * (min - d);
+      const vn = (p.vx - c.vx) * nx + (p.vz - c.vz) * nz;
+      if (vn < 0) {
+        p.vx -= 1.3 * vn * nx; p.vz -= 1.3 * vn * nz;
+        if (-vn > 10) { this.hitRemote(r.id, (-vn - 8) * 1.2 * p.def.ramBonus); sfx.crash(this.vol(p) * Math.min(1, -vn / 22)); this.sparks(p.x - nx * p.radius, p.y + 1, p.z - nz * p.radius, 10, 0xffc94a); }
+      }
+    }
+  }
+
+  private hitRemote(id: number, dmg: number) {
+    if (dmg > 0) this.net.send({ t: 'hit', to: id, dmg: Math.round(dmg * 10) / 10 });
+  }
+
+  private fx(fx: unknown) { if (this.net.connected) this.net.send({ t: 'fx', fx }); }
+
+  private onNet(m: any) {
+    if (m.t === 'hit') {
+      const p = this.player;
+      if (!p.alive || p.invuln > 0) return;
+      this.lastHitBy = m.from; this.lastHitT = 6;
+      this.damage(p, m.dmg);
+      this.sparks(p.x, p.y + 1.2, p.z, 6, 0xffb04a);
+      sfx.hitMetal(0.6);
+    } else if (m.t === 'kill') {
+      if (m.by === this.net.id) {
+        this.save.silber += 25;
+        storeSave(this.save);
+        this.hud.fritz(`Du hast ${m.victimName} erledigt! +25 Silber`, 3);
+      } else if (m.victim !== this.net.id) this.hud.fritz(`${m.byName} hat ${m.victimName} erledigt.`, 2.5);
+    } else if (m.t === 'chat') this.hud.fritz(m.text, 2.5);
+    else if (m.t === 'fx') {
+      const f = m.fx;
+      if (f.k === 'boom') this.boom(f.x, f.y, f.z, f.size, false);
+      else if (f.k === 'shots') {
+        for (const v of f.v as number[][]) {
+          const mm = new THREE.Mesh(this.pelletGeo, this.pelletMat);
+          mm.position.set(f.x, f.y, f.z);
+          this.scene.add(mm);
+          this.shots.push({ x: f.x, y: f.y, z: f.z, vx: v[0], vy: v[1], vz: v[2], life: f.life, dmg: 0, owner: null, mesh: mm, visual: true });
+        }
+      }
+    }
   }
 
   reset() {
@@ -136,6 +211,8 @@ export class Game {
     this.updateRespawns(dt);
     this.updateParticles(dt);
     this.updateTanks(dt);
+    this.updateBars();
+    this.netTick(dt);
     this.booms.update(dt);
     this.arena.update(dt, this.time, this.player.x, this.player.y, this.player.z);
     for (const c of this.cars) c.syncVisual(this.time, dt);
@@ -339,6 +416,7 @@ export class Game {
       this.particle(mx, my, mz, Math.sin(a) * 4, 1, Math.cos(a) * 4, 0.12, 0.9, 0xfff1a0, 6, 0, true);
       this.particle(mx, my, mz, Math.sin(a) * 3, 1.5, Math.cos(a) * 3, 0.8, 0.7, 0x8a8075, 2.5, 0, true);
       sfx.shotgun(v);
+      if (c.isPlayer) this.fx({ k: 'shots', x: +mx.toFixed(2), y: +my.toFixed(2), z: +mz.toFixed(2), life: 0.36, v: this.shots.slice(-8).map((q) => [+q.vx.toFixed(1), +q.vy.toFixed(1), +q.vz.toFixed(1)]) });
     } else if (def.id === 'funken') {
       let first: Tower | null = null, best = 1e9;
       for (const t of this.towers) {
@@ -421,6 +499,15 @@ export class Game {
       s.life -= dt;
       s.x += s.vx * dt; s.y += s.vy * dt; s.z += s.vz * dt;
       let dead = s.life <= 0;
+      if (!dead && s.owner?.isPlayer) {
+        const r = this.remotes.at(s.x, s.y, s.z);
+        if (r) {
+          this.hitRemote(r.id, s.dmg);
+          this.sparks(s.x, s.y, s.z, 4, 0xfff1a0);
+          sfx.hitMetal(this.vol(null, s.x, s.z) * 0.6);
+          dead = true;
+        }
+      }
       if (!dead && s.owner) {
         // Spielergeschoss: trifft Türme
         for (const t of this.towers) {
@@ -433,7 +520,7 @@ export class Game {
             break;
           }
         }
-      } else if (!dead) {
+      } else if (!dead && !s.visual) {
         // Turmgeschoss: trifft Spieler
         for (const c of this.cars) {
           if (!c.alive) continue;
@@ -464,7 +551,7 @@ export class Game {
       if (!dead && s.y < heightAt(s.x, s.z)) {
         dead = true;
         this.particle(s.x, s.y + 0.3, s.z, 0, 2, 0, 0.5, s.owner ? 0.4 : 0.9, 0x8a7a62, 2.5, 0, true);
-        if (!s.owner) this.boom(s.x, s.y, s.z, 'klein', false);
+        if (!s.owner && !s.visual) this.boom(s.x, s.y, s.z, 'klein', false);
       }
       if (dead) this.scene.remove(s.mesh);
       else { s.mesh.position.set(s.x, s.y, s.z); keep.push(s); }
@@ -491,6 +578,7 @@ export class Game {
           if (tw.alive && (tw.x - r.x) ** 2 + (tw.z - r.z) ** 2 < (tw.radius + 0.6) ** 2) { hit = true; break; }
         }
         if (this.tankAt(r.x, r.y, r.z)) hit = true;
+        if (r.owner.isPlayer && this.remotes.at(r.x, r.y, r.z, 0.8)) hit = true;
       }
       if (hit) {
         this.scene.remove(r.mesh);
@@ -563,6 +651,15 @@ export class Game {
       if (d < radius + TANK_RADIUS) hitSomething = true;
       if (d < radius + TANK_RADIUS) this.damageTank(t, dmg * (0.4 + 0.6 * (1 - d / (radius + TANK_RADIUS))), by);
     }
+    if (by?.isPlayer) {
+      for (const r of this.remotes.list.values()) {
+        const d = Math.hypot(r.car.x - x, r.car.z - z);
+        if (!r.s.alive || d > radius + r.car.radius) continue;
+        hitSomething = true;
+        this.hitRemote(r.id, dmg * 0.6 * (1 - d / (radius + r.car.radius)));
+      }
+      this.fx({ k: 'boom', x: +x.toFixed(1), y: +y.toFixed(1), z: +z.toFixed(1), size });
+    }
     if (hurtCars) {
       for (const c of this.cars) {
         const d = Math.hypot(c.x - x, c.z - z);
@@ -605,7 +702,11 @@ export class Game {
     c.respawnT = 4;
     c.group.visible = false;
     this.boom(c.x, c.y + 0.8, c.z, 'gross');
-    if (c.isPlayer) this.hud.fritz(FRITZ_DEATH[Math.floor(Math.random() * FRITZ_DEATH.length)]);
+    if (c.isPlayer) {
+      if (this.lastHitT > 0 && this.lastHitBy) this.net.send({ t: 'kill', by: this.lastHitBy });
+      else this.hud.fritz(FRITZ_DEATH[Math.floor(Math.random() * FRITZ_DEATH.length)]);
+      this.lastHitBy = 0;
+    }
   }
 
   private safeSpawn(): [number, number] {
@@ -783,6 +884,20 @@ export class Game {
       const solid = circleSolid(x, z, TANK_RADIUS + 0.2, 8);
       this.arena.solids.push(solid);
       this.tanks.push({ x, z, y, hp: TANK_HP, alive: true, respawn: 0, group: g, solid });
+    }
+  }
+
+  private towerBars = new Map<Tower, HpBar>();
+  /** Lebensleisten über Türmen und Tanks */
+  private updateBars() {
+    for (const t of this.towers) {
+      let b = this.towerBars.get(t);
+      if (!b) { b = new HpBar(this.scene, t.radius * 1.4, 0.9); this.towerBars.set(t, b); }
+      b.set(t.hp / t.def.hp, t.x, t.baseY + t.def.height + 5, t.z, t.alive);
+    }
+    for (const t of this.tanks) {
+      if (!t.bar) t.bar = new HpBar(this.scene, 5, 0.6);
+      t.bar.set(t.hp / TANK_HP, t.x, t.y + 10.5, t.z, t.alive);
     }
   }
 

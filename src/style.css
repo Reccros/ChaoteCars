@@ -144,3 +144,12 @@ body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user
 .menupage .friend-box { display: flex; gap: 10px; margin: 14px 0; }
 .menupage .friend-box input { flex: 1; padding: 8px 10px; background: #1e170f; border: 2px solid #5a4636; color: #9a8a74; border-radius: 4px; }
 #overlay.page.menu { background: rgba(20, 14, 10, 0.55); align-items: center; }
+
+/* Mehrspieler */
+#names { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.name-tag { position: absolute; left: 0; top: 0; white-space: nowrap; font: 700 14px/1 system-ui, sans-serif; color: #fff4dc; background: rgba(20, 14, 10, 0.6); padding: 3px 7px; border-radius: 4px; text-shadow: 0 1px 2px #000; }
+#top .online b { color: #2e7d32; }
+#top .online.off { opacity: 0.55; }
+.namerow { margin: 10px 0 4px; font-weight: 700; }
+.namerow input { font: inherit; padding: 4px 8px; border: 2px solid #5a4632; border-radius: 4px; background: #fff8ea; width: 170px; }
+.namerow .hint { display: block; font-weight: 400; font-size: 12px; opacity: 0.75; margin-top: 3px; }

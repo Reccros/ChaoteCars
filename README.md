@@ -18,6 +18,12 @@ npm run dev
 
 Jede gespeicherte Änderung am Code lädt die Seite automatisch neu (Live-Reload).
 
+## Mehrspieler (bis 20 Spieler)
+
+`Mehrspieler-starten.bat` (oder `npm run online`) baut das Spiel und startet den Server auf Port 8787.
+Im Heimnetz öffnen alle `http://<IP des PCs>:8787`. Namen stehen über den Autos, aber nur bei freier Sicht.
+Details und V-Server-Betrieb: `docs/UEBERGABE.md`.
+
 ## Steuerung
 
 | Taste | Aktion |

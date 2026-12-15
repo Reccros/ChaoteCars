@@ -253,7 +253,10 @@ hud.overlay.addEventListener('click', (e) => {
     }
     return;
   }
-  if (state === 'start') startGame();
+  if (state === 'start') {
+    if ((e.target as HTMLElement).closest('input')) return; // Namensfeld anklicken startet nicht
+    startGame();
+  }
 });
 
 // Schieberegler im Optionsmenü
@@ -271,8 +274,17 @@ hud.overlay.addEventListener('input', (e) => {
 let state: 'start' | 'play' | 'pause' | 'shop' = 'start';
 hud.showStart();
 
+/** Spielername für den Mehrspieler, wird im Browser gemerkt */
+function playerName() {
+  const inp = document.getElementById('pname') as HTMLInputElement | null;
+  const n = (inp?.value ?? localStorage.getItem('blechbrand-name') ?? '').trim().slice(0, 16);
+  if (n) localStorage.setItem('blechbrand-name', n);
+  return n || 'Fahrer';
+}
+
 function startGame() {
   sfx.init();
+  game.net.connect(playerName());
   sfx.setVolumes(settings.master / 100, settings.engine / 100, settings.effects / 100);
   game.reset();
   camYaw = game.player.heading;
@@ -378,6 +390,7 @@ function frame(now: number) {
 
   hud.bars(p);
   hud.wallet(save, game.sessionTowers, game.cratesLeft, game.crates.length);
+  hud.online(game.net.connected, game.remotes.list.size + 1, game.net.max, game.net.full);
   hud.update(dt);
   mapT -= dt;
   if (mapT <= 0) { mapT = 0.1; hud.minimap(game.cars, game.towers, game.crates); }

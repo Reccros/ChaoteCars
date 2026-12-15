@@ -38,6 +38,19 @@ export class Hud {
     this.weapon.textContent = car.weapon ? weaponDef(car.weapon).name : 'keine – B für den Shop';
   }
 
+  private onlineEl: HTMLElement | null = null;
+  private onlineTxt = '';
+  /** Mehrspieler-Anzeige oben rechts */
+  online(connected: boolean, count: number, max: number, full: boolean) {
+    if (!this.onlineEl) {
+      this.onlineEl = document.createElement('span');
+      this.onlineEl.className = 'tw online';
+      document.getElementById('top')!.appendChild(this.onlineEl);
+    }
+    const t = full ? `Server voll (${max})` : connected ? `Online: <b>${count}/${max}</b>` : 'Offline';
+    if (t !== this.onlineTxt) { this.onlineTxt = t; this.onlineEl.innerHTML = t; this.onlineEl.classList.toggle('off', !connected); }
+  }
+
   wallet(save: SaveData, sessionTowers: number, crates: number, total: number) {
     this.crates.textContent = `${crates}/${total}`;
     this.silber.textContent = String(save.silber);
@@ -129,7 +142,7 @@ export class Hud {
 
   showStart() {
     this.overlay.innerHTML = `
-      <div class="paper"><div class="tape"></div><div class="stamp">PROTOTYP 0.4</div>
+      <div class="paper"><div class="tape"></div><div class="stamp">PROTOTYP 0.5</div>
         <h1>BLECHBRAND</h1>
         <h2>Glutkessel – eine zerbombte Dünenwüste voller Wachtürme</h2>
         <table class="keys">
@@ -145,6 +158,7 @@ export class Hud {
           <tr><td>H · M · R</td><td>Hupe · Ton aus · Neustart</td></tr>
         </table>
         <div>Du startest ohne Waffe. Sammle Kisten ein, kauf dir im Shop (B) die erste Waffe und leg die Türme um. Jeder Turm greift dich an, sobald du in seinem roten Kreis bist. Ein zerstörter Turm bringt Silber und Gold. Ohne Waffe kannst du Türme auch mit Schwung rammen. Kisten sind die einzigen Drops: einfach drüberfahren, jede gibt etwas Silber. Die gelbe Lichtsäule zeigt die nächste Kiste. Rostige Tanklager gehen mit einer riesigen Explosion hoch.</div>
+        <div class="namerow">Dein Name: <input id="pname" maxlength="16" placeholder="Fahrer" value="${(localStorage.getItem('blechbrand-name') ?? '').replace(/"/g, '')}"> <span class="hint">Mitspieler sehen ihn über deinem Auto, wenn sie dich sehen können.</span></div>
         <div class="go">Klicken zum Losfahren!</div>
       </div>`;
     this.overlay.classList.add('on');
