@@ -377,14 +377,7 @@ function streetStuff(ctx: RuinCtx, b: Batch, rnd: () => number) {
     }
   }
 
-  // Ausgebrannte Autos, kreuz und quer
-  for (let i = 0; i < 22; i++) {
-    const s = streets[Math.floor(rnd() * streets.length)];
-    const [x, z] = at(s, (rnd() - 0.5) * len, (rnd() - 0.5) * STREET_HALF * 1.4);
-    if (!freeOf(ctx, x, z, 5)) continue;
-    const rot = (s.along === 'z' ? 0 : Math.PI / 2) + (rnd() - 0.5) * 1.4 + (rnd() < 0.5 ? Math.PI : 0);
-    burntCar(ctx, b, rnd, x, z, rot);
-  }
+  // (ausgebrannte Autos in den Straßen auf Nutzerwunsch entfernt: störten beim Fahren)
 
   // Ein ausgebrannter Linienbus quer über der Kreuzung
   {
