@@ -54,7 +54,7 @@ export const VEHICLES: VehicleDef[] = [
     maxHp: 90, maxSpeed: 49, accel: 28, grip: 6.8, steer: 2.75, mass: 1.1, radius: 1.9, turboCharge: 1.3, ramBonus: 0.9, color: 0x2f6f8f, price: 650, currency: 'silber',
   },
   {
-    id: 'senfdose', name: 'Senfdose', klasse: 'Großraum-SUV', desc: 'Großer, gelber Kombi mit Dachträger. Bequem, schwer und erstaunlich zäh.',
+    id: 'senfdose', name: 'Senfdose', klasse: 'Gelände-Pickup', desc: 'Breiter, höhergelegter Pickup mit Ladefläche, Überrollbügel und LED-Leiste. Schwer, zäh und laut.',
     stars: { tempo: 3, panzerung: 4, masse: 4 },
     maxHp: 120, maxSpeed: 40, accel: 25, grip: 7.2, steer: 2.6, mass: 1.6, radius: 2.0, turboCharge: 1, ramBonus: 1.2, color: 0xe8a514, price: 500, currency: 'silber',
   },
