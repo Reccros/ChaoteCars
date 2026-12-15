@@ -9,13 +9,13 @@ import type { RemoteCar } from './remotes';
 import { NITRO_PACKS, VEHICLES } from './vehicles';
 import { Chat } from './chat';
 import { levelOf } from './level';
-import { DECALS, DECAL_PRICE, PAINTS, PAINT_PRICE, TUNE_PARTS, TUNE_PRICE, decalCanvas, emptyTune } from './tuning';
+import { DECALS, DECAL_PRICE, PAINTS, PAINT_PRICE, TUNE_PARTS, TUNE_PRICE, decalCanvas, emptyTune, ownedLevel, tuneMul } from './tuning';
 import { MAX_PLATES, PLATES, plateAccelMul, plateHp, plateLoad, plateSpeedMul } from './plates';
 import { REPAIR_COOLDOWN } from './nanobots';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
 
-export type ShopTab = 'autos' | 'tuning' | 'waffen' | 'munition';
+export type ShopTab = 'garage' | 'autos' | 'tuning' | 'waffen' | 'munition';
 export type MenuPage = 'main' | 'optionen' | 'freunde' | 'steuerung' | 'hilfe';
 
 export class Hud {
@@ -420,6 +420,7 @@ export class Hud {
       body = `
         <div class="menu-list">
           <button data-menu="weiter" class="big">Weiterspielen</button>
+          <button data-menu="garage">Meine Garage</button>
           <button data-menu="optionen">Optionen</button>
           <button data-menu="steuerung">Steuerung</button>
           <button data-menu="freunde">Freunde</button>
@@ -515,7 +516,50 @@ export class Hud {
     const pic = (url?: string) => url ? `<img src="${url}" alt="">` : '<div class="thumbwait">Bild wird gebaut…</div>';
     const bar = (label: string, n: number) => `<div class="stat"><span>${label}</span><i><b style="width:${n * 20}%"></b></i></div>`;
     let cards = '';
-    if (tab === 'autos') {
+    if (tab === 'garage') {
+      const v = VEHICLES.find((x) => x.id === save.vehicle)!;
+      const t = { ...emptyTune(), ...save.tuning[save.vehicle] };
+      const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
+      const pl = save.plates, st = save.plateStore;
+      const m = tuneMul(t);
+      const pct = (x: number) => `${x >= 1 ? '+' : '−'}${Math.round(Math.abs(x - 1) * 100)} %`;
+      const cars = save.ownedCars.map((id) => { const c = VEHICLES.find((x) => x.id === id)!; return `<button data-car="${id}" class="gchip ${id === save.vehicle ? 'on' : ''}">${c.name}</button>`; }).join('');
+      const weps = `<button data-equip="" class="gchip ${save.equipped === null ? 'on' : ''}">keine</button>` +
+        save.owned.map((id) => `<button data-equip="${id}" class="gchip ${save.equipped === id ? 'on' : ''}">${weaponDef(id).name}</button>`).join('') +
+        (save.owned.length ? '' : '<small class="muted"> Noch keine Waffe gekauft.</small>');
+      const tunes = TUNE_PARTS.map((pt) => {
+        const max = ownedLevel(t, pt.id);
+        const lv = [0, 1, 2, 3].filter((i) => i <= max).map((i) => `<button data-gtune="${pt.id}:${i}" class="gchip ${t[pt.id] === i ? 'on' : ''}">${i === 0 ? 'Serie' : `Stufe ${i}`}</button>`).join('');
+        return `<div class="grow"><b>${pt.name}</b><span>${lv}${max < 3 ? ' <small class="muted">mehr im Reiter Tuning</small>' : ''}</span></div>`;
+      }).join('');
+      const paints = `<button data-paint="" class="swatch factory ${t.color === null ? 'on' : ''}">Werk</button>` +
+        save.paints.map((c) => `<button data-paint="${c}" class="swatch own ${t.color === c ? 'on' : ''}" title="${PAINTS.find((p) => p.color === c)?.name ?? ''}" style="background:${hex(c)}"></button>`).join('');
+      const decals = `<button data-decal="" class="decal ${t.decal === null ? 'on' : ''}">ohne</button>` +
+        save.decals.map((id) => `<button data-decal="${id}" class="decal ${t.decal === id ? 'on' : ''}"><img src="${decalCanvas(id).toDataURL()}" alt=""><span>${DECALS.find((d) => d.id === id)!.name}</span></button>`).join('');
+      const plates = PLATES.map((d) => `<div class="grow"><b>${d.name}</b><span>${pl[d.id]} angebaut · ${st[d.id]} im Lager
+          <button data-gplate="${d.id}:aus" ${pl[d.id] > 0 ? '' : 'disabled'}>Einlagern</button>
+          <button data-gplate="${d.id}:an" ${st[d.id] > 0 && pl.silber + pl.gold < MAX_PLATES ? '' : 'disabled'}>Anbauen</button></span></div>`).join('');
+      const hp = v.maxHp + plateHp(pl);
+      cards = `<div class="card garage-card"><div class="garage-view" id="garageview"></div>
+          <div class="body"><h4>${v.name} <small>${v.klasse} · zum Drehen ziehen</small></h4>
+          <div class="gstats">
+            <span><i>Panzerung</i><b>${hp}</b></span>
+            <span><i>Höchsttempo</i><b>${Math.round(v.maxSpeed * m.speed * plateSpeedMul(pl) * 3.6)} km/h</b></span>
+            <span><i>Beschleunigung</i><b>${pct(m.accel * plateAccelMul(pl))}</b></span>
+            <span><i>Grip</i><b>${pct(m.grip)}</b></span>
+            <span><i>Sprung</i><b>${pct(m.jump)}</b></span>
+            <span><i>Gewicht</i><b>+${Math.round(plateLoad(pl) * 100)} %</b></span>
+          </div>
+          <p class="muted">Im Lager: ${save.nitro} Nitro · ${save.grenades.rauch} Rauch · ${save.grenades.blend} Blend · ${save.grenades.mine} Minen</p></div></div>
+        <div class="card garage-card"><div class="body">
+          <h4>Fahrzeug</h4><div class="gchips">${cars}</div>
+          <h4>Waffe</h4><div class="gchips">${weps}</div>
+          <h4>Tuning <small>gekaufte Stufen frei wählbar</small></h4>${tunes}
+          <h4>Panzerplatten <small>einlagern kostet nichts, anbauen auch nicht</small></h4>${plates}
+          <h4>Lack <small>gekaufte Farben</small></h4><div class="swatches">${paints}</div>
+          <h4>Aufkleber <small>gekaufte Aufkleber</small></h4><div class="decals">${decals}</div>
+        </div></div>`;
+    } else if (tab === 'autos') {
       cards = VEHICLES.filter((v) => !v.npc).map((v) => {
         const owned = save.ownedCars.includes(v.id);
         const sel = save.vehicle === v.id;
@@ -551,7 +595,7 @@ export class Hud {
       const v = VEHICLES.find((x) => x.id === save.vehicle)!;
       const t = { ...emptyTune(), ...save.tuning[save.vehicle] };
       const parts = TUNE_PARTS.map((pt) => {
-        const lv = t[pt.id], pr = TUNE_PRICE[lv];
+        const lv = ownedLevel(t, pt.id), pr = TUNE_PRICE[lv];
         const afford = pr && (pr.currency === 'gold' ? save.gold : save.silber) >= pr.n;
         const pips = [0, 1, 2].map((i) => `<i class="${i < lv ? 'on' : ''}"></i>`).join('');
         return `<div class="tune-row"><div class="tname"><b>${pt.name}</b><small>${pt.desc}</small>
@@ -561,16 +605,16 @@ export class Hud {
       }).join('');
       const hex = (c: number) => '#' + c.toString(16).padStart(6, '0');
       const paints = `<button data-paint="" class="swatch factory ${t.color === null ? 'on' : ''}" title="Werkslack">Werk</button>` +
-        PAINTS.map((p) => `<button data-paint="${p.color}" class="swatch ${t.color === p.color ? 'on' : ''}" title="${p.name}" style="background:${hex(p.color)}" ${t.color !== p.color && save.silber < PAINT_PRICE ? 'disabled' : ''}></button>`).join('');
+        PAINTS.map((p) => { const own = save.paints.includes(p.color); return `<button data-paint="${p.color}" class="swatch ${t.color === p.color ? 'on' : ''} ${own ? 'own' : ''}" title="${p.name}${own ? ' (gekauft)' : ''}" style="background:${hex(p.color)}" ${!own && save.silber < PAINT_PRICE ? 'disabled' : ''}></button>`; }).join('');
       const decals = `<button data-decal="" class="decal ${t.decal === null ? 'on' : ''}">ohne</button>` +
-        DECALS.map((d) => `<button data-decal="${d.id}" class="decal ${t.decal === d.id ? 'on' : ''}" ${t.decal !== d.id && save.silber < DECAL_PRICE ? 'disabled' : ''}><img src="${decalCanvas(d.id).toDataURL()}" alt=""><span>${d.name}</span></button>`).join('');
+        DECALS.map((d) => { const own = save.decals.includes(d.id); return `<button data-decal="${d.id}" class="decal ${t.decal === d.id ? 'on' : ''}" ${!own && save.silber < DECAL_PRICE ? 'disabled' : ''}><img src="${decalCanvas(d.id).toDataURL()}" alt=""><span>${d.name}${own ? ' ✓' : ''}</span></button>`; }).join('');
       cards = `<div class="card tune-card">${pic(thumbs.cars[v.id])}
           <div class="body"><h4>${v.name} <small>Tuning gilt nur für dieses Auto</small></h4>${parts}</div></div>
         <div class="card tune-card"><div class="body"><h4>Lackierung <small>je ${coin('silber', PAINT_PRICE)}</small></h4>
           <div class="swatches">${paints}</div>
           <h4>Aufkleber <small>je ${coin('silber', DECAL_PRICE)}</small></h4>
           <div class="decals">${decals}</div>
-          <p class="muted">Bei 10 Gold-Platten glänzt das Auto immer golden.</p></div></div>`;
+          <p class="muted">Einmal gekaufte Farben und Aufkleber (✓) kannst du jederzeit gratis wechseln, auch in „Meine Garage“. Bei 10 Gold-Platten glänzt das Auto immer golden.</p></div></div>`;
     } else if (tab === 'munition') {
       const sorts = AMMO.map((a) => `<button data-ammosel="${a.id}" class="${save.ammoSel === a.id ? 'on' : ''}">${a.short}</button>`).join('');
       cards = `<div class="ammo-intro">Jede Waffe braucht Munition, und es gibt sie immer in zwei Ausführungen: <b>Silber-Munition</b> für Silber und die viel stärkere <b>Gold-Munition</b> für Gold.
@@ -626,6 +670,7 @@ export class Hud {
           <button class="close" data-close>Zurück auf die Piste (B)</button>
         </header>
         <nav>
+          <button data-tab="garage" class="${tab === 'garage' ? 'on' : ''}">Meine Garage</button>
           <button data-tab="autos" class="${tab === 'autos' ? 'on' : ''}">Autos</button>
           <button data-tab="tuning" class="${tab === 'tuning' ? 'on' : ''}">Tuning</button>
           <button data-tab="waffen" class="${tab === 'waffen' ? 'on' : ''}">Waffen</button>

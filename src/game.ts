@@ -537,6 +537,25 @@ export class Game {
   }
 
   /** Abstand entlang des Zielstrahls bis zum ersten Turm oder Mitspieler (Infinity = nichts getroffen) */
+  /** Zielhilfe (Handy): bestes Ziel vor dem Auto, nahe und möglichst geradeaus; null = keins in Reichweite */
+  autoAim(): { x: number; y: number; z: number } | null {
+    const p = this.player;
+    if (!p.alive) return null;
+    let best: { x: number; y: number; z: number } | null = null, bestScore = Infinity;
+    const consider = (x: number, y: number, z: number, maxD: number) => {
+      const dx = x - p.x, dz = z - p.z, d = Math.hypot(dx, dz);
+      if (d > maxD || d < 3) return;
+      const ang = Math.abs(wrapAngle(Math.atan2(dx, dz) - p.heading));
+      if (ang > 1.6) return; // nur, was grob vor dem Auto liegt
+      const score = d * (1 + ang * 1.5);
+      if (score < bestScore) { bestScore = score; best = { x, y, z }; }
+    };
+    for (const t of this.towers) if (t.alive) consider(t.x, t.midY, t.z, t.def.range + 10);
+    for (const n of this.npcs) if (n.car.alive) consider(n.car.x, n.car.y + 1.2, n.car.z, 80);
+    for (const r of this.remotes.list.values()) if (r.s.alive) consider(r.car.x, r.car.y + 1.2, r.car.z, 90);
+    return best;
+  }
+
   rayTargets(o: THREE.Vector3, d: THREE.Vector3, maxT: number): number {
     let best = Infinity;
     const hz = Math.hypot(d.x, d.z);

@@ -362,18 +362,18 @@ body.playing #game { cursor: none; }
 #touch { position: fixed; inset: 0; display: none; pointer-events: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; }
 #touch .tzone { position: absolute; top: 18%; bottom: 0; pointer-events: auto; touch-action: none; }
 #touch .tleft { left: 0; width: 45%; }
-#touch .tright { right: 0; width: 55%; }
+#touch .tright { right: 0; width: 55%; bottom: 30%; }
 #touch .tstick { position: absolute; width: 26vmin; height: 26vmin; min-width: 84px; min-height: 84px; margin: -13vmin 0 0 -13vmin; border-radius: 50%;
   border: 2px solid rgba(255, 240, 210, .35); background: radial-gradient(circle, rgba(30, 20, 12, .25), rgba(30, 20, 12, .45)); pointer-events: none; opacity: .45; transition: opacity .15s; }
 #touch .tstick.l { left: 17vmin; top: calc(100% - 22vmin); }
-#touch .tstick.r { left: calc(100% - 66vmin); top: calc(100% - 22vmin); border-color: rgba(255, 120, 90, .45); }
+#touch .tstick.r { left: 50%; top: 45%; border-color: rgba(255, 120, 90, .45); }
 #touch .tstick.on { opacity: 1; }
 #touch .tstick i { position: absolute; left: 50%; top: 50%; width: 11vmin; height: 11vmin; min-width: 36px; min-height: 36px; margin: -5.5vmin 0 0 -5.5vmin; border-radius: 50%;
   background: radial-gradient(circle at 35% 30%, #fff2d6, #c79a5a 60%, #6b4a26); box-shadow: 0 2px 6px rgba(0,0,0,.5); }
 #touch .tstick.r i { background: radial-gradient(circle at 35% 30%, #ffd9cc, #e0553a 60%, #7a2010); }
 #touch .thint { position: absolute; bottom: 4vmin; font: bold 3vmin 'Trebuchet MS', sans-serif; color: rgba(255, 244, 220, .55); text-shadow: 0 1px 2px #000; pointer-events: none; }
 #touch .thint.l { left: 8vmin; }
-#touch .thint.r { right: 56vmin; }
+#touch .thint.r { right: auto; left: 50%; bottom: auto; top: 62%; transform: translateX(-50%); }
 #touch .tbtns { position: absolute; display: flex; gap: 1.6vmin; pointer-events: none; }
 #touch button { pointer-events: auto; touch-action: none; font: bold 3.2vmin 'Trebuchet MS', sans-serif; color: #fff4dc; background: rgba(40, 28, 18, .62);
   border: 2px solid rgba(255, 230, 190, .55); border-radius: 50%; width: 13vmin; height: 13vmin; min-width: 44px; min-height: 44px; padding: 0; line-height: 1.05; text-shadow: 0 1px 2px #000; }
@@ -382,9 +382,15 @@ body.playing #game { cursor: none; }
 #touch .tbtns.top button { border-radius: 2vmin; width: auto; height: 9vmin; padding: 0 2.6vmin; }
 #touch .tbtns.side { right: 1.5vmin; top: 22vmin; flex-direction: column; }
 #touch .tbtns.side button { width: 12vmin; height: 9vmin; border-radius: 2vmin; font-size: 2.8vmin; }
-#touch .tbtns.act { right: 16vmin; bottom: 3vmin; width: 32vmin; flex-wrap: wrap-reverse; justify-content: flex-end; }
-#touch .tbtns.act .big { width: 17vmin; height: 17vmin; font-size: 3.8vmin; background: rgba(26, 143, 136, .6); }
-#touch .tbtns.act .nitro { background: rgba(40, 110, 200, .6); }
+#touch .tbtns.small { right: 15vmin; bottom: 47vmin; gap: 1.4vmin; }
+#touch .tbtns.small button { width: 11.5vmin; height: 11.5vmin; font-size: 2.7vmin; }
+#touch .tbtns.small .nitro { background: rgba(40, 110, 200, .6); }
+#touch .pedal { position: absolute; bottom: 2.5vmin; border-radius: 3vmin; font-size: 4vmin; letter-spacing: 1px; display: flex; flex-direction: column; align-items: center; justify-content: center; }
+#touch .pedal small { font-size: 2.4vmin; font-weight: normal; opacity: .8; }
+#touch .pedal.gas { right: 15vmin; width: 19vmin; height: 40vmin; background: repeating-linear-gradient(0deg, rgba(40, 120, 60, .7) 0 2.4vmin, rgba(30, 90, 45, .7) 2.4vmin 4.8vmin); }
+#touch .pedal.brake { right: 36vmin; width: 17vmin; height: 25vmin; background: repeating-linear-gradient(0deg, rgba(150, 50, 30, .7) 0 2.4vmin, rgba(110, 35, 20, .7) 2.4vmin 4.8vmin); }
+#touch .pedal.on { filter: brightness(1.5); background: rgba(226, 163, 58, .9); }
+#touch .tfire { position: absolute; right: 55vmin; bottom: 3vmin; width: 22vmin; height: 22vmin; font-size: 4.2vmin; background: rgba(200, 50, 30, .6); border-color: rgba(255, 200, 170, .8); }
 #rotatehint { display: none; }
 @media (orientation: portrait) {
   body.touch #rotatehint { position: fixed; inset: 0; z-index: 50; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
@@ -403,3 +409,25 @@ body.touch #ranks { display: none; }
 body.touch #rewards { top: 170px; }
 body.touch #game, body.touch.playing #game { cursor: default; }
 body.touch #overlay .shop, body.touch .shoppage { -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+#touch .tstick.r:not(.on) { opacity: .2; }
+#touch .thint.r { display: none; }
+
+/* ---------- Meine Garage ---------- */
+.shoppage .card.garage-card { grid-column: span 2; }
+.shoppage .card.garage-card:first-child { grid-column: span 2; }
+.garage-view { width: 100%; aspect-ratio: 16 / 10; background: radial-gradient(ellipse at 50% 70%, #6a5a48 0%, #2e241b 80%); }
+.garage-view canvas.garage3d { width: 100%; height: 100%; display: block; cursor: grab; }
+.gstats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 10px 0; }
+.gstats span { background: #241c15; border: 1px solid #5a4636; border-radius: 4px; padding: 6px 8px; }
+.gstats i { display: block; font-size: 12px; color: #b79a74; font-style: normal; }
+.gstats b { font-size: 18px; color: #f1e4c8; }
+.garage-card h4 { margin-top: 14px !important; }
+.garage-card h4:first-child { margin-top: 0 !important; }
+.gchips { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.shoppage button.gchip { background: #3a2c20; color: #e9dcc0; box-shadow: none; border-color: #6b5440; font-size: 14px; padding: 6px 12px; }
+.shoppage button.gchip.on { background: #e2a33a; color: #1e140c; border-color: #1e140c; box-shadow: 2px 2px 0 #1e140c; }
+.grow { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px dashed #4a3a2c; flex-wrap: wrap; }
+.grow > span { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 14px; }
+.grow button { font-size: 13px !important; padding: 5px 10px !important; }
+.swatch.own { box-shadow: inset 0 0 0 2px rgba(255,255,255,.35); }
+@media (max-width: 900px) { .shoppage .card.garage-card { grid-column: 1 / -1; } }

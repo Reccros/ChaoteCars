@@ -4,7 +4,11 @@
 import type { VehicleId } from './vehicles';
 
 export type TunePart = 'motor' | 'reifen' | 'federung';
-export interface Tune { motor: number; reifen: number; federung: number; color: number | null; decal: DecalId | null; }
+export interface Tune { motor: number; reifen: number; federung: number; color: number | null; decal: DecalId | null;
+  /** höchste gekaufte Stufe je Teil (in der Garage kann man darunter zurückschalten) */
+  own?: Partial<Record<TunePart, number>>; }
+/** höchste gekaufte Stufe eines Teils */
+export const ownedLevel = (t: Tune, p: TunePart) => Math.max(t[p], t.own?.[p] ?? 0);
 export const emptyTune = (): Tune => ({ motor: 0, reifen: 0, federung: 0, color: null, decal: null });
 export type TuneStock = Partial<Record<VehicleId, Tune>>;
 

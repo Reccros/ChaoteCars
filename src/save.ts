@@ -1,7 +1,7 @@
 import { AMMO, WEAPONS, emptyAmmo, weaponDef, type AmmoId, type AmmoStock, type WeaponId, type WeaponKind } from './weapons';
 import { emptyGrenades, type GrenadeStock } from './grenades';
 import { emptyPlates, type PlateStock } from './plates';
-import type { TuneStock } from './tuning';
+import type { DecalId, TuneStock } from './tuning';
 import { VEHICLES, type VehicleId } from './vehicles';
 
 // Spielstand (Währungen und gekaufte Waffen) bleibt im Browser gespeichert.
@@ -23,10 +23,13 @@ export interface SaveData {
   tuning: TuneStock; // Tuning je Auto
   xp: number;       // gesammelte Erfahrungspunkte (Level siehe level.ts)
   plates: PlateStock; // angeschraubte Panzerplatten (Silber = Stahl, Gold = Verbund), zusammen höchstens 10
+  plateStore: PlateStock; // in der Garage eingelagerte Platten (gekauft, aber nicht angebaut)
+  paints: number[];   // gekaufte Lackfarben (gelten für jedes Auto)
+  decals: DecalId[];  // gekaufte Aufkleber (gelten für jedes Auto)
 }
 
 const KEY = 'blechbrand-save-v1';
-const fresh = (): SaveData => ({ silber: 150, gold: 0, owned: [], equipped: null, towers: 0, vehicle: 'rostbueffel', ownedCars: ['rostbueffel'], bestLap: null, ammo: emptyAmmo(), ammoSel: 'standard', wv: 2, grenades: emptyGrenades(), nitro: 3, plates: emptyPlates(), xp: 0, tuning: {} });
+const fresh = (): SaveData => ({ silber: 150, gold: 0, owned: [], equipped: null, towers: 0, vehicle: 'rostbueffel', ownedCars: ['rostbueffel'], bestLap: null, ammo: emptyAmmo(), ammoSel: 'standard', wv: 2, grenades: emptyGrenades(), nitro: 3, plates: emptyPlates(), xp: 0, tuning: {}, plateStore: emptyPlates(), paints: [], decals: [] });
 
 export function loadSave(): SaveData {
   try {
@@ -55,6 +58,12 @@ export function loadSave(): SaveData {
       s.ammo = ammo;
       s.grenades = { ...emptyGrenades(), ...parsed.grenades };
       s.plates = { ...emptyPlates(), ...parsed.plates };
+      s.plateStore = { ...emptyPlates(), ...parsed.plateStore };
+      // ältere Spielstände: schon aufgetragene Lacke und Aufkleber zählen als gekauft
+      for (const t of Object.values(s.tuning)) {
+        if (t?.color != null && !s.paints.includes(t.color)) s.paints.push(t.color);
+        if (t?.decal && !s.decals.includes(t.decal)) s.decals.push(t.decal);
+      }
       if (!AMMO.some((a) => a.id === s.ammoSel)) s.ammoSel = 'standard';
       // entfernte Autos (Senfdose am 15.12.2026): Kaufpreis zurück, auf den Rostbüffel wechseln
       const known = new Set<string>(VEHICLES.map((v) => v.id));

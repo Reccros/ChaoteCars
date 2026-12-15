@@ -2,7 +2,7 @@ import './style.css';
 import * as THREE from 'three';
 import { Game, type PlayerInput } from './game';
 import { Hud, type MenuPage, type ShopTab } from './hud';
-import { DECAL_PRICE, PAINT_PRICE, TUNE_PRICE, emptyTune, type DecalId, type TunePart } from './tuning';
+import { DECAL_PRICE, PAINT_PRICE, TUNE_PRICE, emptyTune, ownedLevel, type DecalId, type TunePart } from './tuning';
 import { heightAt, rayTerrain } from './arena';
 import { loadSave, resetSave, storeSave } from './save';
 import { grenadeDef, type GrenadeId } from './grenades';
@@ -16,6 +16,7 @@ import { BTN, Pad, PadNav } from './gamepad';
 import { MAX_PLATES, plateDef, type PlateId } from './plates';
 import { levelOf } from './level';
 import { TouchControls, isTouchDevice } from './touch';
+import { GarageView } from './garage';
 import { QUALITY_RATIO, SIGHT_FAR, keyName, defaultKeys, defaultSettings, loadSettings, storeSettings, type KeyAction, type Settings } from './settings';
 
 const canvas = document.getElementById('game') as HTMLCanvasElement;
@@ -278,10 +279,18 @@ function touchTick(dt: number) {
     else if (t === 'menu') { togglePause(); return; }
     else if (t === 'cam') { camMode = camMode === 'chase' ? 'top' : 'chase'; hud.fritz(camMode === 'chase' ? 'Kamera: hinter dem Auto' : 'Kamera: von oben', 1.5); }
   }
-  // rechter Stick verschiebt das Fadenkreuz wie beim Controller; loslassen = wieder geradeaus
+  touch.tick(dt);
+  // Zielen: rechts wischen = selbst zielen; sonst Zielhilfe auf das nächste Ziel vor dem Auto, sonst geradeaus
   const sens = settings.aimSens / 100;
-  const tx = touch.aiming ? clamp(touch.aimX * 0.9 * sens, -0.95, 0.95) : 0;
-  const ty = touch.aiming ? clamp(0.08 - touch.aimY * 0.85 * sens, -0.9, 0.95) : 0.08;
+  let tx = 0, ty = 0.08;
+  if (touch.aiming) { tx = clamp(touch.aimX * 0.9 * sens, -0.95, 0.95); ty = clamp(0.08 - touch.aimY * 0.85 * sens, -0.9, 0.95); }
+  else {
+    const t = game.autoAim();
+    if (t) {
+      tmpV.set(t.x, t.y, t.z).project(camera);
+      if (tmpV.z < 1 && Math.abs(tmpV.x) < 0.98 && Math.abs(tmpV.y) < 0.98) { tx = tmpV.x; ty = tmpV.y; }
+    }
+  }
   touchAimNdc.lerp(tmpV2.set(tx, ty), 1 - Math.exp(-(touch.aiming ? 14 : 5) * dt));
   if (!pad.active) mouse.copy(touchAimNdc);
 }
@@ -302,7 +311,7 @@ function startTutorial() {
   tips.forEach((t, i) => setTimeout(() => hud.fritz(t, 5.5), i * 6000));
 }
 
-const SHOP_TABS = ['autos', 'tuning', 'waffen', 'munition'] as const;
+const SHOP_TABS: ShopTab[] = ['garage', 'autos', 'tuning', 'waffen', 'munition'];
 
 /** Controller jedes Bild abfragen: Knöpfe im Spiel und Bedienung der Menüs */
 function padTick(dt: number) {
@@ -442,11 +451,13 @@ function cycleAmmo() {
 }
 
 let shopTab: ShopTab = 'autos';
+const garage = new GarageView();
 /** Shop neu aufbauen, Scrollposition bleibt erhalten */
 function showShop() {
   const scrollers = [hud.overlay, ...hud.overlay.querySelectorAll<HTMLElement>('.shoppage, .cards')];
   const pos = scrollers.map((e) => e.scrollTop);
   hud.showShop(save, shopTab, shopThumbs());
+  garage.mount(shopTab === 'garage' ? document.getElementById('garageview') : null, save);
   [hud.overlay, ...hud.overlay.querySelectorAll<HTMLElement>('.shoppage, .cards')].forEach((e, i) => { if (pos[i]) e.scrollTop = pos[i]; });
 }
 // Shop-Bilder nach dem Laden im Hintergrund bauen; ist der Shop offen, sobald alle fertig sind neu zeichnen
@@ -528,28 +539,52 @@ hud.overlay.addEventListener('click', (e) => {
     if (el.dataset.tunepart || el.dataset.paint !== undefined || el.dataset.decal !== undefined) {
       const t = (save.tuning[save.vehicle] ??= emptyTune());
       if (el.dataset.tunepart) {
-        const part = el.dataset.tunepart as TunePart, lv = t[part];
+        const part = el.dataset.tunepart as TunePart, lv = ownedLevel(t, part);
         const pr = TUNE_PRICE[lv];
         if (!pr || (pr.currency === 'gold' ? save.gold : save.silber) < pr.n) return;
         if (pr.currency === 'gold') save.gold -= pr.n; else save.silber -= pr.n;
         t[part] = lv + 1;
+        (t.own ??= {})[part] = lv + 1;
         hud.fritz(`${part === 'motor' ? 'Motor' : part === 'reifen' ? 'Reifen' : 'Federung'} auf Stufe ${lv + 1}! Die Werkstatt hat ganze Arbeit geleistet.`, 2.5);
       } else if (el.dataset.paint !== undefined) {
         const c = el.dataset.paint === '' ? null : Number(el.dataset.paint);
         if (c === t.color) return;
-        if (c !== null) { if (save.silber < PAINT_PRICE) return; save.silber -= PAINT_PRICE; }
+        if (c !== null && !save.paints.includes(c)) { if (save.silber < PAINT_PRICE) return; save.silber -= PAINT_PRICE; save.paints.push(c); }
         t.color = c;
         hud.fritz(c === null ? 'Zurück zum Werkslack.' : 'Frisch lackiert! Riecht noch nach Lösungsmittel.', 2);
       } else {
         const dcl = el.dataset.decal === '' ? null : el.dataset.decal as DecalId;
         if (dcl === t.decal) return;
-        if (dcl !== null) { if (save.silber < DECAL_PRICE) return; save.silber -= DECAL_PRICE; }
+        if (dcl !== null && !save.decals.includes(dcl)) { if (save.silber < DECAL_PRICE) return; save.silber -= DECAL_PRICE; save.decals.push(dcl); }
         t.decal = dcl;
         hud.fritz(dcl === null ? 'Aufkleber abgezogen.' : 'Aufkleber sitzt! Sieht schnell aus.', 2);
       }
       game.player.setTune(t);
       storeSave(save);
       sfx.buy();
+      showShop();
+      return;
+    }
+    if (el.dataset.gtune) {
+      // Garage: gekaufte Tuning-Stufe wählen (kostenlos)
+      const [part, lvS] = el.dataset.gtune.split(':') as [TunePart, string];
+      const t = (save.tuning[save.vehicle] ??= emptyTune()), lv = Number(lvS);
+      if (lv > ownedLevel(t, part)) return;
+      (t.own ??= {})[part] = ownedLevel(t, part);
+      t[part] = lv;
+      game.player.setTune(t);
+      storeSave(save);
+      showShop();
+      return;
+    }
+    if (el.dataset.gplate) {
+      // Garage: Platten einlagern oder wieder anbauen (kostenlos)
+      const [id, how] = el.dataset.gplate.split(':') as [PlateId, string];
+      if (how === 'aus' && save.plates[id] > 0) { save.plates[id]--; save.plateStore[id]++; }
+      else if (how === 'an' && save.plateStore[id] > 0 && save.plates.silber + save.plates.gold < MAX_PLATES) { save.plateStore[id]--; save.plates[id]++; }
+      else return;
+      game.player.setPlates(save.plates);
+      storeSave(save);
       showShop();
       return;
     }
@@ -612,12 +647,14 @@ hud.overlay.addEventListener('click', (e) => {
     }
     const eq = el.dataset.equip as WeaponId | undefined;
     if (eq) { equip(eq); showShop(); }
+    else if (eq === '') { save.equipped = null; storeSave(save); game.player.setWeapon(null); showShop(); }
     return;
   }
   if (state === 'pause') {
     if (!el) return;
     const m = el.dataset.menu;
     if (m === 'weiter') togglePause();
+    else if (m === 'garage') { state = 'shop'; shopTab = 'garage'; showShop(); }
     else if (m === 'optionen' || m === 'freunde' || m === 'steuerung' || m === 'hilfe') openMenu(m);
     else if (m === 'zurueck') openMenu('main');
     else if (m === 'standard') { const keep = settings.keys; Object.assign(settings, defaultSettings(), { keys: keep }); applySettings(); openMenu('optionen'); }
@@ -683,6 +720,7 @@ function startGame() {
   state = 'play';
   hud.hideOverlay();
   hud.center('');
+  if (touch.enabled) { hud.fritz('Handy: links lenken, rechts GAS und BREMSE. FEUER zielt von selbst aufs nächste Ziel. In der Mitte wischen = selbst zielen.', 7); return; }
   hud.fritz(save.owned.length ? 'Zurück im Glutkessel! Die Türme warten schon.' : 'Willkommen im Glutkessel! Sammle Silber und hol dir im Shop (B) deine erste Waffe.', 4.5);
 }
 

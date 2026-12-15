@@ -24,6 +24,11 @@ export class TouchControls {
   fire = false;
   jump = false;
   drift = false;
+  gas = false;
+  brake = false;
+  fireBtn = false;
+  /** Lenkwert vom Stick, wird in tick() weich nachgeführt */
+  private steerRaw = 0;
   /** einmal gedrückte Knöpfe, werden jedes Bild abgeholt */
   private taps: TouchAction[] = [];
   private left: Stick;
@@ -37,7 +42,7 @@ export class TouchControls {
       <div class="tzone tright"></div>
       <div class="tstick l"><i></i></div>
       <div class="tstick r"><i></i></div>
-      <div class="thint l">Fahren</div><div class="thint r">Zielen + Feuer</div>
+      <div class="thint l">Lenken</div><div class="thint r">hier wischen = selbst zielen</div>
       <div class="tbtns top">
         <button data-t="menu">☰</button><button data-t="shop">Shop</button><button data-t="cam">Kamera</button>
       </div>
@@ -45,12 +50,13 @@ export class TouchControls {
         <button data-t="weapon">Waffe</button><button data-t="ammo">Muni</button>
         <button data-t="rauch">Rauch</button><button data-t="blend">Blend</button><button data-t="mine">Mine</button>
       </div>
-      <div class="tbtns act">
-        <button data-h="jump" class="big">Sprung</button>
-        <button data-h="drift">Drift</button>
-        <button data-t="nitro" class="nitro">Nitro</button>
-        <button data-t="repair">Repa&shy;ratur</button>
-      </div>`;
+      <div class="tbtns small">
+        <button data-t="nitro" class="nitro">Nitro</button><button data-h="jump">Sprung</button>
+        <button data-h="drift">Drift</button><button data-t="repair">Repa&shy;ratur</button>
+      </div>
+      <button data-h="fireBtn" class="tfire">FEUER</button>
+      <button data-h="brake" class="pedal brake">BREMSE<small>rückwärts</small></button>
+      <button data-h="gas" class="pedal gas">GAS</button>`;
     parent.appendChild(this.el);
     const mk = (side: 'l' | 'r'): Stick => {
       const base = this.el.querySelector(`.tstick.${side}`) as HTMLDivElement;
@@ -63,16 +69,16 @@ export class TouchControls {
 
     // Knöpfe: data-t = einmal antippen, data-h = gedrückt halten
     this.el.querySelectorAll<HTMLButtonElement>('button').forEach((b) => {
-      const tap = b.dataset.t as TouchAction | undefined, hold = b.dataset.h as 'jump' | 'drift' | undefined;
+      const tap = b.dataset.t as TouchAction | undefined, hold = b.dataset.h as 'jump' | 'drift' | 'gas' | 'brake' | 'fireBtn' | undefined;
       b.addEventListener('pointerdown', (e) => {
         e.preventDefault(); e.stopPropagation();
         try { b.setPointerCapture(e.pointerId); } catch { /* ohne Capture geht es auch */ }
         b.classList.add('on');
         if (tap) this.taps.push(tap);
-        if (hold) this[hold] = true;
+        if (hold) { this[hold] = true; this.apply(); }
         navigator.vibrate?.(12);
       });
-      const up = () => { b.classList.remove('on'); if (hold) this[hold] = false; };
+      const up = () => { b.classList.remove('on'); if (hold) { this[hold] = false; this.apply(); } };
       b.addEventListener('pointerup', up);
       b.addEventListener('pointercancel', up);
       b.addEventListener('contextmenu', (e) => e.preventDefault());
@@ -96,7 +102,8 @@ export class TouchControls {
 
   private releaseAll() {
     for (const s of [this.left, this.right]) this.endStick(s);
-    this.jump = this.drift = false;
+    this.jump = this.drift = this.gas = this.brake = this.fireBtn = false;
+    this.apply();
     this.el.querySelectorAll('button.on').forEach((b) => b.classList.remove('on'));
   }
 
@@ -147,15 +154,21 @@ export class TouchControls {
   }
 
   private apply() {
-    const dz = (v: number, z = 0.18) => (Math.abs(v) < z ? 0 : (v - Math.sign(v) * z) / (1 - z));
-    const L = this.left, Rr = this.right;
-    // Stick in eine Richtung drücken = Gas geben und dorthin lenken; deutlich nach unten = Bremse/Rückwärts
-    this.steer = dz(L.x, 0.12);
-    const len = dz(Math.hypot(L.x, L.y), 0.2);
-    this.throttle = L.y > 0.45 ? -len : len;
-    this.aiming = Rr.id !== -1;
-    this.aimX = Rr.x;
-    this.aimY = Rr.y;
-    this.fire = this.aiming && Math.hypot(Rr.x, Rr.y) > 0.35;
+    const dz = (v: number, z: number) => (Math.abs(v) < z ? 0 : (v - Math.sign(v) * z) / (1 - z));
+    // links nur lenken (waagerecht), leicht gebogen: kleine Ausschläge lenken fein, volle Auslenkung voll
+    const x = dz(this.left.x, 0.1);
+    this.steerRaw = Math.sign(x) * Math.pow(Math.abs(x), 1.4);
+    this.throttle = this.gas ? 1 : this.brake ? -1 : 0;
+    this.aiming = this.right.id !== -1;
+    this.aimX = this.right.x;
+    this.aimY = this.right.y;
+    this.fire = this.fireBtn;
+  }
+
+  /** jedes Bild: Lenkung weich nachführen (kein Zappeln) */
+  tick(dt: number) {
+    const k = 1 - Math.exp(-(this.steerRaw === 0 ? 14 : 9) * dt);
+    this.steer += (this.steerRaw - this.steer) * k;
+    if (Math.abs(this.steer) < 0.01 && this.steerRaw === 0) this.steer = 0;
   }
 }
