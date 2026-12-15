@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { weathered } from './render';
+import { TessellateModifier } from 'three/examples/jsm/modifiers/TessellateModifier.js';
+import { toCreasedNormals } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 // Detaillierte, realistischere Fahrzeugmodelle (eigene Entwürfe).
 // Karosserien entstehen aus Seitenprofilen mit echten Radkästen, dazu PBR-Materialien
@@ -74,7 +76,7 @@ export const M = {
   dark: () => mat('dark', () => Wx(new THREE.MeshStandardMaterial({ color: 0x252422, roughness: 0.65, metalness: 0.45 }), 0.2, 0.1)),
   plastic: () => mat('plastic', () => Wx(new THREE.MeshStandardMaterial({ color: 0x161616, roughness: 0.78, metalness: 0.0 }), 0.15, 0.1)),
   // Glas: kaum eigene Farbe, durchscheinend, spiegelt je flacher man draufschaut umso stärker
-  glass: () => mat('glass', () => new THREE.MeshPhysicalMaterial({ color: 0x0c1418, roughness: 0.04, metalness: 0, transparent: true, opacity: 0.72, clearcoat: 1, clearcoatRoughness: 0.02, envMapIntensity: 1.6 })),
+  glass: () => mat('glass', () => new THREE.MeshPhysicalMaterial({ color: 0x06090b, roughness: 0.02, metalness: 0, transparent: true, opacity: 0.93, clearcoat: 1, clearcoatRoughness: 0.01, envMapIntensity: 2.4, specularIntensity: 1 })),
   head: () => mat('head', () => new THREE.MeshStandardMaterial({ color: 0xfff6d8, emissive: 0xfff0c0, emissiveIntensity: 2.2, roughness: 0.15 })),
   tail: () => mat('tail', () => new THREE.MeshStandardMaterial({ color: 0x8a0d0d, emissive: 0xa00808, emissiveIntensity: 1.4, roughness: 0.2 })),
   amber: () => mat('amber', () => new THREE.MeshStandardMaterial({ color: 0xd98a1a, emissive: 0x8a4a05, emissiveIntensity: 1.1, roughness: 0.2 })),
@@ -88,9 +90,44 @@ export const M = {
   cream: () => mat('cream', () => lacquer(0xeee3c8, 0.5, 0.15, 0.4)),
 };
 
+
+// ---------- Blech wölben ----------
+interface Deform { xHalf: number; yb: number; yt: number; z0: number; z1: number; bulge: number; tumble: number; crown: number; endRound: number; }
+const sstep = (a: number, b: number, v: number) => { const t = Math.max(0, Math.min(1, (v - a) / (b - a))); return t * t * (3 - 2 * t); };
+
+/**
+ * Macht aus einem flach extrudierten Profil ein gewölbtes Karosserieteil.
+ * Die Flächen werden dafür fein unterteilt, danach verformt und weich schattiert
+ * (scharfe Kanten wie Fensterrahmen und Radläufe bleiben scharf).
+ */
+function curve(src: THREE.BufferGeometry, d: Deform): THREE.BufferGeometry {
+  let g = src.index ? src.toNonIndexed() : src;
+  g.deleteAttribute('normal');
+  g = new TessellateModifier(0.16, 7).modify(g);
+  const pos = g.attributes.position as THREE.BufferAttribute;
+  const h = Math.max(0.01, d.yt - d.yb), ER = Math.min(0.6, (d.z1 - d.z0) * 0.2);
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i), y = pos.getY(i), z = pos.getZ(i);
+    const ax = Math.abs(x), side = Math.min(1, ax / d.xHalf);
+    const t = Math.max(0, Math.min(1, (y - d.yb) / h));
+    // Seiten: in der Mitte leicht nach außen, oben zur Schulter bzw. zum Dach hin eingezogen
+    let dx = d.bulge * Math.sin(Math.PI * t) - d.tumble * Math.pow(sstep(0.5, 1, t), 1.4);
+    // Draufsicht: Bug und Heck an den Ecken runder
+    const e = Math.max(sstep(d.z1 - ER, d.z1, z), sstep(d.z0 + ER, d.z0, z));
+    dx -= d.endRound * e * e;
+    const nx = x === 0 ? 0 : Math.sign(x) * Math.max(0, ax + dx * sstep(0.25, 1, side) * side);
+    // Dach und Haube: in der Mitte etwas höher (Wölbung quer)
+    const ny = y + d.crown * (1 - side * side) * sstep(0.75, 1, t);
+    pos.setXYZ(i, nx, ny, z);
+  }
+  return toCreasedNormals(g, 0.55);
+}
+
 // ---------- Bauhelfer ----------
 class Builder {
   wheels: WheelRig[] = [];
+  /** Wölbungen der bisher gebauten Karosserieteile (für passende Seitenfenster) */
+  deforms: Deform[] = [];
   constructor(public root: THREE.Group) {}
 
   add(geo: THREE.BufferGeometry, m: THREE.Material, x = 0, y = 0, z = 0, parent: THREE.Object3D = this.root) {
@@ -139,7 +176,7 @@ class Builder {
    * Karosserie aus einem Seitenprofil (z nach vorn, y nach oben), über die Breite extrudiert.
    * Radkästen werden als Bögen aus der Unterkante geschnitten.
    */
-  shell(o: { z0: number; z1: number; bottom: number; top: [number, number][]; arches?: [number, number, number][]; width: number; m: THREE.Material; bevel?: number; x?: number }) {
+  shell(o: { z0: number; z1: number; bottom: number; top: [number, number][]; arches?: [number, number, number][]; width: number; m: THREE.Material; bevel?: number; x?: number; round?: number }) {
     const s = new THREE.Shape();
     s.moveTo(o.z0, o.bottom);
     const arches = [...(o.arches ?? [])].sort((a, b) => a[0] - b[0]);
@@ -157,6 +194,18 @@ class Builder {
     const g = new THREE.ExtrudeGeometry(s, { depth, bevelEnabled: bevel > 0, bevelSize: bevel, bevelThickness: bevel, bevelSegments: 3, curveSegments: 16 });
     g.rotateY(-Math.PI / 2);
     g.translate(depth / 2, 0, 0);
+    // Große Karosserieteile wie echtes Blech wölben: Seiten leicht bauchig, oben eingezogen,
+    // Dach und Haube gewölbt, Ecken in der Draufsicht gerundet. Kleine Teile bleiben eben.
+    const round = (o.round ?? 1) * (o.width > 1 ? 1 : 0);
+    if (round > 0) {
+      const ys = o.top.map((p) => p[1]);
+      const d: Deform = {
+        xHalf: o.width / 2, yb: o.bottom, yt: Math.max(...ys), z0: Math.min(o.z0, ...o.top.map((p) => p[0])), z1: Math.max(o.z1, ...o.top.map((p) => p[0])),
+        bulge: 0.022 * o.width * round, tumble: 0.055 * o.width * round, crown: 0.035 * o.width * round, endRound: 0.05 * o.width * round,
+      };
+      this.deforms.push(d);
+      return this.add(curve(g, d), o.m, o.x ?? 0);
+    }
     g.computeVertexNormals();
     return this.add(g, o.m, o.x ?? 0);
   }
@@ -179,9 +228,25 @@ class Builder {
     s.moveTo(poly[0][0], poly[0][1]);
     for (const [z, y] of poly.slice(1)) s.lineTo(z, y);
     s.closePath();
-    const g = new THREE.ExtrudeGeometry(s, { depth: width, bevelEnabled: false });
+    let g: THREE.BufferGeometry = new THREE.ExtrudeGeometry(s, { depth: width, bevelEnabled: false });
     g.rotateY(-Math.PI / 2);
     g.translate(width / 2, 0, 0);
+    // dieselbe Wölbung wie die Kabine, in der das Fenster sitzt, damit es bündig anliegt
+    const cz = poly.reduce((a, p) => a + p[0], 0) / poly.length, cy = poly.reduce((a, p) => a + p[1], 0) / poly.length;
+    const d = [...this.deforms].reverse().find((k) => cz >= k.z0 && cz <= k.z1 && cy >= k.yb && cy <= k.yt);
+    if (d) g = curve(g, { ...d, xHalf: width / 2 });
+    // schwarzer Gummirahmen rund ums Fenster (etwas größer, knapp hinter dem Glas)
+    const f = new THREE.Shape();
+    const grow = (p: [number, number]): [number, number] => [cz + (p[0] - cz) * 1.0 + Math.sign(p[0] - cz) * 0.045, cy + (p[1] - cy) + Math.sign(p[1] - cy) * 0.045];
+    const fp = poly.map(grow);
+    f.moveTo(fp[0][0], fp[0][1]);
+    for (const [z, y] of fp.slice(1)) f.lineTo(z, y);
+    f.closePath();
+    let fg: THREE.BufferGeometry = new THREE.ExtrudeGeometry(f, { depth: width - 0.012, bevelEnabled: false });
+    fg.rotateY(-Math.PI / 2);
+    fg.translate((width - 0.012) / 2, 0, 0);
+    if (d) fg = curve(fg, { ...d, xHalf: (width - 0.012) / 2 });
+    this.add(fg, M.plastic()).castShadow = false;
     return this.add(g, M.glass());
   }
 
@@ -471,14 +536,14 @@ export function buildBrummbaer(root: THREE.Group, color: number): ModelResult {
   for (const s of [-0.55, 0.55]) b.box(0.18, 0.3, 6.6, M.dark(), s, 0.95, -0.1);
   for (const z of [2.6, 1.0, -0.4, -1.8, -3.1]) b.box(1.3, 0.16, 0.14, M.dark(), 0, 0.95, z);
   // Motorhaube und Kotflügel vorn
-  b.shell({ z0: 1.1, z1: 3.2, bottom: 1.0, width: 1.5, m: paint, top: [[3.3, 1.2], [3.25, 1.95], [3.05, 2.05], [1.1, 2.12]], bevel: 0.08 });
+  b.shell({ round: 0.7, z0: 1.1, z1: 3.2, bottom: 1.0, width: 1.5, m: paint, top: [[3.3, 1.2], [3.25, 1.95], [3.05, 2.05], [1.1, 2.12]], bevel: 0.08 });
   for (const s of [-1, 1]) {
     const z0 = axles[0];
-    b.shell({ x: s * 1.0, z0: z0 - 1.0, z1: z0 + 1.15, bottom: wy - 0.05, width: 0.66, m: paint, bevel: 0.05,
+    b.shell({ round: 0.7, x: s * 1.0, z0: z0 - 1.0, z1: z0 + 1.15, bottom: wy - 0.05, width: 0.66, m: paint, bevel: 0.05,
       arches: [[z0, wy, wr + 0.1]], top: [[z0 + 1.15, wy + 0.35], [z0 + 0.7, wy + wr + 0.22], [z0 - 0.7, wy + wr + 0.22], [z0 - 1.0, wy + 0.5]] });
   }
   // Fahrerhaus
-  b.shell({ z0: -0.15, z1: 1.3, bottom: 1.05, width: W, m: paint, top: [[1.3, 2.15], [1.15, 3.1], [1.0, 3.2], [-0.15, 3.2]], bevel: 0.09 });
+  b.shell({ round: 0.7, z0: -0.15, z1: 1.3, bottom: 1.05, width: W, m: paint, top: [[1.3, 2.15], [1.15, 3.1], [1.0, 3.2], [-0.15, 3.2]], bevel: 0.09 });
   b.sideGlass([[0.05, 2.3], [1.05, 2.3], [1.0, 3.0], [0.05, 3.0]], W + 0.02);
   b.pane(1.28, 2.25, 1.14, 3.05, W - 0.35);
   for (const s of [-1, 1]) {
@@ -631,14 +696,14 @@ export function buildWuestenwolf(root: THREE.Group): ModelResult {
   const paint = mat('camo', () => Wx(new THREE.MeshStandardMaterial({ color: 0xffffff, map: camo(), roughness: 0.85, metalness: 0.15 }), 0.2, 0.1));
   const W = 2.55, wr = 0.62, wy = 0.62, fz = 1.75, rz = -1.65;
   // breite, flache Wanne mit schräger Haube und kantigem Heck
-  b.shell({
+  b.shell({ round: 0.5,
     z0: -2.45, z1: 2.4, bottom: 0.7, width: W, m: paint, bevel: 0.05,
     arches: [[fz, wy, wr + 0.14], [rz, wy, wr + 0.14]],
     top: [[2.55, 0.9], [2.55, 1.32], [2.3, 1.42], [0.75, 1.62], [0.55, 1.62], [-2.45, 1.55]],
   });
   b.liner(fz, wy, wr + 0.14, W - 0.1); b.liner(rz, wy, wr + 0.14, W - 0.1);
   // Aufbau: flaches Dach, durchgehend bis ans Heck, steile Frontscheibe in zwei Teilen
-  b.shell({ z0: -2.45, z1: 0.75, bottom: 1.55, width: W - 0.2, m: paint, bevel: 0.05, top: [[0.62, 2.42], [-2.45, 2.42]] });
+  b.shell({ round: 0.5, z0: -2.45, z1: 0.75, bottom: 1.55, width: W - 0.2, m: paint, bevel: 0.05, top: [[0.62, 2.42], [-2.45, 2.42]] });
   for (const s of [-1, 1]) b.pane(0.74, 1.66, 0.63, 2.34, (W - 0.6) / 2, 0.06).position.x = s * (W - 0.6) / 4 + s * 0.04;
   b.box(0.08, 0.75, 0.06, paint, 0, 2.0, 0.73);
   b.sideGlass([[-1.05, 1.82], [0.52, 1.82], [0.55, 2.3], [-1.05, 2.3]], W - 0.16);
@@ -775,14 +840,14 @@ export function buildKirschbock(root: THREE.Group, color: number): ModelResult {
   const silver = M.silver();
   const W = 2.2, wr = 0.52, wy = 0.52, fz = 1.5, rz = -1.45;
   // Unterbau: senkrechte Seiten, flache, waagerechte Haube
-  b.shell({
+  b.shell({ round: 0.45,
     z0: -2.4, z1: 2.4, bottom: 0.5, width: W, m: paint, bevel: 0.04,
     arches: [[fz, wy, wr + 0.1], [rz, wy, wr + 0.1]],
     top: [[2.46, 0.62], [2.46, 1.3], [2.38, 1.36], [0.95, 1.38], [-2.4, 1.38]],
   });
   b.liner(fz, wy, wr + 0.1, W - 0.1); b.liner(rz, wy, wr + 0.1, W - 0.1);
   // Kastenaufbau: fast senkrechte Frontscheibe, flaches Dach, senkrechtes Heck
-  b.shell({ z0: -2.4, z1: 0.95, bottom: 1.32, width: W - 0.08, m: paint, bevel: 0.04, top: [[0.95, 1.38], [0.76, 2.3], [-2.34, 2.32], [-2.4, 2.26]] });
+  b.shell({ round: 0.45, z0: -2.4, z1: 0.95, bottom: 1.32, width: W - 0.08, m: paint, bevel: 0.04, top: [[0.95, 1.38], [0.76, 2.3], [-2.34, 2.32], [-2.4, 2.26]] });
   b.pane(0.94, 1.44, 0.78, 2.24, W - 0.4, 0.05);
   // Seitenfenster: vorne, hinten, Heckfenster seitlich
   b.sideGlass([[-0.15, 1.52], [0.74, 1.52], [0.6, 2.18], [-0.15, 2.18]], W - 0.04);
@@ -865,7 +930,7 @@ export function buildKeilblitz(root: THREE.Group, color: number): ModelResult {
   // Dachlinie: gerade Rampe vom Bug zur Spitze über den Vordersitzen, dann lang und flach zum Heck
   const peak = 2.18, noseY = 1.12, tailY = 1.5;
   const roofY = (z: number) => (z >= 0 ? peak - (peak - noseY) * (z / 2.85) : peak + (peak - tailY) * (z / 2.85));
-  b.shell({
+  b.shell({ round: 0.2,
     z0: -2.85, z1: 2.85, bottom: 0.62, width: W, m: paint, bevel: 0.025,
     arches: [[fz, wy, wr + 0.14], [rz, wy, wr + 0.14]],
     top: [[2.9, 0.72], [2.9, noseY], [0, peak], [-2.85, tailY], [-2.9, 0.72]],
