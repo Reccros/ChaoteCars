@@ -5,7 +5,7 @@ import { Game, type PlayerInput } from './game';
 import { Hud } from './hud';
 import { heightAt, rayTerrain } from './arena';
 import { loadSave, resetSave, storeSave } from './save';
-import { AMMO, WEAPONS, ammoDef, ammoPrice, weaponDef, type AmmoId, type WeaponId } from './weapons';
+import { AMMO, WEAPONS, ammoDef, ammoOf, ammoPrice, weaponDef, type AmmoId, type WeaponId } from './weapons';
 import { vehicleDef, type VehicleId } from './vehicles';
 import { wrapAngle } from './render';
 import * as sfx from './sfx';
@@ -124,7 +124,7 @@ addEventListener('keydown', (e) => {
   else if (e.code === 'Escape' && state === 'pause' && menuPage !== 'main') openMenu('main');
   else if (e.code === 'KeyP' || e.code === 'Escape') togglePause();
   if (e.code === 'KeyT' && state === 'play') cycleAmmo();
-  const n = ['Digit1', 'Digit2'].indexOf(e.code);
+  const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
   if (n >= 0 && state === 'play') equip(WEAPONS[n].id, true);
 });
 addEventListener('keyup', (e) => keys.delete(e.code));
@@ -174,10 +174,10 @@ function cycleAmmo() {
   const i = AMMO.findIndex((a) => a.id === save.ammoSel);
   for (let k = 1; k <= AMMO.length; k++) {
     const a = AMMO[(i + k) % AMMO.length];
-    if (!w || save.ammo[w][a.id] > 0 || k === AMMO.length) {
+    if (!w || ammoOf(save.ammo, w)[a.id] > 0 || k === AMMO.length) {
       save.ammoSel = a.id;
       storeSave(save);
-      hud.fritz(`Munition: ${a.name}${w ? ` (${save.ammo[w][a.id]} ${weaponDef(w).unit})` : ''}`, 2);
+      hud.fritz(`Munition: ${a.name}${w ? ` (${ammoOf(save.ammo, w)[a.id]} ${weaponDef(w).unit})` : ''}`, 2);
       return;
     }
   }
@@ -230,7 +230,7 @@ hud.overlay.addEventListener('click', (e) => {
       if (have < w.price || save.owned.includes(buy)) return;
       if (w.currency === 'gold') save.gold -= w.price; else save.silber -= w.price;
       save.owned.push(buy);
-      save.ammo[buy].standard += w.starter;
+      ammoOf(save.ammo, buy).standard += w.starter;
       storeSave(save);
       equip(buy);
       sfx.buy();
@@ -248,9 +248,9 @@ hud.overlay.addEventListener('click', (e) => {
       const [wid, aid] = el.dataset.buyammo.split(':') as [WeaponId, AmmoId];
       const w = weaponDef(wid), a = ammoDef(aid), price = ammoPrice(w, aid);
       const have = a.currency === 'gold' ? save.gold : save.silber;
-      if (have < price || !save.owned.includes(wid)) return;
+      if (have < price || !WEAPONS.some((x) => x.kind === w.kind && save.owned.includes(x.id))) return;
       if (a.currency === 'gold') save.gold -= price; else save.silber -= price;
-      save.ammo[wid][aid] += w.pack;
+      ammoOf(save.ammo, wid)[aid] += w.pack;
       storeSave(save);
       sfx.buy();
       hud.fritz(`${w.pack} ${w.unit} ${a.short} für die ${w.name} eingeladen!`, 2.5);

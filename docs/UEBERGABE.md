@@ -71,7 +71,7 @@ Andere Serveradresse: `?server=ws://host:port` an die Spieladresse hängen.
 | `tower.ts` | Massive Betontürme, Arten `schwach` (Mitte, 30 Silber), `stark` (außen, 1 Gold), `feuer` (Gipfel, Feuerkugeln ringsum, 40 Silber + 1 Gold) |
 | `car.ts` / `carmodels.ts` | Fahrphysik, Waffenmodelle; realistische Fahrzeugmodelle (Builder mit Schalen, Scheiben, Rädern) |
 | `vehicles.ts` | 7 Autos: Rostbüffel (Start), Sandfloh, Zischer, Brummbär (4 Gold), Wüstenwolf (Militär-4x4), Dünenhai (Buggy), Senfdose (gelber SUV) |
-| `weapons.ts` | Waffen (Schrotschleuder für Silber, Kaktusrakete für Gold; Funkenbogen und Ölwerfer auf Wunsch entfernt) mit Preisen; Munition immer in zwei Optionen: `standard` = Silber-Munition (×1) und `elite` = Gold-Munition (×3 Schaden, halbe Hitze), Paketgrößen je Waffe, `activeAmmo` |
+| `weapons.ts` | Waffen: jede als Silber- und viel stärkere Gold-Version (`schrot`/`schrot_gold`, `rakete`/`rakete_gold`, Feld `kind` = Grundtyp, `power` = Schadensfaktor; Funkenbogen und Ölwerfer auf Wunsch entfernt) mit Preisen; Munition immer in zwei Optionen: `standard` = Silber-Munition (×1) und `elite` = Gold-Munition (×3 Schaden, halbe Hitze), Paketgrößen je Waffe, `activeAmmo` |
 | `explosions.ts` | Explosionen in 4 Größen (klein/mittel/gross/riesig) |
 | `sfx.ts` | Alle Geräusche synthetisch (Motor mit Gängen, Explosionen, Treffer …), `setActive` pausiert Ton ohne Fokus |
 | `net.ts` / `remotes.ts` | Mehrspieler-Client; Mitspieler-Autos, Lebensleiste, Namensschild nur bei freier Sicht (Sichtlinie gegen Gelände, Deckung, Türme) |
@@ -89,7 +89,7 @@ Freunde-Platzhalter, Verlassen), Abenddämmerung mit langen Schatten, drei neue 
 (3× höher, 2× breiter) und Feuertürmen, Motor aus im Stand und Ton-Pause ohne Fokus, schwebende Teile behoben,
 massive 3× größere Türme (schwach innen/stark außen), Rakete +30 % und Schriftzug nur bei Treffer, Hänge 50 % besser
 befahrbar, HP-Leisten, Mehrspieler bis 20 Spieler mit Namen nur bei Sichtlinie, Munition mit Shop-Reiter „Munition“
-(pro Waffe Silber-Munition und viel stärkere Gold-Munition, Taste T wechselt, Waffenkauf enthält Startmunition), Funkenbogen und Ölwerfer entfernt (alte Käufe werden in Silber erstattet).
+(pro Waffe Silber-Munition und viel stärkere Gold-Munition, Taste T wechselt, Waffenkauf enthält Startmunition), Funkenbogen und Ölwerfer entfernt (alte Käufe werden in Silber erstattet), jede Waffe als Silber- und Gold-Version (Munitionsvorrat gemeinsam je Grundtyp).
 
 ## 7. Offene Punkte und Ideen
 

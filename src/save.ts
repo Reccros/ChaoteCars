@@ -1,4 +1,4 @@
-import { AMMO, WEAPONS, emptyAmmo, weaponDef, type AmmoId, type AmmoStock, type WeaponId } from './weapons';
+import { AMMO, WEAPONS, emptyAmmo, weaponDef, type AmmoId, type AmmoStock, type WeaponId, type WeaponKind } from './weapons';
 import type { VehicleId } from './vehicles';
 
 // Spielstand (Währungen und gekaufte Waffen) bleibt im Browser gespeichert.
@@ -14,10 +14,11 @@ export interface SaveData {
   bestLap: number | null; // schnellste Kistenrunde in Sekunden
   ammo: AmmoStock;  // Munitionsvorrat je Waffe und Sorte
   ammoSel: AmmoId;  // gewählte Munitionssorte
+  wv: number;       // Version der Waffenliste (2 = Silber- und Gold-Versionen)
 }
 
 const KEY = 'blechbrand-save-v1';
-const fresh = (): SaveData => ({ silber: 150, gold: 0, owned: [], equipped: null, towers: 0, vehicle: 'rostbueffel', ownedCars: ['rostbueffel'], bestLap: null, ammo: emptyAmmo(), ammoSel: 'standard' });
+const fresh = (): SaveData => ({ silber: 150, gold: 0, owned: [], equipped: null, towers: 0, vehicle: 'rostbueffel', ownedCars: ['rostbueffel'], bestLap: null, ammo: emptyAmmo(), ammoSel: 'standard', wv: 2 });
 
 export function loadSave(): SaveData {
   try {
@@ -30,16 +31,19 @@ export function loadSave(): SaveData {
       for (const id of ['funken', 'oel'] as const) {
         if ((s.owned as string[]).includes(id)) s.silber += id === 'funken' ? 350 : 550;
       }
+      // früher gab es nur eine Kaktusrakete, und die kostete Gold: dafür gibt es jetzt die Gold-Version
+      if (!parsed.wv && s.owned.includes('rakete') && !s.owned.includes('rakete_gold')) s.owned.push('rakete_gold');
+      s.wv = 2;
       s.owned = s.owned.filter((id) => WEAPONS.some((w) => w.id === id));
       if (s.equipped && !s.owned.includes(s.equipped)) s.equipped = s.owned[0] ?? null;
       const ammo = emptyAmmo();
       const old = parsed.ammo as Record<string, Record<string, number>> | undefined;
-      for (const id of Object.keys(ammo) as WeaponId[]) {
+      for (const id of Object.keys(ammo) as WeaponKind[]) {
         // frühere Panzerbrechend-Munition zählt jetzt als Silber-Munition
         ammo[id].standard = (old?.[id]?.standard ?? 0) + (old?.[id]?.panzer ?? 0);
         ammo[id].elite = old?.[id]?.elite ?? 0;
       }
-      if (!old) for (const id of s.owned) ammo[id].standard = weaponDef(id).starter;
+      if (!old) for (const id of s.owned) ammo[weaponDef(id).kind].standard = weaponDef(id).starter;
       s.ammo = ammo;
       if (!AMMO.some((a) => a.id === s.ammoSel)) s.ammoSel = 'standard';
       // ältere Spielstände: das gerade gefahrene Auto bleibt in der Garage

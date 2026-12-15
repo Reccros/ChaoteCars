@@ -5,7 +5,7 @@ import type { Car } from './car';
 import type { Tower } from './tower';
 import { TOWER_RANGE } from './tower';
 import type { SaveData } from './save';
-import { AMMO, WEAPONS, activeAmmo, ammoDef, ammoPrice, weaponDef } from './weapons';
+import { AMMO, WEAPONS, WEAPON_KINDS, activeAmmo, ammoDef, ammoOf, ammoPrice, weaponDef } from './weapons';
 import { VEHICLES } from './vehicles';
 
 const $ = <T extends HTMLElement>(id: string) => document.getElementById(id) as T;
@@ -41,7 +41,7 @@ export class Hud {
     let t = '–', cls = '';
     if (car.weapon) {
       const a = activeAmmo(save.ammo, car.weapon, save.ammoSel);
-      if (a) { t = `${ammoDef(a).short}: ${save.ammo[car.weapon][a]}`; cls = a === 'elite' ? 'elite' : ''; }
+      if (a) { t = `${ammoDef(a).short}: ${ammoOf(save.ammo, car.weapon)[a]}`; cls = a === 'elite' ? 'elite' : ''; }
       else { t = 'leer! (B = Shop)'; cls = 'empty'; }
     }
     if (t + cls !== this.ammoTxt) { this.ammoTxt = t + cls; this.ammo.textContent = t; this.ammo.className = cls; }
@@ -158,7 +158,7 @@ export class Hud {
           <tr><td>W A S D / Pfeile</td><td>Fahren und lenken</td></tr>
           <tr><td>Maus</td><td>Zielen</td></tr>
           <tr><td>Linke Maustaste</td><td>Schießen (gekaufte Waffe)</td></tr>
-          <tr><td>1 – 2</td><td>Gekaufte Waffe wechseln</td></tr>
+          <tr><td>1 – 4</td><td>Gekaufte Waffe wechseln</td></tr>
           <tr><td>T</td><td>Munition wechseln: Silber oder Gold</td></tr>
           <tr><td>Leertaste</td><td>Turbo · Driften lädt ihn auf</td></tr>
           <tr><td>Shift</td><td>Handbremse / Drift</td></tr>
@@ -248,18 +248,18 @@ export class Hud {
       const sorts = AMMO.map((a) => `<button data-ammosel="${a.id}" class="${save.ammoSel === a.id ? 'on' : ''}">${a.short}</button>`).join('');
       cards = `<div class="ammo-intro">Jede Waffe braucht Munition, und es gibt sie immer in zwei Ausführungen: <b>Silber-Munition</b> für Silber und die viel stärkere <b>Gold-Munition</b> für Gold.
         Verschossen wird die gewählte Sorte, ist sie leer, die andere. Wechseln im Spiel mit <b>T</b>.
-        <div class="ammo-sel">Gewählte Sorte: ${sorts}</div></div>` + WEAPONS.map((w) => {
-        const owned = save.owned.includes(w.id);
+        <div class="ammo-sel">Gewählte Sorte: ${sorts}</div></div>` + WEAPON_KINDS.map((w) => {
+        const owned = WEAPONS.some((x) => x.kind === w.kind && save.owned.includes(x.id));
         const rows = AMMO.map((a) => {
           const price = ammoPrice(w, a.id);
           const afford = (a.currency === 'gold' ? save.gold : save.silber) >= price;
           return `<div class="ammo-row ${a.id}"><span class="aname">${a.short}<small>${a.desc}</small></span>
-            <span class="have">${save.ammo[w.id][a.id]}</span>
+            <span class="have">${save.ammo[w.kind][a.id]}</span>
             <button data-buyammo="${w.id}:${a.id}" ${owned && afford ? '' : 'disabled'}>+${w.pack} · ${coin(a.currency, price)}</button></div>`;
         }).join('');
         return `<div class="card ammo-card">
           <img src="${thumbs.weapons[w.id]}" alt="">
-          <div class="body"><h4>${w.name} <small>${w.unit}</small></h4>
+          <div class="body"><h4>${w.name} <small>${w.unit} · für Silber- und Gold-Version</small></h4>
             ${owned ? '' : '<p class="muted">Erst die Waffe kaufen, dann gibt es Munition dafür.</p>'}
             ${rows}</div></div>`;
       }).join('');
@@ -271,10 +271,10 @@ export class Hud {
         const action = equipped ? '<span class="tag">ausgerüstet</span>'
           : owned ? `<button data-equip="${w.id}">Ausrüsten</button>`
           : `<button data-buy="${w.id}" ${afford ? '' : 'disabled'}>Kaufen</button>`;
-        return `<div class="card ${equipped ? 'sel' : ''}">
+        return `<div class="card ${equipped ? 'sel' : ''} ${w.tier === 'gold' ? 'goldver' : ''}">
           <img src="${thumbs.weapons[w.id]}" alt="">
           <div class="body"><h4>${w.name} <small>Taste ${i + 1}</small></h4><p>${w.desc} Inklusive ${w.starter} ${w.unit} Silber-Munition.</p>
-            ${bar('Feuerrate', Math.max(1, Math.min(5, Math.round(1.6 / w.cooldown))))}${bar('Hitze', Math.max(1, Math.min(5, Math.round(w.heat * 16))))}
+            ${bar('Schaden', w.power > 1 ? 5 : 2)}${bar('Feuerrate', Math.max(1, Math.min(5, Math.round(1.6 / w.cooldown))))}${bar('Hitze', Math.max(1, Math.min(5, Math.round(w.heat * 16))))}
             <div class="buy"><span class="price">${owned ? '<span class="owned">✓ gekauft</span>' : coin(w.currency, w.price)}</span>${action}</div></div></div>`;
       }).join('');
     }

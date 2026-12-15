@@ -7,7 +7,7 @@ import { Explosions, boomRadius, type BoomSize } from './explosions';
 import { M } from './carmodels';
 import { Car, type Controls } from './car';
 import { Tower, TOWER_RANGE } from './tower';
-import { activeAmmo, ammoDef, weaponDef, type WeaponId } from './weapons';
+import { activeAmmo, ammoDef, ammoOf, weaponDef, type WeaponId } from './weapons';
 import { storeSave, type SaveData } from './save';
 import { clamp, mesh, wrapAngle } from './render';
 import type { Hud } from './hud';
@@ -16,7 +16,7 @@ import * as sfx from './sfx';
 export interface PlayerInput extends Controls { aimX: number; aimY: number; aimZ: number; }
 
 interface Shot { x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; owner: Car | null; mesh: THREE.Mesh; visual?: boolean; }
-interface Rocket { x: number; y: number; z: number; heading: number; life: number; owner: Car; target: Tower | null; mesh: THREE.Object3D; mul: number; }
+interface Rocket { x: number; y: number; z: number; heading: number; life: number; owner: Car; target: Tower | null; mesh: THREE.Object3D; mul: number; turn: number; big: boolean; }
 interface FirePatch { x: number; z: number; r: number; life: number; owner: Car; group: THREE.Group; mul: number; }
 interface Crate { x: number; z: number; mesh: THREE.Group; taken: boolean; respawn: number; }
 interface FuelTank { x: number; z: number; y: number; hp: number; alive: boolean; respawn: number; group: THREE.Group; solid: Solid; bar?: HpBar; }
@@ -399,15 +399,16 @@ export class Game {
         if (this.time > this.dryT) { this.dryT = this.time + 4; this.hud.fritz(`Keine Munition für die ${def.name}! Nachkaufen im Shop (B).`, 3); }
         return;
       }
-      this.save.ammo[def.id][a]--;
+      ammoOf(this.save.ammo, def.id)[a]--;
       const ad = ammoDef(a);
       mul = ad.dmg; heatMul = ad.heat; tint = ad.tint; elite = a === 'elite';
       storeSave(this.save);
-      if (this.save.ammo[def.id][a] === 0) {
+      if (ammoOf(this.save.ammo, def.id)[a] === 0) {
         const next = activeAmmo(this.save.ammo, def.id, this.save.ammoSel);
         this.hud.fritz(next ? `${ad.short}-Munition leer, weiter mit ${ammoDef(next).short}.` : `Letzter Schuss! Die ${def.name} ist leer.`, 2.5);
       }
     }
+    mul *= def.power;
     c.fireCd = def.cooldown;
     c.heat += def.heat * heatMul;
     if (c.heat >= 1) { c.heat = 1; c.overheated = true; }
@@ -417,8 +418,8 @@ export class Game {
     const pitch = clamp((c.aimY - my) / dist, -0.5, 0.5);
     const v = this.vol(c);
 
-    if (def.id === 'schrot') {
-      for (let i = 0; i < 8; i++) {
+    if (def.kind === 'schrot') {
+      for (let i = 0; i < def.pellets; i++) {
         const sa = a + (Math.random() - 0.5) * 0.3;
         const sp = 70 + Math.random() * 10;
         const m = new THREE.Mesh(this.pelletGeo, this.ammoMat(tint));
@@ -429,7 +430,7 @@ export class Game {
       this.particle(mx, my, mz, Math.sin(a) * 4, 1, Math.cos(a) * 4, 0.12, 0.9, 0xfff1a0, 6, 0, true);
       this.particle(mx, my, mz, Math.sin(a) * 3, 1.5, Math.cos(a) * 3, 0.8, 0.7, 0x8a8075, 2.5, 0, true);
       sfx.shotgun(v);
-      if (c.isPlayer) this.fx({ k: 'shots', x: +mx.toFixed(2), y: +my.toFixed(2), z: +mz.toFixed(2), life: 0.36, v: this.shots.slice(-8).map((q) => [+q.vx.toFixed(1), +q.vy.toFixed(1), +q.vz.toFixed(1)]) });
+      if (c.isPlayer) this.fx({ k: 'shots', x: +mx.toFixed(2), y: +my.toFixed(2), z: +mz.toFixed(2), life: 0.36, v: this.shots.slice(-def.pellets).map((q) => [+q.vx.toFixed(1), +q.vy.toFixed(1), +q.vz.toFixed(1)]) });
     } else {
       let target: Tower | null = null, best = 1e9;
       for (const t of this.towers) {
@@ -440,7 +441,7 @@ export class Game {
         if (d < 70 && score < best) { best = score; target = t; }
       }
       const g = new THREE.Group();
-      const body = mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.6, 8), 0x3f6b3a);
+      const body = mesh(new THREE.CylinderGeometry(0.3, 0.3, 1.6, 8), def.tier === 'gold' ? 0xd4a72c : 0x3f6b3a);
       body.rotation.x = Math.PI / 2;
       g.add(body);
       const tip = mesh(new THREE.ConeGeometry(0.3, 0.6, 8), elite ? 0xffc21a : 0xb5401c);
@@ -449,7 +450,7 @@ export class Game {
       g.add(tip);
       g.position.set(mx, my, mz);
       this.scene.add(g);
-      this.rockets.push({ x: mx, y: my, z: mz, heading: a, life: 3.2, owner: c, target, mesh: g, mul });
+      this.rockets.push({ x: mx, y: my, z: mz, heading: a, life: 3.2, owner: c, target, mesh: g, mul, turn: def.tier === 'gold' ? 5 : 3.1, big: def.tier === 'gold' });
       sfx.rocket(v);
     }
   }
@@ -533,7 +534,7 @@ export class Game {
     for (const r of this.rockets) {
       r.life -= dt;
       const t = r.target && r.target.alive ? r.target : null;
-      if (t) r.heading += clamp(wrapAngle(Math.atan2(t.x - r.x, t.z - r.z) - r.heading), -3.1 * dt, 3.1 * dt);
+      if (t) r.heading += clamp(wrapAngle(Math.atan2(t.x - r.x, t.z - r.z) - r.heading), -r.turn * dt, r.turn * dt);
       r.x += Math.sin(r.heading) * ROCKET_SPEED * dt;
       r.z += Math.cos(r.heading) * ROCKET_SPEED * dt;
       const wantY = t ? t.baseY + t.midY : heightAt(r.x, r.z) + 2.5;
@@ -551,7 +552,7 @@ export class Game {
       }
       if (hit) {
         this.scene.remove(r.mesh);
-        this.explode(r.x, r.y, r.z, r.owner, 7.5, 55 * r.mul, 'mittel');
+        this.explode(r.x, r.y, r.z, r.owner, r.big ? 10 : 7.5, 55 * r.mul, r.big ? 'gross' : 'mittel');
       } else keep.push(r);
     }
     this.rockets = keep;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, mesh, toon } from './render';
 import { HALF, MAX_SLOPE, gradAt, heightAt } from './arena';
-import type { WeaponId } from './weapons';
+import { weaponDef, type WeaponId } from './weapons';
 import { M, buildBrummbaer, buildDuenenhai, buildSenfdose, buildWuestenwolf, buildRostbueffel, buildSandfloh, buildZischer, type WheelRig } from './carmodels';
 import { vehicleDef, type VehicleDef, type VehicleId } from './vehicles';
 
@@ -106,7 +106,8 @@ export class Car {
     };
     // Lafette mit Schutzschild
     add(new THREE.BoxGeometry(0.75, 0.3, 0.8), M.dark(), 0, 0.3, -0.05);
-    if (id === 'schrot') {
+    const kind = weaponDef(id).kind;
+    if (kind === 'schrot') {
       for (const sx of [-0.12, 0.12]) {
         add(new THREE.CylinderGeometry(0.09, 0.09, 1.5, 12), M.steel(), sx, 0.55, 0.75, 'z');
         add(new THREE.CylinderGeometry(0.11, 0.11, 0.12, 12), M.dark(), sx, 0.55, 1.45, 'z');
@@ -120,6 +121,11 @@ export class Car {
         for (const yy of [-0.1, 0.1]) for (const xx of [-0.1, 0.1]) add(new THREE.CylinderGeometry(0.075, 0.075, 0.04, 10), M.liner(), sx + xx, 0.62 + yy, 1.0, 'z');
       }
       add(new THREE.BoxGeometry(0.1, 0.2, 0.2), M.dark(), 0, 0.85, 0.5);
+    }
+    // Gold-Version: alles außer den dunklen Teilen glänzt golden
+    if (weaponDef(id).tier === 'gold') {
+      const gold = new THREE.MeshStandardMaterial({ color: 0xd9a82a, metalness: 0.85, roughness: 0.28, emissive: 0x3a2800 });
+      g.traverse((o) => { if (o instanceof THREE.Mesh && o.material !== M.dark()) o.material = gold; });
     }
     this.gun = g;
     this.turret.add(g);

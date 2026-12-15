@@ -172,3 +172,8 @@ body { font-family: 'Trebuchet MS', 'Segoe UI', sans-serif; color: #2a1d14; user
 .shoppage .ammo-row button { padding: 5px 10px; font-size: 13px; white-space: nowrap; }
 .shoppage .ammo-row button .coin { color: inherit; }
 .shoppage .muted { color: #9a8a74; }
+
+/* Gold-Version einer Waffe */
+.shoppage .card.goldver { border-color: #b8860b; background: linear-gradient(180deg, #3a2e18, #2e241b 40%); }
+.shoppage .card.goldver h4 { color: #f2c23a; }
+.shoppage .card.goldver .stat b { background: linear-gradient(90deg, #d9a21a, #fff3a8); }
