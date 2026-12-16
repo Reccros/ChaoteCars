@@ -7,6 +7,10 @@ import { HALF, MAX_SLOPE, ceilAt, gradGround, groundAt, nearUnder, onMountainRoa
 import { weaponDef, type WeaponId } from './weapons';
 import { M, goldPaint, paintMats, buildBrummbaer, buildDuenenhai, buildKirschbock, buildKeilblitz, buildFrostkiste, buildFeuerfohlen, buildBergbulle, buildWuestenwolf, buildRostbueffel, buildSandfloh, buildZischer, type WheelRig } from './carmodels';
 import { gearTops, vehicleDef, type VehicleDef, type VehicleId } from './vehicles';
+import { SURFACES, surfaceFor, surfaceKind, type Surface, type SurfaceKind } from './surface';
+import { ENGINE_BRAKE, ROLL, SHIFT_PULL, dragFor, motorArt, oldTop, pull, type MotorArt } from './drivetrain';
+import { motorData } from './motor';
+import { wallHit } from './collide';
 
 export interface Controls {
   throttle: number; // -1..1
@@ -23,6 +27,52 @@ export const FLIP_WAIT = 3;
 /** Ab dieser Schräglage (Bogenmaß, etwa 60°) kippt das Auto beim Aufsetzen ganz aufs Dach */
 const FLIP_TILT = 1.05;
 const NO_CTL: Controls = { throttle: 0, steer: 0, drift: false, turbo: false, jump: false, fire: false };
+
+// ---- Fahrphysik (Zwei-Achsen-Modell) ----
+/** Längster Physikschritt (s): gerechnet wird in kleinen gleichen Schritten, unabhängig von der Bildrate */
+const PHYS_DT = 1 / 240;
+/** Reibwert = MU_0 + Grip-Wert des Autos × MU_K (mal Schwerkraft = größte Querbeschleunigung) */
+const MU_0 = 1.9, MU_K = 0.3;
+/** Lenkeinschlag der Vorderräder (Bogenmaß, etwa 41°) bei voller Lenkung für ein Auto mit steer 2,7 */
+const LOCK = 0.72;
+/** So schnell drehen die Vorderräder ein (Bogenmaß pro Sekunde): langsam voll, bei Tempo gemächlicher;
+ *  zurück zur Mitte geht es doppelt so schnell. Mit Tastatur wirkt die Lenkung dadurch nicht ruckartig. */
+const STEER_SPEED = 10, STEER_SPEED_FAST = 4, STEER_BACK = 2;
+/** Lenkung nach Tempo (wie bei GTA): bei voller Lenkung dreht das Auto höchstens um Lenkwert × STEER_YAW (rad/s).
+ *  Darüber nimmt der Einschlag mit dem Tempo ab, so reißt es bei hohem Tempo nicht herum. */
+const STEER_YAW = 0.9;
+/** Lenkhilfe: COUNTER verkleinert den Spielraum um den besten Rutschwinkel (0 = genau bis zum Grip-Maximum),
+ *  COUNTER_HB = Anteil des Driftwinkels, um den die Räder mit Handbremse von selbst gegenlenken */
+const COUNTER = 0.3, COUNTER_HB = 0.35;
+/** Driften: so schnell (rad/s bei 90° Driftwinkel) dreht die Fahrtrichtung zur Nase hin, ohne viel Tempo zu verlieren */
+const DRIFT_ALIGN = 3.2;
+/** Antrieb belastet die Reifen stärker als Bremsen (Heckantrieb kann beim Gasgeben ausbrechen) */
+const POWER_LOAD = 1.35;
+/** Handbremse: Seitenhaftung hinten × und Bremsverzögerung (m/s²) */
+const HB_GRIP = 0.48, HB_BRAKE = 2.5;
+/** Wie viel vom Tempoverlust beim seitlichen Rutschen übrig bleibt (Rest wird verziehen, Driften bleibt flott) */
+const SLIDE_DRAG = 0.15;
+/** Hinterachse hält etwas mehr Seitenkraft als vorn: am Limit schiebt das Auto leicht, statt das Heck herumzuwerfen
+ *  (Driften bleibt mit Handbremse) */
+const REAR_BIAS = 1.15;
+/** Stabilitätshilfe: fängt zu schnelles Eindrehen ab (1/s), mit Handbremse schwächer */
+const ASSIST = 5, ASSIST_HB = 2;
+/** Einlenkhilfe (1/s): bringt die Drehrate schneller auf den Wert, den die Lenkung verlangt (wie die Lenkhilfen bei GTA) */
+const TURN_IN = 6;
+/** Räder: so schnell drehen sie bei Überschuss-Zug hoch (Verhältnis Auto- zu Radträgheit) */
+const WHEEL_J = 3;
+/** Ab dieser Schräglage auf zwei Rädern (Bogenmaß, etwa 54°) rollt das Auto aufs Dach */
+const TIP_FLIP = 0.95;
+/** Wie schnell das Kippmoment das Auto auf zwei Räder hebt (rad/s² je Überschuss) */
+const TIP_K = 12;
+/** Größter Driftwinkel (Bogenmaß) ohne und mit Handbremse: darüber bremst die Hilfe das weitere Eindrehen */
+const BETA_MAX = 0.3, BETA_MAX_HB = 0.9;
+/** Grip-Kurve über dem Rutschwinkel: steigt bis zum besten Winkel, fällt danach weich auf slide ab */
+function gripCurve(al: number, peak: number, slide: number): number {
+  const x = Math.abs(al) / peak;
+  const y = x < 1 ? x * (2 - x) : slide + (1 - slide) * Math.exp(-(x - 1) * 1.2);
+  return al < 0 ? -y : y;
+}
 /** Winkel auf -PI..PI bringen */
 const wrapAng = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 /** Dauer eines Nitro-Schubs in Sekunden (leichte Autos kurz und heftig, schwere lang) */
@@ -129,6 +179,93 @@ export class Car {
   gearTop: number[] = [];
   latSpeed = 0;
   wheelSpin = 0;
+  /** Alte Fahrphysik (vor dem Zwei-Achsen-Modell), im Menü umschaltbar */
+  static classic = false;
+  /** Drehrate um die Hochachse (rad/s, links positiv) und Lenkwinkel der Vorderräder (links positiv) */
+  yawRate = 0;
+  steerAng = 0;
+  /** Querbeschleunigung (links positiv, geglättet) für das Wanken der Karosserie */
+  latAcc = 0;
+  /** Längsbeschleunigung (geglättet) für die Gewichtsverlagerung */
+  private axF = 0;
+  /** Untergrund unter dem Auto */
+  surface: SurfaceKind = 'sand';
+  private surf: Surface = SURFACES.sand;
+  /** wird hier gerechnet (eigenes Auto, KI); Mitspieler kommen nur als Positionen aus dem Netz */
+  private simulated = false;
+  /** Fahrwerk in Weltgröße: Abstand Mitte–Vorderachse und Mitte–Hinterachse, Drehträgheit pro Masse (m²) */
+  private geoA = 3; private geoB = 3; private geoK2 = 10;
+  /** Wanken der Karosserie (Feder-Dämpfer) */
+  private rollVis = 0; private rollVel = 0;
+  /** Antrieb: Motorart, Schaltzeit, Hochdrehen (aus dem Motorprofil), Raddrehzahl der angetriebenen Räder (m/s am Reifen) */
+  private art: MotorArt = 'normal';
+  private shiftTime = 0.22; private revRate = 1;
+  wheelW = 0;
+  /** Motordrehzahl 0..1 (Leerlauf bis Begrenzer) für den Motorsound */
+  engineN = 0;
+  /** Durchdrehen der Antriebsräder 0..1 und Burnout (Handbremse + Gas im Stand) */
+  slip = 0; burnout = false;
+  private gtS: number[] = []; private gtB: number[] = [];
+  /** Luftwiderstand (1/m), geeicht aufs Höchsttempo */
+  private dragC = 0;
+  /** Untergrund je Achse und Rollwiderstand links/rechts (aus den vier Radpunkten) */
+  private surfF: Surface = SURFACES.sand; private surfR: Surface = SURFACES.sand;
+  private dragL = 0; private dragR = 0;
+  /** Hang: cos der Neigung, Steigung in Fahrtrichtung (bergauf positiv), Querneigung (links höher positiv) */
+  private slopeCos = 1; private slopeAlong = 0; private slopeSide = 0;
+  /** Radlast durch die Federung (1 = normal, Kuppe leichter, Senke schwerer) */
+  loadF = 1;
+  /** Kippen auf zwei Rädern (positiv = nach rechts) und Kippgrenze, Reibwert aus dem letzten Schritt */
+  tipRoll = 0; tipVel = 0;
+  private aTip = 100; private muC = 4;
+  /** Optisches Einsinken in Sand und Schlamm */
+  private sinkVis = 0;
+  /** Radumdrehungen: angetriebene Räder und Hinterräder (blockieren mit Handbremse) */
+  private spinDrive = 0; private spinRear = 0;
+  /** Schaden je Zone (0..1): vorn, hinten, links, rechts; platte Reifen (vorn links, vorn rechts, hinten links, hinten rechts) */
+  zone = { f: 0, h: 0, l: 0, r: 0 };
+  flat = [false, false, false, false];
+  /** Motor stottert (Sekunden), bei wenig Lebenspunkten */
+  misfire = 0; private misfireCd = 2;
+  /** Wie stark Schaden aufs Fahren wirkt (Einstellung: aus 0, leicht 0,5, voll 1) */
+  static damageFx = 0.5;
+  /** halbe Länge und Breite der Karosserie (für Zusammenstöße) */
+  get halfLen() { return this.halfL; }
+  get halfWid() { return this.halfW; }
+  /** Drehträgheit um die Hochachse (Masse × m²) */
+  get inertia() { return this.mass * this.geoK2; }
+  /** Weltposition eines Rads (0 vorn links, 1 vorn rechts, 2 hinten links, 3 hinten rechts) */
+  wheelPos(i: number): [number, number] {
+    const lz = i < 2 ? this.geoA : -this.geoB, lx = (i % 2 === 0 ? 1 : -1) * this.halfW * 0.8;
+    return [this.x + this.fx * lz + this.fz * lx, this.z + this.fz * lz - this.fx * lx];
+  }
+  /** Treffer an einer Stelle: die Zone (vorn, hinten, links, rechts) bekommt Schaden fürs Fahrverhalten */
+  hitZone(px: number, pz: number, amount: number) {
+    if (Car.damageFx <= 0 || amount <= 0) return;
+    const dx = px - this.x, dz = pz - this.z;
+    const lo = dx * this.fx + dz * this.fz, la = dx * this.fz - dz * this.fx;
+    const k = amount / Math.max(this.maxHp, 1) * 1.5;
+    const z = this.zone;
+    if (Math.abs(lo) / this.halfL > Math.abs(la) / this.halfW) { if (lo > 0) z.f = Math.min(1, z.f + k); else z.h = Math.min(1, z.h + k); }
+    else if (la > 0) z.l = Math.min(1, z.l + k); else z.r = Math.min(1, z.r + k);
+  }
+  /** Explosion direkt am Rad: der nächste Reifen ist platt */
+  puncture(px: number, pz: number) {
+    let best = 0, bd = Infinity;
+    for (let i = 0; i < 4; i++) { const [x, z] = this.wheelPos(i); const dd = (x - px) ** 2 + (z - pz) ** 2; if (dd < bd) { bd = dd; best = i; } }
+    this.flat[best] = true;
+  }
+  /** Reparatur: alles heil (ganz) oder Schaden halbiert (teilweise geflickt) */
+  repairDamage(full = true) {
+    const z = this.zone;
+    if (full) { z.f = z.h = z.l = z.r = 0; this.flat = [false, false, false, false]; }
+    else { z.f /= 2; z.h /= 2; z.l /= 2; z.r /= 2; }
+  }
+  /** Seitlicher Stoß (Zusammenstoß, Rempler): bringt das Auto etwas auf zwei Räder; dvLat = Tempoänderung nach links */
+  kickTip(dvLat: number) {
+    if (!this.grounded || this.flipped || Car.classic) return;
+    this.tipVel -= dvLat * 0.15 / this.def.fw.kipp;
+  }
   private up = new THREE.Vector3(0, 1, 0);
   private tmpQ = new THREE.Quaternion();
   private tmpM = new THREE.Matrix4();
@@ -333,7 +470,13 @@ export class Car {
     this.def = d;
     this.maxHp = d.maxHp + plateHp(this.plates);
     this.gearTop = gearTops(d);
+    this.gtS = this.gearTop.slice(); this.gtB = this.gearTop.slice();
     this.gear = 0;
+    {
+      const m = motorData(id);
+      this.art = motorArt(m); this.shiftTime = m.shiftTime; this.revRate = m.revRate;
+    }
+    this.repairDamage(true);
     this.hp = Math.min(this.hp, this.maxHp);
     this.mass = d.mass * (1 + plateLoad(this.plates));
     this.radius = d.radius * CAR_SCALE;
@@ -355,6 +498,16 @@ export class Car {
       this.roofH = bb.max.y * CAR_SCALE;
       this.halfW = Math.max(-bb.min.x, bb.max.x) * CAR_SCALE;
       this.halfL = Math.max(-bb.min.z, bb.max.z) * CAR_SCALE;
+    }
+    // Fahrwerk aus den echten Radpositionen (in Weltgröße): danach richtet sich der Wendekreis
+    {
+      const zs = this.wheelZ.map((z) => z * CAR_SCALE);
+      const zf = zs.length ? Math.max(...zs) : 0, zr = zs.length ? Math.min(...zs) : 0;
+      this.geoA = zf > 0.5 ? zf : this.halfL * 0.6;
+      this.geoB = zr < -0.5 ? -zr : this.halfL * 0.6;
+      // Drehträgheit eines Kastens (Länge × Breite); Motor, Achsen und Waffe sitzen eher in der Mitte,
+      // deshalb deutlich weniger: das Auto dreht flott ein und wirkt trotzdem schwer
+      this.geoK2 = (this.halfL ** 2 + this.halfW ** 2) / 3 * 0.38;
     }
     this.body.scale.setScalar(CAR_SCALE);
     this.suspOff = this.suspVel = this.droop = this.pitch = this.pitchVel = this.accF = 0;
@@ -497,6 +650,9 @@ export class Car {
     this.flipped = false; this.flipT = 0;
     this.airRoll = this.airPitch = this.airRollVel = this.airPitchVel = 0;
     this.visRoll = this.visPitch = 0;
+    this.yawRate = this.steerAng = this.latAcc = this.axF = 0;
+    this.wheelW = 0; this.gear = 0; this.shiftT = 0; this.slip = 0; this.burnout = false;
+    this.tipRoll = this.tipVel = 0; this.loadF = 1; this.misfire = 0;
   }
 
   respawn(x: number, z: number, heading: number) {
@@ -507,6 +663,7 @@ export class Car {
     this.alive = true;
     this.invuln = 2.5;
     this.repairT = 0;
+    this.repairDamage(true);
     this.group.visible = true;
   }
 
@@ -517,15 +674,47 @@ export class Car {
     this.airPitchVel += pitch;
   }
 
+  /** Ein Bild weiterrechnen: in gleich großen Schritten von höchstens PHYS_DT, damit das Fahren bei jeder Bildrate gleich ist */
   step(dt: number) {
+    this.simulated = true;
+    this.surface = surfaceKind(this.x, this.z, this.y + 1);
+    this.surf = surfaceFor(this.surface, this.def.gelaende);
+    if (!Car.classic) this.sampleGround();
+    const n = Math.max(1, Math.ceil(dt / PHYS_DT - 1e-6));
+    for (let i = 0; i < n; i++) this.stepOnce(dt / n);
+  }
+
+  /** Untergrund an den vier Rädern und Hangneigung (einmal pro Bild) */
+  private sampleGround() {
+    const d = this.def, fx = this.fx, fz = this.fz, sx = fz, sz = -fx;
+    const zf = this.geoA, zr = -this.geoB, xw = this.halfW * 0.8, y = this.y + 1;
+    const at = (lz: number, lx: number) => surfaceFor(surfaceKind(this.x + fx * lz + sx * lx, this.z + fz * lz + sz * lx, y), d.gelaende);
+    const w = [at(zf, xw), at(zf, -xw), at(zr, xw), at(zr, -xw)];
+    const mix = (p: Surface, q: Surface): Surface => ({ name: p.name,
+      grip: (p.grip + q.grip) / 2, peak: (p.peak + q.peak) / 2, slide: (p.slide + q.slide) / 2,
+      drag: (p.drag + q.drag) / 2, top: (p.top + q.top) / 2, accel: (p.accel + q.accel) / 2,
+    });
+    this.surfF = mix(w[0], w[1]); this.surfR = mix(w[2], w[3]);
+    // platter Reifen: die Felge schleift und bremst auf ihrer Seite
+    const fl = (i: number) => (this.flat[i] ? 0.6 * Car.damageFx : 0);
+    this.dragL = (w[0].drag + w[2].drag) / 2 + fl(0) + fl(2);
+    this.dragR = (w[1].drag + w[3].drag) / 2 + fl(1) + fl(3);
+    const [gx, gz] = gradGround(this.x, this.z, y);
+    this.slopeCos = 1 / Math.sqrt(1 + gx * gx + gz * gz);
+    this.slopeAlong = clamp(gx * fx + gz * fz, -1.2, 1.2);
+    this.slopeSide = clamp(gx * sx + gz * sz, -1.2, 1.2);
+  }
+
+  private stepOnce(dt: number) {
     // Auf dem Dach geht nichts mehr: kein Gas, kein Lenken, kein Springen, keine Waffe
     const c = this.flipped ? NO_CTL : this.ctl;
     const d = this.def;
     const spMul = plateSpeedMul(this.plates);
     const tm = this.tm;
     let grip = d.grip * tm.grip, drag = 0.25, accel = d.accel * plateAccelMul(this.plates) * tm.accel, maxSpeed = d.maxSpeed * spMul * tm.speed, steerRate = d.steer * tm.steer;
+    const vBase = maxSpeed; // ohne Nitro
     this.drifting = c.drift && this.grounded;
-    if (this.drifting) { grip *= 0.22; steerRate *= 1.35; }
+    if (this.drifting && Car.classic) { grip *= 0.22; steerRate *= 1.35; }
     // Nitro: ein gezündeter Schub läuft von selbst durch (Dauer je nach Auto) und gibt Vollgas
     this.boosting = this.turbo > 0;
     if (this.boosting) {
@@ -538,7 +727,11 @@ export class Car {
     let fwd = this.vx * fx + this.vz * fz;
     let lat = this.vx * fz - this.vz * fx;
 
-    if (this.grounded) {
+    if (this.grounded && !Car.classic) {
+      [fwd, lat] = this.axleStep(c, dt, throttle, accel, maxSpeed, vBase);
+      this.slopeDrag(c, dt);
+      if (!this.flipped) this.tipStep(dt);
+    } else if (this.grounded) {
       if (throttle > 0) {
         // Drehmoment lässt zur Höchstgeschwindigkeit hin nach: man zieht länger durch die Gänge
         const torque = 1 - 0.7 * clamp(fwd / maxSpeed, 0, 1) ** 1.5;
@@ -564,16 +757,24 @@ export class Car {
       const nfx = Math.sin(this.heading), nfz = Math.cos(this.heading);
       this.vx = nfx * fwd + nfz * lat;
       this.vz = nfz * fwd - nfx * lat;
-      // Hangabtrieb: bergab wird man schneller, bergauf langsamer
-      const [gx, gz] = gradGround(this.x, this.z, this.y + 1);
-      // Allrad-Grip: bergauf zieht der Hang weniger stark, damit steile Dünen und Randberge erklimmbar sind
-      const upK = (this.vx * gx + this.vz * gz) > 0 && c.throttle > 0 ? 0.45 : 0.75;
-      this.vx -= gx * G * upK * dt;
-      this.vz -= gz * G * upK * dt;
+      this.slopeDrag(c, dt);
     } else {
-      // in der Luft lässt sich das Auto leicht drehen
+      // in der Luft lässt sich das Auto leicht drehen; die Drehung vom Boden läuft langsam aus
       this.heading -= c.steer * steerRate * 0.35 * dt;
+      this.yawRate *= Math.exp(-1.5 * dt);
+      if (!Car.classic) {
+        this.heading += this.yawRate * dt;
+        // Luftwiderstand auch im Flug; der Motor dreht mit Gas frei hoch
+        const kd = 1 / (1 + this.dragC * this.speed * dt);
+        this.vx *= kd; this.vz *= kd;
+        const gtG = this.gearTop[this.gear] * (maxSpeed / d.maxSpeed);
+        const wT = throttle > 0 ? gtG * (0.6 + 0.4 * throttle) : fwd;
+        this.wheelW += (wT - this.wheelW) * (1 - Math.exp(-3 * this.revRate * dt));
+        this.slip = 0; this.burnout = false;
+      }
+      this.steerAng += clamp(-c.steer * LOCK - this.steerAng, -STEER_SPEED * dt, STEER_SPEED * dt);
     }
+    if (this.flipped) this.yawRate = 0;
     if (this.flipped && this.grounded) {
       // Auf dem Dach rutscht das Auto schnell aus
       const k = Math.exp(-2.8 * dt);
@@ -581,14 +782,24 @@ export class Car {
       fwd *= k; lat *= k;
     }
     this.fwdSpeed = fwd;
-    // Gang wählen: hoch bei 93 % des Gangs, runter mit Abstand
-    {
+    // Gang wählen (alte Physik): hoch kurz vorm Begrenzer, runter mit Abstand. Die neue schaltet in axleStep.
+    if (Car.classic) {
       const gt = this.gearTop.length ? this.gearTop : (this.gearTop = gearTops(d));
       const sp = Math.abs(fwd);
       if (this.gear > gt.length - 1) this.gear = gt.length - 1;
       if (this.gear < gt.length - 1 && sp > gt[this.gear] * 0.985) { this.gear++; this.shiftT = 0.16; } // erst kurz vorm Begrenzer schalten: der Motor dreht hörbar aus
       else if (this.gear > 0 && sp < gt[this.gear - 1] * 0.55) { this.gear--; this.shiftT = 0.1; }
       this.shiftT = Math.max(0, this.shiftT - dt);
+    } else {
+      // Drehzahl für den Motorsound (Elektro: eine lange Übersetzung)
+      const gs = maxSpeed / d.maxSpeed, gtL = this.gearTop[this.gearTop.length - 1] * gs;
+      this.engineN = this.art === 'elektro' ? Math.abs(this.wheelW) / (gtL * 1.7) : Math.abs(this.wheelW) / (this.gearTop[this.gear] * gs);
+      // kaputter Motor stottert ab und zu
+      if (this.hp < this.maxHp * 0.25 && Car.damageFx > 0 && this.alive) {
+        this.misfireCd -= dt;
+        if (this.misfireCd <= 0) { this.misfire = 0.12 + Math.random() * 0.1; this.misfireCd = (0.8 + Math.random() * 1.8) / Car.damageFx; }
+      }
+      this.misfire = Math.max(0, this.misfire - dt);
     }
     this.latSpeed = lat;
 
@@ -599,7 +810,16 @@ export class Car {
     if (nearUnder(ox, oz) || nearUnder(this.x, this.z)) {
       const yy = this.y + 1;
       const wall = (x: number, z: number) => groundAt(x, z, yy) > this.y + 1.3;
-      if (wall(this.x, this.z) && !wall(ox, oz)) {
+      let done = false;
+      if (wall(this.x, this.z) && !wall(ox, oz) && !Car.classic) {
+        // neue Physik: Wandrichtung aus dem Boden ringsum, Stoß mit Schrammen und Drehung wie an Deckungen
+        const e = 1.5;
+        const hx = groundAt(this.x + e, this.z, yy) - groundAt(this.x - e, this.z, yy);
+        const hz = groundAt(this.x, this.z + e, yy) - groundAt(this.x, this.z - e, yy);
+        const hn = Math.hypot(hx, hz);
+        if (hn > 0.05) { this.x = ox; this.z = oz; wallHit(this, -hx / hn, -hz / hn); done = true; }
+      }
+      if (!done && wall(this.x, this.z) && !wall(ox, oz)) {
         if (!wall(this.x, oz)) { this.z = oz; this.vz *= -0.15; }
         else if (!wall(ox, this.z)) { this.x = ox; this.vx *= -0.15; }
         else { this.x = ox; this.z = oz; this.vx *= -0.15; this.vz *= -0.15; }
@@ -668,6 +888,9 @@ export class Car {
       } else {
         this.y = gh;
         this.suspVel -= clamp(nv - this.vy, -6, 6) * 0.12; // Bodenwellen federn
+        // Radlast: über Kuppen wird das Auto leicht, in Senken drückt es in die Federn (lange Federn glätten das)
+        const aV = clamp((nv - this.vy) / dt, -1.5 * G, 1.5 * G); // Kanten und Stufen nicht als Riesenstoß werten
+        this.loadF += (clamp(1 + aV / G, 0.3, 2.5) - this.loadF) * (1 - Math.exp(-(10 / d.fw.federweg) * dt));
         this.vy = nv;
       }
     } else {
@@ -678,6 +901,7 @@ export class Car {
         this.suspVel -= Math.min(9, this.landing * 0.45); // Landung einfedern
         this.y = gh; this.vy = 0; this.grounded = true;
         this.crestCd = 0.5;
+        this.loadF = 1 + Math.min(1.2, this.landing * 0.06) / d.fw.federweg;
         this.land();
       }
     }
@@ -689,6 +913,8 @@ export class Car {
     }
     // Abheben: Seitwärtsrutschen und Hangneigung bringen das Auto ins Rollen, schnelles Abheben kippt die Nase
     if (this.wasGrounded && !this.grounded && !this.flipped) {
+      // auf zwei Rädern abgehoben: die Schräglage fliegt mit
+      if (this.tipRoll !== 0) { this.airRoll += this.tipRoll; this.airRollVel += this.tipVel; this.tipRoll = this.tipVel = 0; }
       const [gx, gz] = gradGround(this.x, this.z, this.y + 1);
       const side = gx * this.fz - gz * this.fx; // Seitenneigung des Hangs
       // seitliches Kippen beim Abheben stark gedämpft (kleine Hügel werfen nicht mehr um), Nase kippt leichter: Saltos gehen eher
@@ -702,6 +928,8 @@ export class Car {
       this.airRollVel -= wrapAng(this.airRoll) * 2.2 * dt;
       this.airRollVel *= Math.exp(-1.4 * dt);
       this.airPitchVel *= Math.exp(-0.3 * dt);
+      // Geländeautos mit langen Federn (Sandfloh, Dünenhai, Bergbulle) richten auch die Nase in der Luft gerade
+      if (!Car.classic && d.gelaende >= 1) this.airPitchVel -= wrapAng(this.airPitch) * 1.5 * dt;
     }
     // Explosion am Boden ohne Abheben: Drehimpuls verfällt
     if (this.grounded && !this.flipped) { this.airRollVel = this.airPitchVel = 0; }
@@ -716,7 +944,7 @@ export class Car {
     }
     this.wasGrounded = this.grounded;
     // Festgefahren (Loch, Spalt, zwischen Trümmern): wer 2,5 s Gas gibt und nicht vorankommt, wird herausgehoben
-    if (!this.flipped && this.alive && c.throttle !== 0 && this.speed < 1.2) {
+    if (!this.flipped && this.alive && c.throttle !== 0 && this.speed < 1.2 && !this.burnout) {
       this.stuckT += dt;
       if (this.stuckT > 2.5) {
         this.stuckT = 0;
@@ -732,6 +960,301 @@ export class Car {
     if (this.overheated && this.heat < 0.35) this.overheated = false;
     this.invuln = Math.max(0, this.invuln - dt);
     this.wheelSpin += fwd * dt / 0.7;
+    if (!Car.classic) {
+      this.spinDrive += this.wheelW * dt / 0.7;
+      // Handbremse blockiert die Hinterräder
+      const locked = c.drift && this.grounded && !this.burnout && Math.abs(fwd) > 0.5;
+      if (!locked) this.spinRear += (d.drive < 0.99 ? this.wheelW : fwd) * dt / 0.7;
+    }
+  }
+
+  /** Hangabtrieb: bergab wird man schneller, bergauf langsamer */
+  private slopeDrag(c: Controls, dt: number) {
+    const [gx, gz] = gradGround(this.x, this.z, this.y + 1);
+    // Allrad-Grip: bergauf zieht der Hang weniger stark, damit steile Dünen und Randberge erklimmbar sind
+    const upK = (this.vx * gx + this.vz * gz) > 0 && c.throttle > 0 ? 0.45 : 0.75;
+    this.vx -= gx * G * upK * dt;
+    this.vz -= gz * G * upK * dt;
+  }
+
+  /**
+   * Fahrphysik am Boden mit zwei Achsen (wie bei GTA): Jede Achse hat einen Rutschwinkel und eine Grip-Kurve,
+   * das Auto hat Drehträgheit. Getriebe und Räder mit eigener Drehzahl liefern den Antrieb, Radlast
+   * (Federung, Hang, Abtrieb, Querverlagerung), Antriebsart, Handbremse und Untergrund je Achse verändern
+   * den Grip; Untersteuern, Übersteuern, Driften und Durchdrehen entstehen daraus von selbst.
+   * Gibt Vorwärts- und Seitentempo zurück.
+   */
+  private axleStep(c: Controls, dt: number, throttle: number, accel: number, maxSpeed: number, vBase: number): [number, number] {
+    const d = this.def, tm = this.tm, fw = d.fw;
+    const sF = this.surfF, sR = this.surfR;     // Untergrund unter Vorder- und Hinterachse
+    const fx = this.fx, fz = this.fz;
+    const u = this.vx * fx + this.vz * fz;      // vorwärts
+    const v = this.vx * fz - this.vz * fx;      // seitwärts (links positiv)
+    const au = Math.abs(u), sgn = u < 0 ? -1 : 1;
+    const sp = Math.hypot(u, v);
+    const hb = c.drift;                          // Handbremse
+    const sFd = d.drive, sRd = 1 - d.drive;      // Antriebsanteil vorn und hinten
+    // wendige Autos (hoher Lenkwert) halten auch mehr Querkraft
+    const mu0 = (MU_0 + d.grip * MU_K) * Math.sqrt(d.steer / 2.7) * tm.grip;
+    const muC = mu0 * (sF.grip + sR.grip) / 2;
+    // Radstand aus den echten Radpositionen: das Auto fährt einen Bogen um die Hinterachse, statt auf der Stelle zu drehen
+    const a = this.geoA, b = this.geoB, L = a + b;
+    // Panzerplatten sitzen außen an der Karosserie: das Auto dreht mit ihnen träger ein
+    const k2 = this.geoK2 * (1 + 0.6 * plateLoad(this.plates));
+    const hL = 0.14 + 0.04 * d.mass;                             // Schwerpunkthöhe / Radstand: Gewichtsverlagerung
+    const topK = (sF.top + sR.top) / 2;
+    maxSpeed *= topK; vBase *= topK;
+
+    // ---- Radlast ----
+    // Federung (über Kuppen leicht, in Senken satt), Abtrieb bei Tempo, Hangneigung. Der Grip wächst nicht ganz mit der Last mit.
+    let load = (this.loadF + fw.abtrieb * 0.5 * (u / Math.max(vBase, 1)) ** 2) * this.slopeCos;
+    if (d.gelaende >= 0.8) load *= 1 + 0.08 * clamp(Math.abs(this.slopeAlong) / 0.5, 0, 1); // Kletterhilfe der Geländewagen
+    const gripL = Math.max(0.15, load) ** 0.85;
+    // Querverlagerung: außen mehr Last, innen weniger; zusammen etwas weniger Seitenhalt, hohe Autos verlieren mehr.
+    // Hebt das Auto auf zwei Räder ab, bleibt nur noch die Hälfte.
+    const aTip = fw.kipp * muC * G;
+    const tq = clamp(Math.abs(this.latAcc) / aTip, 0, 1);
+    const latK = ((1 + tq) ** 0.85 + (1 - tq) ** 0.85) / 2 * (1 - 0.5 * clamp(Math.abs(this.tipRoll) / TIP_FLIP, 0, 1));
+    const flatF = (this.flat[0] ? 0.8 : 1) * (this.flat[1] ? 0.8 : 1), flatR = (this.flat[2] ? 0.8 : 1) * (this.flat[3] ? 0.8 : 1);
+    this.aTip = aTip; this.muC = muC;
+
+    // ---- Lenkung ----
+    // Bei Tempo stellen sich die Vorderräder höchstens auf den besten Rutschwinkel ein
+    // (volle Lenkung = volle Haftung, kein Schieben über die Vorderräder). Rutscht das Heck,
+    // zeigen die Räder dadurch von selbst in die Fahrtrichtung, also gegen (Gegenlenken).
+    // Langsam etwas mehr Einschlag, damit man auch in engen Ecken wenden kann.
+    const lock = LOCK * (0.6 + 0.4 * d.steer / 2.7) * tm.steer * (1 + 0.2 * (1 - clamp(au / 15, 0, 1)));
+    const uu = Math.max(au, 0.5);
+    // Rutschwinkel der Hinterachse: 0 beim sauberen Kurvenfahren, groß, wenn das Heck ausbricht
+    const beta = Math.atan2(v - b * this.yawRate, Math.max(au, 2));
+    // verzogene Spur nach seitlichen Treffern: das Auto zieht leicht zur beschädigten Seite
+    const align = Car.damageFx * (this.zone.l - this.zone.r) * 0.035;
+    const lockV = Math.min(lock, Math.atan(d.steer * tm.steer * STEER_YAW * L / uu));
+    let want = -c.steer * lockV + align;
+    if (!hb && u > 3) {
+      const thF = Math.atan2(v + a * this.yawRate, uu);          // Richtung, in die die Vorderachse gerade fährt
+      const pw = sF.peak * (1 - COUNTER * 0.3);
+      want += (clamp(want, thF - pw, thF + pw) - want) * clamp((u - 3) / 5, 0, 1);
+    } else if (hb && u > 0) {
+      // Handbremse: voller Einschlag erlaubt, beim Driften lenken die Räder etwas mit dem Rutschwinkel gegen
+      want += COUNTER_HB * Math.sign(beta) * Math.max(0, Math.abs(beta) - sR.peak) * clamp(au / 6, 0, 1);
+    }
+    want = clamp(want, -lock, lock);
+    const back = Math.abs(want) < Math.abs(this.steerAng) || want * this.steerAng < 0;
+    const sRate = (STEER_SPEED + (STEER_SPEED_FAST - STEER_SPEED) * clamp((au - 5) / 20, 0, 1)) * (back ? STEER_BACK : 1);
+    this.steerAng += clamp(want - this.steerAng, -sRate * dt, sRate * dt);
+    const dl = this.steerAng, cd = Math.cos(dl), sd = Math.sin(dl);
+
+    // Gewichtsverlagerung: Bremsen und bergab belastet vorne, Gasgeben und bergauf hinten
+    const nf = clamp(0.5 - hL * (this.axF / G + this.slopeAlong), 0.25, 0.75), nr = 1 - nf;
+    const capF = mu0 * sF.grip * G * nf * gripL * latK * flatF;
+    const capR = mu0 * sR.grip * G * nr * gripL * latK * flatR;
+
+    // ---- Getriebe ----
+    const gs = maxSpeed / d.maxSpeed, gb = vBase / d.maxSpeed;
+    const gt = this.gtS, gtB = this.gtB, last = this.gearTop.length - 1;
+    for (let i = 0; i <= last; i++) { gt[i] = this.gearTop[i] * gs; gtB[i] = this.gearTop[i] * gb; }
+    const elektro = this.art === 'elektro';
+    const wv = Math.abs(this.wheelW);
+    if (elektro || u < -0.5) this.gear = 0;
+    if (this.shiftT > 0) this.shiftT = Math.max(0, this.shiftT - dt);
+    else if (!elektro && !this.burnout && u >= -0.5) {
+      // hoch: bei Vollgas kurz vor dem Begrenzer, mit wenig Gas früher. Runter: mit Abstand, beim Bremsen früher,
+      // Kickdown bei Vollgas, wenn der kleinere Gang noch Luft hat
+      const n = wv / gt[this.gear];
+      // (Diesel schalten früher, ihr Drehmoment fällt oben ab)
+      const up = (throttle >= 0.9 ? 0.97 : 0.62 + 0.3 * Math.max(0, throttle)) * (this.art === 'diesel' ? 0.85 : 1);
+      if (this.gear < last && n >= up && throttle >= 0 && u > 0) { this.gear++; this.shiftT = this.shiftTime * 0.7; }
+      else if (this.gear > 0) {
+        const nLow = wv / gt[this.gear - 1];
+        // Kickdown unterhalb des Schaltpunkts, sonst schaltet das Auto hin und her
+        const down = throttle < 0 && u > 0.5 ? 0.75 : throttle >= 0.95 ? up * 0.88 : 0.55;
+        if (nLow < down) { this.gear--; this.shiftT = this.shiftTime * 0.35; }
+      }
+    }
+
+    // ---- Antrieb und Bremse ----
+    const sAcc = (sF.accel + sR.accel) / 2, sDrag = (this.dragL + this.dragR) / 2;
+    // Luftwiderstand mit dem Quadrat des Tempos, so geeicht, dass das Höchsttempo bleibt wie vorher
+    const accB = this.boosting ? accel / d.nitro.power : accel;
+    this.dragC = dragFor(this.art, accB * sAcc, gtB, oldTop(accB * sAcc, vBase, 0.25 + sDrag), ROLL + sDrag);
+    // Motorschaden (vorn, beim Heckmotor hinten) kostet Kraft, ein kaputter Motor stottert
+    const engK = (1 - 0.25 * Car.damageFx * (fw.motorHinten ? this.zone.h : this.zone.f)) * (this.misfire > 0 ? 0.3 : 1);
+    let D = 0, B = 0;
+    const burn = hb && throttle > 0 && au < 2.5;
+    this.burnout = burn;
+    if (throttle > 0) {
+      D = pull(this.art, accel * sAcc, gt, this.gear, wv, throttle) * throttle * engK;
+      if (this.shiftT > 0) D *= SHIFT_PULL;
+      if (!elektro && wv >= gt[this.gear] && !burn) D = 0;     // Begrenzer
+    } else if (throttle < 0) {
+      if (u > 0.5) B = throttle * accel * 1.5;
+      else if (u > -0.3 * vBase) D = throttle * accel * 0.6 * engK; // rückwärts
+    }
+
+    // Räder mit eigener Drehzahl: greifen sie, liefern sie den Zug; ist der Zug größer als der Grip, drehen sie durch.
+    // Wie bei GTA drehen sie bei kleinem Tempo leichter durch (je Auto: schlupf), in Kurven hilft die Sperre.
+    const kp = sF.peak * sFd + sR.peak * sRd;
+    const slideL = 0.5 + 0.5 * (sF.slide * sFd + sR.slide * sRd);
+    const base = Math.max(au, 3);
+    const lockK = 1 - (1 - fw.sperre) * clamp(Math.abs(this.latAcc) / (muC * G), 0, 1) * 0.5;
+    const lowK = 1 / (1 + fw.schlupf * 3 * clamp(1 - au / 10, 0, 1));
+    const CF = capF * lockK * lowK, CR = capR * lockK * lowK;
+    // Allrad: dreht eine Achse durch, wandert ein Teil der Kraft zur anderen (bis 25 %)
+    const C = sFd < 0.01 ? CR : sRd < 0.01 ? CF : Math.min(CF + CR, 1.25 * Math.min(CF / sFd, CR / sRd));
+    let Fx = 0;
+    let kap = (this.wheelW - u) / base;
+    if (burn) {
+      // Burnout: die Bremse hält das Auto, die Antriebsräder drehen bis zum Begrenzer hoch
+      this.wheelW = Math.min(gt[0], this.wheelW + Math.max(D, 0) * 3 * WHEEL_J * dt);
+    } else if (D > 0 || (kap > kp && u >= 0)) {
+      if (kap <= kp) {
+        if (D <= C) { Fx = D; this.wheelW = u + kp * (1 - Math.sqrt(Math.max(0, 1 - Fx / C))) * base; }
+        else { Fx = C; this.wheelW = u + kp * base + (D - C) * WHEEL_J * dt; }
+      } else {
+        Fx = C * gripCurve(kap, kp, slideL);
+        if (kap > kp + fw.schlupf * 0.5) D = Math.min(D, Fx * 0.9);   // Traktionskontrolle nimmt Gas weg
+        this.wheelW = Math.max(u, this.wheelW + (D - Fx) * WHEEL_J * dt);
+      }
+    } else {
+      Fx = D;              // rückwärts oder ohne Gas: die Räder rollen mit
+      this.wheelW = u;
+    }
+    kap = (this.wheelW - u) / base;
+    this.slip = burn ? 1 : clamp((kap - kp) / 0.4, 0, 1);
+
+    let fxF = Fx * sFd, fxR = Fx * sRd;
+    if (fxR > capR) { fxF = Math.min(capF, fxF + fxR - capR); fxR = capR; }
+    if (fxF > capF) { fxR = Math.min(capR, fxR + fxF - capF); fxF = capF; }
+    // Bremse nach Achslast verteilt, mit ABS: knapp unter der Haftgrenze, die Räder blockieren nicht und man kann weiter lenken
+    fxF += clamp(B * nf, -capF * 0.98, 0);
+    fxR += clamp(B * nr, -capR * 0.98, 0);
+    if (hb && au > 0.5 && !burn) fxR -= sgn * HB_BRAKE; // blockierte Hinterräder
+    // Mehr Zug, als die Reifen tragen: für die Seitenführung bleibt weniger (Reibkreis)
+    fxF = clamp(fxF, -capF, capF); fxR = clamp(fxR, -capR, capR);
+    const pk = Fx > 0 ? POWER_LOAD : 1;
+    let latF = Math.sqrt(Math.max(0.1 * capF * capF, capF * capF - (fxF * pk) ** 2));
+    let latR = Math.sqrt(Math.max(0.1 * capR * capR, capR * capR - (fxR * pk) ** 2));
+    // durchdrehende Räder verlieren Seitenhalt: beim Hecktriebler kommt das Heck
+    const lose = 0.45 * this.slip;
+    if (sFd > 0.01) latF *= 1 - lose * sFd;
+    if (sRd > 0.01) latR *= 1 - lose * sRd;
+    latR *= hb ? REAR_BIAS * HB_GRIP : REAR_BIAS;
+
+    // Seitenkräfte der Achsen aus ihren Rutschwinkeln
+    const r = this.yawRate;
+    const vf = v + a * r, vr = v - b * r;
+    const alF = Math.atan2(vf, uu) - sgn * dl;
+    const alR = Math.atan2(vr, uu);
+    let fyF = -latF * gripCurve(alF, sF.peak, sF.slide);
+    let fyR = -latR * gripCurve(alR, hb ? sR.peak * 1.3 : sR.peak, hb ? sR.slide * 0.8 : sR.slide);
+    // Gegen Überschwingen: in einem Schritt höchstens die Hälfte des seitlichen Rutschens wegnehmen
+    const wF = Math.abs(cd * vf - sd * u), wR = Math.abs(vr);
+    const limF = 0.5 * wF / (dt * (1 + a * a / k2)), limR = 0.5 * wR / (dt * (1 + b * b / k2));
+    fyF = clamp(fyF, -limF, limF); fyR = clamp(fyR, -limR, limR);
+
+    // Rollwiderstand, Luft und Motorbremse (im kleinen Gang bremst der Motor stärker)
+    let rollAcc = -(ROLL + sDrag) * u - this.dragC * u * au;
+    if (throttle === 0) rollAcc -= u > 0.5 ? ENGINE_BRAKE * u * (elektro ? 1.2 : Math.sqrt(gt[last] / gt[this.gear])) : 0.9 * u;
+
+    let axC = fxF * cd - fyF * sd + fxR + rollAcc;
+    let ayC = fxF * sd + fyF * cd + fyR;
+    let yawAcc = (a * (fyF * cd + fxF * sd) - b * fyR) / k2;
+    // Untergrund links und rechts verschieden (Sand neben der Straße, platter Reifen): die bremsendere Seite zieht
+    yawAcc += (this.dragL - this.dragR) * u * 0.5 * this.halfW * 0.8 / k2;
+    // Seitlich rutschende Reifen bremsen: nur ein Teil davon wirkt, damit Drifts flott bleiben
+    if (sp > 1) {
+      const along = ((-fyF * sd) * u + (fyF * cd + fyR) * v) / sp;
+      if (along < 0) { axC -= (u / sp) * along * (1 - SLIDE_DRAG); ayC -= (v / sp) * along * (1 - SLIDE_DRAG); }
+    }
+
+    // Weiterrechnen in Weltkoordinaten (die Drehung des Autos ist damit von selbst berücksichtigt)
+    this.vx += (fx * axC + fz * ayC) * dt;
+    this.vz += (fz * axC - fx * ayC) * dt;
+    let nu = this.vx * fx + this.vz * fz, nv = this.vx * fz - this.vz * fx;
+    if (B < 0 && nu < 0) nu = 0; // Bremsen hält an, fährt aber nicht rückwärts
+    // Driften: die Fahrtrichtung folgt der Nase (wie im Arcade-Rennspiel), das Tempo bleibt größtenteils erhalten
+    if (nu > 3 && (hb || Math.abs(beta) > 1.5 * sR.peak)) {
+      // Ziel ist die Richtung, in der die Hinterachse nicht mehr rutscht; das Tempo bleibt gleich
+      const spd = Math.hypot(nu, nv);
+      const phi = Math.atan2(nv, nu), phiT = Math.asin(clamp(b * r / spd, -0.9, 0.9));
+      const bNow = phi - phiT;
+      const th = Math.sign(bNow) * Math.min(Math.abs(bNow), DRIFT_ALIGN * (hb ? 1.4 : 0.5) * Math.abs(Math.sin(bNow)) * dt);
+      const cs = Math.cos(th), sn = Math.sin(th);
+      [nu, nv] = [nu * cs + nv * sn, nv * cs - nu * sn];
+    }
+    let nr2 = r + yawAcc * dt;
+    // Langsam: Reifen rollen einfach in Lenkrichtung (sonst zittert das Modell bei Schritttempo)
+    const kS = clamp((sp - 1) / 4, 0, 1);
+    const rKin = u * Math.tan(dl) / L;
+    if (kS < 1) {
+      nr2 = rKin + (nr2 - rKin) * kS;
+      // die Hinterräder rutschen nicht seitlich: die Mitte schwenkt um die Hinterachse mit
+      nv = b * nr2 + (nv - b * nr2) * Math.exp(-14 * dt * (1 - kS));
+    }
+    // Stabilitätshilfe: dreht das Auto deutlich schneller ein, als es die Lenkung will, wird das sanft abgefangen
+    if (sp > 5) {
+      const rLim = muC * G * gripL / sp;
+      // Einlenkhilfe: die Drehung baut sich schneller auf, bis zu dem, was Lenkeinschlag und Grip zulassen
+      const rIn = clamp(u * Math.tan(this.steerAng) / L, -rLim, rLim);
+      if (!hb && u > 3 && rIn * nr2 >= 0 && Math.abs(nr2) < Math.abs(rIn)) nr2 += (rIn - nr2) * (1 - Math.exp(-TURN_IN * dt));
+      const ex = nr2 - clamp(rKin, -rLim, rLim);
+      const free = hb ? 0.5 + 0.4 * rLim : 0.25;
+      if (Math.abs(ex) > free) nr2 -= (ex - Math.sign(ex) * free) * (1 - Math.exp(-(hb ? ASSIST_HB : ASSIST) * dt));
+      // Driftwinkel begrenzen: dreht das Heck zu weit heraus, wird das weitere Eindrehen kräftig gebremst
+      const bMax = hb ? BETA_MAX_HB : BETA_MAX;
+      if (Math.abs(beta) > bMax && nr2 * beta < 0) nr2 *= Math.exp(-60 * (Math.abs(beta) - bMax) * dt);
+    }
+    if (burn) {
+      // Burnout: das Auto steht, nur die Antriebsräder drehen
+      const k = Math.exp(-10 * dt);
+      nu *= k; nv *= k; nr2 *= k;
+    }
+    this.vx = fx * nu + fz * nv;
+    this.vz = fz * nu - fx * nv;
+    this.yawRate = nr2;
+    this.heading += nr2 * dt;
+
+    const k = 1 - Math.exp(-12 * dt);
+    this.axF += (axC - this.axF) * k;
+    this.latAcc += (ayC - this.latAcc) * k;
+    this.driftLoad = 0;
+    this.drifting = hb || (Math.abs(beta) > 0.3 && sp > 8) || this.slip > 0.3;
+    return [nu, nv];
+  }
+
+  /** Kippen über die äußeren Räder: Querkraft in der Kurve und Hangneigung gegen die Kippreserve des Autos */
+  private tipStep(dt: number) {
+    const fw = this.def.fw;
+    // positiv = nach rechts kippen (wie die Karosserie-Neigung). R = 1 heißt: Kippmoment und Standfestigkeit halten sich die Waage.
+    const R = this.latAcc / Math.max(this.aTip, 1) + this.slopeSide / (0.9 * fw.kipp);
+    if (this.tipRoll === 0) {
+      if (Math.abs(R) > 1) this.tipVel += Math.sign(R) * (Math.abs(R) - 1) * TIP_K * dt;
+    } else {
+      // Standfestigkeit nimmt ab, je weiter das Auto schon auf zwei Rädern steht; etwas Kipp-Schutz (×1,15) wie die Aufrichthilfe bei GTA
+      const s = Math.sign(this.tipRoll);
+      const hold = 1.15 * (1 - Math.abs(this.tipRoll) / TIP_FLIP);
+      this.tipVel += s * (R * s - hold) * TIP_K * dt;
+    }
+    this.tipVel *= Math.exp(-1.5 * dt);
+    const prev = this.tipRoll;
+    this.tipRoll += this.tipVel * dt;
+    if (prev * this.tipRoll < 0 || (prev !== 0 && this.tipRoll === 0)) {
+      // wieder auf allen Rädern: Federung fängt den Aufschlag
+      this.suspVel -= Math.min(4, Math.abs(this.tipVel) * 2);
+      this.tipRoll = 0; this.tipVel = 0;
+    }
+    if (Math.abs(this.tipRoll) > TIP_FLIP) {
+      // über den Kipppunkt: das Auto rollt aufs Dach
+      this.flipped = true;
+      this.flippedNow = true;
+      this.flipT = FLIP_WAIT;
+      this.turbo = 0;
+      this.flipSide = Math.sign(this.tipRoll);
+      this.airRoll = this.tipRoll;
+      this.vx *= 0.55; this.vz *= 0.55;
+      this.tipRoll = this.tipVel = 0;
+    }
   }
 
   /** Aufsetzen: zu schief gelandet = Überschlag aufs Dach, sonst fängt die Federung das Auto ab */
@@ -750,6 +1273,18 @@ export class Car {
     } else {
       // schief gelandet, aber noch auf den Rädern: kräftig einfedern
       this.suspVel -= (Math.abs(r) + Math.abs(p)) * 6;
+      if (!Car.classic) {
+        // neue Physik: erst setzen die Räder auf der tiefen Seite auf, das Auto schaukelt auf zwei Rädern nach
+        this.tipRoll = r * 0.45; this.tipVel = this.airRollVel * 0.3;
+        this.pitchVel += p * 8;
+        // quer gelandet: die Reifen radieren Tempo ab
+        const sp = this.speed;
+        if (sp > 3 && this.landing > 6) {
+          const s = Math.abs(Math.sin(Math.atan2(this.vx, this.vz) - this.heading));
+          const k = 1 - 0.15 * Math.min(1, s * 1.5);
+          this.vx *= k; this.vz *= k;
+        }
+      }
     }
     this.airRoll = r; this.airPitch = p;
     this.airRollVel = this.airPitchVel = 0;
@@ -760,7 +1295,27 @@ export class Car {
     this.group.position.set(this.x, this.y, this.z);
     // Fahrzeug an den Hang anlegen
     const [gx, gz] = gradGround(this.x, this.z, this.y + 1);
-    const n = this.grounded ? new THREE.Vector3(-gx, 1, -gz).normalize() : this.up.set(0, 1, 0);
+    let n = this.grounded ? new THREE.Vector3(-gx, 1, -gz).normalize() : this.up.set(0, 1, 0);
+    if (this.grounded && !this.flipped && !Car.classic) {
+      // Neue Physik: das Auto liegt auf seinen vier Rädern auf (Rampen, Kanten, Kraterränder, Bordsteine)
+      const fx = this.fx, fz = this.fz, sx = fz, sz = -fx;
+      const zf = this.geoA, zr = -this.geoB, xw = this.halfW * 0.8;
+      const hc = this.y;
+      const h = (lz: number, lx: number) => {
+        const g = groundAt(this.x + fx * lz + sx * lx, this.z + fz * lz + sz * lx, hc + 1.5);
+        return Math.abs(g - hc) > 2.5 ? hc : g; // Tunnelwände und Abbruchkanten nicht mitnehmen
+      };
+      const hFL = h(zf, xw), hFR = h(zf, -xw), hRL = h(zr, xw), hRR = h(zr, -xw);
+      const dF = ((hFL + hFR) - (hRL + hRR)) / 2 / (zf - zr);
+      const dS = ((hFL + hRL) - (hFR + hRR)) / 2 / (2 * xw);
+      n = new THREE.Vector3(-(dF * fx + dS * sx), 1, -(dF * fz + dS * sz)).normalize();
+      // liegt die Mitte in einer Mulde, tragen die Räder das Auto
+      this.group.position.y += clamp((hFL + hFR + hRL + hRR) / 4 - hc, 0, 1.2);
+      // in Schlamm und tiefem Sand sinkt das Auto etwas ein (Geländewagen kaum)
+      const sink = (this.surface === 'schlamm' ? 0.35 : this.surface === 'sand' ? 0.1 : 0) * (1 - 0.7 * this.def.gelaende);
+      this.sinkVis += (sink - this.sinkVis) * (1 - Math.exp(-3 * dt));
+      this.group.position.y -= this.sinkVis;
+    }
     const f = new THREE.Vector3(this.fx, 0, this.fz);
     f.addScaledVector(n, -f.dot(n)).normalize();
     const r = new THREE.Vector3().crossVectors(n, f);
@@ -771,7 +1326,18 @@ export class Car {
     // Rohr weich nach oben/unten schwenken
     this.shownPitch += (this.aimPitch - this.shownPitch) * (1 - Math.exp(-18 * dt));
     if (this.gun) this.gun.rotation.x = -this.shownPitch;
-    const roll = this.flipped ? 0 : clamp(this.latSpeed * 0.012, -0.12, 0.12);
+    // Wanken: neue Physik als Feder-Dämpfer nach der Querbeschleunigung, die Karosserie legt sich
+    // in der Kurve nach außen und schwingt kurz nach (rotation.z > 0 = Neigung nach rechts).
+    // Mitspieler (nur Positionen aus dem Netz) und alte Physik wie bisher nach dem Seitenrutschen.
+    let roll: number;
+    if (this.simulated && !Car.classic) {
+      const k = Math.min(dt, 0.05);
+      // je Auto eigene Neigung bei voller Querlast (Sportwagen kaum, hohe Geländewagen deutlich)
+      const want = this.flipped || !this.grounded ? 0 : clamp(this.latAcc / (this.muC * G), -1.2, 1.2) * this.def.fw.wanken * Math.PI / 180;
+      this.rollVel += (95 * (want - this.rollVis) - 11 * this.rollVel) * k;
+      this.rollVis = clamp(this.rollVis + this.rollVel * k, -0.16, 0.16);
+      roll = this.rollVis + (this.grounded && !this.flipped ? this.tipRoll : 0);
+    } else roll = this.flipped ? 0 : clamp(this.latSpeed * 0.012, -0.12, 0.12);
     // Drehung in der Luft und Überschlag: auf dem Dach liegt das Auto um 180° gedreht
     {
       const k = Math.min(dt, 0.05);
@@ -813,18 +1379,27 @@ export class Car {
         (1 - Math.cos(vr)) / 2 * this.roofH + Math.sin(Math.min(vr, Math.PI)) * this.halfW * 0.9,
         (1 - Math.cos(vp)) / 2 * this.roofH + Math.sin(Math.min(vp, Math.PI)) * this.halfL * 0.8,
       );
-      this.body.position.y = this.suspOff - sink + lift;
+      // auf zwei Rädern: die Karosserie dreht sich um die äußeren Räder und hebt sich dabei
+      const tipLift = !Car.classic && this.grounded ? Math.sin(Math.abs(this.tipRoll)) * this.halfW * 0.8 : 0;
+      this.body.position.y = this.suspOff - sink + lift + tipLift;
       this.turret.visible = Math.cos(this.visRoll) * Math.cos(this.visPitch) > -0.3; // auf dem Dach steckt die Waffe unten
       // Räder gleichen Nicken und Wanken aus, damit sie auf dem Boden bleiben und die Karosserie sich darüber neigt
       const sp = Math.sin(this.pitch), sr = Math.sin(roll);
       this.wheels.forEach((w, i) => {
         const comp = this.grounded && !this.flipped ? this.wheelZ[i] * sp - this.wheelX[i] * sr : 0;
-        w.steer.position.y = this.wheelBaseY[i] - this.suspOff + sink - this.droop + clamp(comp, -t, t * 1.4);
+        // platter Reifen: das Rad sitzt tiefer auf der Felge
+        const fi = (w.front ? 0 : 2) + (this.wheelX[i] > 0 ? 0 : 1);
+        const flat = !Car.classic && this.flat[fi] ? 0.07 : 0;
+        w.steer.position.y = this.wheelBaseY[i] - this.suspOff + sink - this.droop + clamp(comp, -t, t * 1.4) + flat;
       });
     }
+    const d = this.def;
     for (const w of this.wheels) {
-      w.spin.rotation.x = this.wheelSpin;
-      if (w.front) w.steer.rotation.y += (-this.ctl.steer * 0.38 - w.steer.rotation.y) * (1 - Math.exp(-12 * dt));
+      // neue Physik: angetriebene Räder drehen mit ihrer eigenen Drehzahl (Durchdrehen, Burnout), Handbremse blockiert hinten
+      w.spin.rotation.x = !this.simulated || Car.classic ? this.wheelSpin : w.front ? (d.drive > 0.01 ? this.spinDrive : this.wheelSpin) : this.spinRear;
+      // neue Physik: Räder zeigen den echten Lenkwinkel (auch das Gegenlenken beim Driften)
+      const wantSteer = this.simulated && !Car.classic ? clamp(this.steerAng, -0.8, 0.8) : -this.ctl.steer * 0.38;
+      if (w.front) w.steer.rotation.y += (wantSteer - w.steer.rotation.y) * (1 - Math.exp(-12 * dt));
     }
     const blink = this.invuln > 0 && Math.floor(time * 12) % 2 === 0;
     this.group.visible = this.alive && !blink;

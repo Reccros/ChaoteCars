@@ -1,6 +1,7 @@
 import './style.css';
 import * as THREE from 'three';
 import { Game, type PlayerInput } from './game';
+import { Car } from './car';
 import { Hud, type MenuPage, type ShopTab } from './hud';
 import { DECAL_PRICE, PAINT_PRICE, TUNE_PRICE, emptyTune, ownedLevel, type DecalId, type TunePart } from './tuning';
 import { underLamps, updateUnderFire } from './underground';
@@ -165,6 +166,8 @@ function applySettings() {
   }
   (scene.fog as THREE.Fog).far = SIGHT_FAR[settings.sight];
   camera.fov = settings.fov;
+  Car.classic = settings.physik === 'alt';
+  Car.damageFx = settings.schaden === 'aus' ? 0 : settings.schaden === 'voll' ? 1 : 0.5;
   resize();
   storeSettings(settings);
 }
@@ -743,6 +746,8 @@ hud.overlay.addEventListener('click', (e) => {
       if (k === 'shadows' || k === 'shake' || k === 'invertY' || k === 'rumble' || k === 'ranks') settings[k] = v === 'an';
       else if (k === 'quality') settings.quality = v as Settings['quality'];
       else if (k === 'sight' || k === 'radar') settings[k] = v as Settings['sight'];
+      else if (k === 'physik') settings.physik = v === 'alt' ? 'alt' : 'neu';
+      else if (k === 'schaden') settings.schaden = v === 'aus' ? 'aus' : v === 'voll' ? 'voll' : 'leicht';
       applySettings();
       openMenu(menuPage);
     }
@@ -866,22 +871,32 @@ function engineSound(dt: number) {
   const nG = spec.electric ? 1 : Math.max(2, Math.ceil(p.gearTop.length / 2));
   const topV = p.gearTop[p.gearTop.length - 1] * (spec.electric ? 1.7 : 1);
   const GEAR_TOP = Array.from({ length: nG }, (_, i) => topV * ((i + 1) / nG) ** 0.75);
-  if (sGear > nG - 1) sGear = nG - 1;
-  if (reverse) sGear = 0;
-  // hoch kurz vorm Begrenzer, runter mit Abstand, damit nicht dauernd geschaltet wird
-  if (sGear < nG - 1 && sp > GEAR_TOP[sGear] * 0.99 && throttle > 0) { sGear++; sShiftT = spec.shiftTime; sfx.shift(true, throttle); }
-  else if (sGear > 0 && sp < GEAR_TOP[sGear - 1] * 0.5) { sGear--; sShiftT = 0.12; sfx.shift(false, throttle); }
-  sShiftT = Math.max(0, sShiftT - dt);
-  const gear = sGear, shiftT = sShiftT;
-  let target = reverse ? IDLE + Math.min(1, sp / 13) * span * 0.55 : IDLE + (sp / GEAR_TOP[gear]) * span;
+  let nRpm: number, shiftT: number;
+  if (Car.classic) {
+    if (sGear > nG - 1) sGear = nG - 1;
+    if (reverse) sGear = 0;
+    // hoch kurz vorm Begrenzer, runter mit Abstand, damit nicht dauernd geschaltet wird
+    if (sGear < nG - 1 && sp > GEAR_TOP[sGear] * 0.99 && throttle > 0) { sGear++; sShiftT = spec.shiftTime; sfx.shift(true, throttle); }
+    else if (sGear > 0 && sp < GEAR_TOP[sGear - 1] * 0.5) { sGear--; sShiftT = 0.12; sfx.shift(false, throttle); }
+    sShiftT = Math.max(0, sShiftT - dt);
+    shiftT = sShiftT;
+    nRpm = sp / GEAR_TOP[sGear];
+  } else {
+    // neue Physik: ein Getriebe für Fahren und Ton. Das Auto schaltet, der Ton folgt seiner Drehzahl.
+    if (p.gear !== sGear) { sfx.shift(p.gear > sGear, throttle); sGear = p.gear; }
+    shiftT = p.shiftT;
+    nRpm = p.engineN;
+  }
+  let target = reverse ? IDLE + Math.min(1, sp / 13) * span * 0.55 : IDLE + nRpm * span;
   // Last aus dem Gelände: bergauf zieht der Motor schwerer und brummt tiefer, bergab dreht er leichter
   const [gx, gz] = gradAt(p.x, p.z);
   const climb = p.grounded ? gx * p.fx + gz * p.fz : 0;
   target += clamp(climb, -0.5, 0.5) * span * 0.11 * throttle;
   // Anfahren mit schleifender Kupplung
-  if (!spec.electric && throttle > 0 && target < IDLE + span * 0.09) target = IDLE + span * (0.09 + 0.08 * throttle * (1 - sp / GEAR_TOP[0]));
-  // Räder drehen frei (in der Luft oder quer im Drift)
-  if ((!p.grounded || p.drifting) && throttle > 0) target = Math.max(target, IDLE + span * (0.4 + 0.33 * throttle));
+  if (!spec.electric && throttle > 0 && target < IDLE + span * 0.09) target = IDLE + span * (0.09 + 0.08 * throttle * Math.max(0, 1 - sp / (Car.classic ? GEAR_TOP[0] : p.gearTop[0])));
+  // Räder drehen frei (in der Luft oder quer im Drift; die neue Physik rechnet das selbst über die Raddrehzahl)
+  if (Car.classic && (!p.grounded || p.drifting) && throttle > 0) target = Math.max(target, IDLE + span * (0.4 + 0.33 * throttle));
+  else if (!Car.classic && p.grounded && p.drifting && !p.burnout && throttle > 0) target = Math.max(target, IDLE + span * (0.3 + 0.25 * throttle));
   target = Math.min(REDLINE + span * 0.03, target);
   if (sp < 1 && throttle === 0) target = IDLE;
   // langsamer hochdrehen, damit man das Ausdrehen in jedem Gang lange hört; schwere Diesel drehen träger
@@ -897,10 +912,12 @@ function engineSound(dt: number) {
   const surf = canalAt(p.x, p.z) > 0.5 || zoneAt(REFINERY, p.x, p.z) > 0.5 ? 2
     : roadAt(p.x, p.z) > 0.5 || Math.abs(p.x - oldRoadX(p.z)) < OLD_ROAD_HALF || (zoneAt(CITY, p.x, p.z) > 0.5 && streetAt(p.x, p.z) > 0.5) ? 1 : 0;
   sfx.surface(p.grounded ? surf : -1, sp);
-  const skid = p.grounded ? Math.min(1, Math.max(0, Math.abs(p.latSpeed) - 3) / 10) : 0;
+  // Quietschen: seitliches Rutschen, bei der neuen Physik auch durchdrehende Räder (Burnout)
+  const skid = p.grounded ? Math.min(1, Math.max(0, Math.abs(p.latSpeed) - 3) / 10 + (Car.classic ? 0 : p.slip * 0.8)) : 0;
   idleT = sp < 1 && throttle === 0 && !p.boosting ? idleT + dt : 0;
   if (idleT > ENGINE_OFF_AFTER) rpm = IDLE;
-  sfx.engine(rpm, throttle, skid, p.boosting, p.speed, live && idleT <= ENGINE_OFF_AFTER, shiftT > 0, { brake, reverse: reverse && sp > 0.3 });
+  // kaputter Motor: stottert hörbar
+  sfx.engine(rpm, p.misfire > 0 ? throttle * 0.15 : throttle, skid, p.boosting, p.speed, live && idleT <= ENGINE_OFF_AFTER, shiftT > 0, { brake, reverse: reverse && sp > 0.3 });
 }
 
 let camMode: 'chase' | 'top' = 'chase';

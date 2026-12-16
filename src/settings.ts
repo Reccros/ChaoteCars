@@ -22,6 +22,8 @@ export interface Settings {
   radar: Sight;     // Radar-Reichweite (nah/mittel/weit)
   ranks: boolean;   // Rangliste oben links anzeigen
   ambient: number;  // Umgebungsgeräusche 0..100
+  physik: 'neu' | 'alt'; // Fahrphysik: neues Zwei-Achsen-Modell oder die alte zum Vergleichen
+  schaden: 'aus' | 'leicht' | 'voll'; // wie stark Schaden aufs Fahren wirkt (nur neue Fahrphysik)
 }
 
 const KEY = 'blechbrand-settings-v1';
@@ -50,7 +52,7 @@ export function keyName(code: string) {
 }
 export const defaultSettings = (): Settings => ({
   master: 80, engine: 80, effects: 90, quality: 'hoch', shadows: true, sight: 'mittel', fov: 50, shake: true,
-  keys: defaultKeys(), aimSens: 100, invertY: false, rumble: true, deadzone: 20, camDist: 100, radar: 'mittel', ranks: true, ambient: 70,
+  keys: defaultKeys(), aimSens: 100, invertY: false, rumble: true, deadzone: 20, camDist: 100, radar: 'mittel', ranks: true, ambient: 70, physik: 'neu', schaden: 'leicht',
 });
 
 export function loadSettings(): Settings {

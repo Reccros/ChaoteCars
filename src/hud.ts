@@ -501,6 +501,9 @@ export class Hud {
             ${slider('deadzone', 'Totzone der Sticks', st.deadzone, 8, 35)}
             ${toggle('invertY', 'Zielen hoch/runter umkehren', st.invertY)}
             ${toggle('rumble', 'Vibration', st.rumble)}
+            <h3>Fahren</h3>
+            ${choice('physik', 'Fahrphysik', st.physik, ['neu', 'alt'])}
+            ${choice('schaden', 'Schaden aufs Fahren', st.schaden, ['aus', 'leicht', 'voll'])}
             <h3>Kamera und Anzeige</h3>
             ${slider('camDist', 'Kameraabstand', st.camDist, 70, 150)}
             ${choice('radar', 'Radar-Reichweite', st.radar, ['nah', 'mittel', 'weit'])}

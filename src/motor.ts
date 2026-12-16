@@ -85,6 +85,12 @@ const PROFILES: Record<string, Profile> = {
 let prof: Profile = PROFILES.rostbueffel;
 let profId = '';
 
+/** Motordaten eines Autos für die Fahrphysik: Schaltzeit, Hochdrehen und Motorart (ohne den Ton umzuschalten) */
+export function motorData(id: string) {
+  const p = PROFILES[id] ?? PROFILES.rostbueffel;
+  return { shiftTime: p.shiftTime, revRate: p.revRate, diesel: p.kind === 'diesel', electric: p.kind === 'elektro', redline: p.redline };
+}
+
 /** Daten für die Drehzahlrechnung im Hauptprogramm */
 export function engineSpec() {
   return { idle: prof.idle || 800, redline: prof.redline, electric: prof.kind === 'elektro', revRate: prof.revRate, shiftTime: prof.shiftTime };

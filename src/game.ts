@@ -8,6 +8,7 @@ import { Arena, circleSolid, groundAt, groundUnder, heightAt, solidAt, toLocal, 
 import { Explosions, boomRadius, type BoomSize } from './explosions';
 import { M } from './carmodels';
 import { CAR_SCALE, CAR_H, Car, PITCH_MIN, PITCH_MAX, type Controls } from './car';
+import { blast, hitCars, hitCircle, hitRemote, hitSolid } from './collide';
 import { Tower, TOWER_RANGE } from './tower';
 import { ArmyTruckAI } from './npc';
 import { buildMine } from './items3d';
@@ -191,6 +192,16 @@ export class Game {
     for (const r of this.remotes.list.values()) {
       const c = r.car;
       if (!r.s.alive || Math.abs(c.y - p.y) > 2.5) continue;
+      if (!Car.classic) {
+        // neue Physik: Kästen mit Drehimpuls; nur das eigene Auto wird geschoben, Schaden meldet der Rammende
+        const h = hitRemote(p, c);
+        if (h && h.impact > 10) {
+          this.hitRemote(r.id, (h.impact - 8) * 1.2 * p.def.ramBonus);
+          sfx.crash(this.vol(p) * Math.min(1, h.impact / 22));
+          this.sparks(h.px, p.y + 1, h.pz, 10, 0xffc94a);
+        }
+        continue;
+      }
       const dx = p.x - c.x, dz = p.z - c.z, d = Math.hypot(dx, dz), min = p.radius + c.radius;
       if (d >= min || d < 1e-4) continue;
       const nx = dx / d, nz = dz / d;
@@ -310,6 +321,12 @@ export class Game {
       c.flippedNow = false;
       if (c.ctl.fire && c.weapon && c.fireCd <= 0 && !c.overheated && !c.flipped) this.fire(c);
       if (c.hp < 40) this.smoke(c, dt);
+      // platter Reifen: die Felge sprüht Funken
+      if (!Car.classic && c.grounded && c.speed > 8) for (let i = 0; i < 4; i++) {
+        if (!c.flat[i] || Math.random() > dt * 12) continue;
+        const [wx, wz] = c.wheelPos(i);
+        this.sparks(wx, c.y + 0.4, wz, 3, 0xffd27a);
+      }
       if (c.boosting && !c.wasBoosting) sfx.nitro(this.vol(c));
       c.wasBoosting = c.boosting;
       if (c.boosting && Math.random() < dt * 40) {
@@ -454,7 +471,7 @@ export class Game {
       for (const c of this.cars) {
         const d = Math.hypot(c.x - f.x, c.z - f.z);
         if (!c.alive || d > 6) continue;
-        this.damage(c, f.dmg * (1 - d / 8));
+        this.damage(c, f.dmg * (1 - d / 8), null, f);
       }
       return false;
     });
@@ -492,6 +509,16 @@ export class Game {
   private collideTowers(c: Car) {
     for (const t of this.towers) {
       if (!t.alive || c.y > t.baseY + t.def.height) continue;
+      if (!Car.classic) {
+        // neue Physik: Auto als Kasten, Stoß im Berührungspunkt (schräg getroffen dreht es sich weg)
+        const h = hitCircle(c, t.x, t.z, t.radius, true);
+        if (h && h.impact > 8) {
+          this.damageTower(t, (h.impact - 6) * 2.2 * c.def.ramBonus * c.mass / 1.4, c);
+          this.sparks(h.px, c.y + 1, h.pz, 14, 0xffc94a);
+          sfx.crash(this.vol(c) * Math.min(1, h.impact / 22));
+        }
+        continue;
+      }
       const dx = c.x - t.x, dz = c.z - t.z;
       const d = Math.hypot(dx, dz), min = c.radius + t.radius;
       if (d >= min || d < 1e-5) continue;
@@ -515,6 +542,20 @@ export class Game {
     for (let i = 0; i < this.cars.length; i++) for (let j = i + 1; j < this.cars.length; j++) {
       const a = this.cars[i], b = this.cars[j];
       if (!a.alive || !b.alive || Math.abs(a.y - b.y) > 2.5) continue;
+      if (!Car.classic) {
+        // neue Physik: Stoß im Berührungspunkt; wer seitlich oder am Heck getroffen wird, kommt ins Drehen
+        const h = hitCars(a, b);
+        if (h && h.impact > 9) {
+          const va = -(a.vx * h.nx + a.vz * h.nz), vb = b.vx * h.nx + b.vz * h.nz;
+          const base = (h.impact - 7) * 1.2;
+          const at = { x: h.px, z: h.pz };
+          this.damage(b, base * a.def.ramBonus * (0.5 + Math.max(0, va) / (h.impact + 1)), a, at);
+          this.damage(a, base * b.def.ramBonus * (0.5 + Math.max(0, vb) / (h.impact + 1)), b, at);
+          this.sparks(h.px, (a.y + b.y) / 2 + 1, h.pz, 12, 0xffc94a);
+          sfx.crash(this.vol(a) * Math.min(1, h.impact / 22));
+        }
+        continue;
+      }
       const dx = a.x - b.x, dz = a.z - b.z, d = Math.hypot(dx, dz), min = a.radius + b.radius;
       if (d >= min || d < 1e-4) continue;
       const nx = dx / d, nz = dz / d, push = (min - d) / 2;
@@ -542,6 +583,14 @@ export class Game {
     for (const s of this.arena.solids) {
       if (c.y > s.y + s.h + 0.3) continue;
       if (c.y + 2.2 < s.y) continue; // Auto fährt unter dem Hindernis durch (Unterwelt)
+      if (!Car.classic) {
+        const h = hitSolid(c, s);
+        if (h && h.impact > 10) {
+          this.sparks(h.px, c.y + 1, h.pz, 10, 0xffc94a);
+          sfx.crash(this.vol(c) * Math.min(1, h.impact / 22));
+        }
+        continue;
+      }
       let nx = 0, nz = 0, pen = 0;
       if (s.kind === 'circle') {
         const dx = c.x - s.x, dz = c.z - s.z, d = Math.hypot(dx, dz), min = s.r + c.radius;
@@ -850,7 +899,7 @@ export class Game {
         for (const c of this.cars) {
           if (!c.alive || c === s.owner || !(c.npc || s.owner.npc)) continue;
           if ((c.x - s.x) ** 2 + (c.y + 1.7 * CAR_H - s.y) ** 2 + (c.z - s.z) ** 2 < (c.radius + 0.4) ** 2) {
-            this.damage(c, s.dmg, s.owner);
+            this.damage(c, s.dmg, s.owner, s);
             this.sparks(s.x, s.y, s.z, 4, 0xffb04a);
             sfx.hitMetal(this.vol(c) * 0.6);
             dead = true;
@@ -875,7 +924,7 @@ export class Game {
         for (const c of this.cars) {
           if (!c.alive) continue;
           if ((c.x - s.x) ** 2 + (c.y + 1.7 * CAR_H - s.y) ** 2 + (c.z - s.z) ** 2 < (c.radius + 0.5) ** 2) {
-            this.damage(c, s.dmg);
+            this.damage(c, s.dmg, null, s);
             if (s.laser) {
               this.sparks(s.x, s.y, s.z, 12, 0xff3a22);
               this.particle(s.x, s.y, s.z, 0, 0.4, 0, 0.22, 1.2, 0xff2a1a, 6, 0, true);
@@ -1106,7 +1155,7 @@ export class Game {
         const d = Math.hypot(c.x - x, c.z - z);
         if (d > radius + c.radius) continue;
         hitSomething = true;
-        this.damage(c, dmg * 0.8 * (1 - d / (radius + c.radius)), by);
+        this.damage(c, dmg * 0.8 * (1 - d / (radius + c.radius)), by, { x, z });
       }
     }
     if (hurtCars) {
@@ -1114,7 +1163,18 @@ export class Game {
         const d = Math.hypot(c.x - x, c.z - z);
         if (!c.alive || d > radius) continue;
         const k = 1 - d / radius;
-        this.damage(c, dmg * k);
+        this.damage(c, dmg * k, null, { x, z });
+        if (!Car.classic) {
+          // neue Physik: die Welle trifft die nahe Seite der Karosserie: das Auto dreht sich weg und kippt von der
+          // Explosion weg (Welle von links → rollt nach rechts, vorn → Nase hoch), mit etwas Zufall
+          const hit = blast(c, x, z, 26 * k);
+          if (c.grounded) { c.grounded = false; c.vy = 7 + 12 * k; }
+          const rnd = () => 0.8 + Math.random() * 0.4;
+          c.tumble((hit.side >= 0 ? 1 : -1) * (1.5 + 2.5 * Math.abs(hit.side)) * k * rnd(), -hit.along * 2.5 * k * rnd());
+          // direkt am Rad: der Reifen platzt
+          if (k > 0.55 && Car.damageFx > 0 && Math.random() < 0.35 * Car.damageFx * 2) c.puncture(x, z);
+          continue;
+        }
         // Druckwelle schleudert das Auto weg
         const nx = (c.x - x) / (d || 1), nz = (c.z - z) / (d || 1);
         c.vx += nx * 26 * k; c.vz += nz * 26 * k;
@@ -1140,9 +1200,11 @@ export class Game {
   }
 
   // ---------- Spieler ----------
-  damage(c: Car, amount: number, by: Car | null = null) {
+  damage(c: Car, amount: number, by: Car | null = null, at?: { x: number; z: number }) {
     if (!c.alive || c.invuln > 0 || amount <= 0) return;
     c.hp -= amount;
+    // neue Physik: die getroffene Zone wirkt aufs Fahren (Motor, Spur)
+    if (at && !Car.classic) c.hitZone(at.x, at.z, amount);
     if (c.npc) this.npcs.find((n) => n.car === c)?.provoked(by);
     if (c.hp <= 0) {
       this.kill(c);
@@ -1199,6 +1261,7 @@ export class Game {
         p.repairT -= dt;
         if (p.hp >= p.maxHp || p.repairT <= 0) {
           p.repairT = 0;
+          p.repairDamage(p.hp >= p.maxHp);
           sfx.repairDone();
           this.popAt(p.x, p.y + 3.5, p.z, p.hp >= p.maxHp ? 'Wie neu!' : 'Geflickt!', true);
         }
