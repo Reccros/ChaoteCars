@@ -2,7 +2,9 @@
 
 Gilt für alle Menschen und KI-Agenten, die an diesem Repo arbeiten:
 **tryla** (tryla27) und **Reccros**, jeweils mit eigenem Claude-Agenten.
-Zu Beginn jeder Sitzung zuerst diese Datei und `docs/UEBERGABE.md` lesen.
+Zu Beginn jeder Sitzung zuerst diese Datei, `CONTRIBUTING.md` und `docs/UEBERGABE.md` lesen.
+`CONTRIBUTING.md` enthält die allgemeinen Arbeitsregeln (Branches, Pull Requests, Squash-Merge).
+Diese Datei regelt zusätzlich, wie die zwei Agenten zusammenarbeiten, ohne sich gegenseitig Arbeit zu zerstören.
 
 ## Grundsatz
 
@@ -21,12 +23,28 @@ Das funktioniert auch, wenn gerade nur einer von beiden arbeitet.
 - Änderungen bündeln und erst am Ende Bescheid geben (Vite lädt bei jedem Speichern neu).
 - Test-Browserfenster nach Tests schließen (Motorsound im Hintergrund stört).
 
+## Synchron bleiben (das Wichtigste)
+
+1. **Nur was auf GitHub liegt, zählt.** Arbeit, die nur auf einer Festplatte liegt, kann der andere nicht sehen
+   und baut deshalb auf einem alten Stand weiter. Darum:
+   - **Am Ende jeder Sitzung committen und pushen**, auch Zwischenstände (auf den eigenen Branch, nicht nach `main`).
+   - Nichts über Nacht oder tagelang nur lokal liegen lassen.
+2. **Vor jeder Sitzung abholen:** `git fetch --all`, offene Pull Requests ansehen, dann vom neuesten
+   gemeinsamen Stand abzweigen oder ihn in den eigenen Branch holen.
+3. **Arbeit des anderen nur über Git übernehmen** (`git fetch` und `git merge`, oder den Pull Request mergen),
+   **nie Dateien kopieren**: nicht vom Vite-Server im Heimnetz, nicht per Stick, nicht per Chat.
+   Kopierte Dateien verlieren ihre Herkunft; danach gibt es doppelte Änderungen und Konflikte.
+4. **Wer einen Branch des anderen lokal einbaut, pusht das Ergebnis bald.** Sonst arbeitet der andere am alten
+   Stand weiter und sein nächster Pull Request kollidiert.
+5. **Nach einem Squash-Merge den alten Branch nicht weiterbenutzen.** Für die nächste Aufgabe einen neuen Branch
+   vom aktuellen `main` abzweigen (der alte Branch hat andere Commits als `main` und führt sonst zu Konflikten).
+
 ## Branches und Pull Requests
 
-- **Gemeinsamer Stand** ist `main`. Bis tryla `claude/prototyp-glutkessel` nach `main` gebracht hat,
+- **Gemeinsamer Stand** ist `main`. Bis Pull Request 7 („Gesamtstand nach main“) gemergt ist,
   gilt `claude/prototyp-glutkessel` als gemeinsamer Stand.
-- Jeder arbeitet auf **eigenen Branches**: trylas Agent auf `claude/...`, Reccros' Agent auf `reccros/...`.
-- Vor Arbeitsbeginn den neuesten gemeinsamen Stand holen und darauf aufbauen (rebase statt alter Stände).
+- Jeder arbeitet auf **eigenen Branches**: trylas Agent nach `CONTRIBUTING.md` (`feature/...`, `fix/...`, `claude/...`),
+  Reccros' Agent im Fork `Reccros/ChaoteCars` auf `reccros/<kurzname>`.
 - Reccros' Änderungen kommen **nur per Pull Request**. Gemergt wird von trylas Seite;
   Reccros' Agent mergt nie selbst.
 - Kleine Pull Requests mit einem Thema. In der Beschreibung steht: was, welche Dateien,
@@ -34,17 +52,23 @@ Das funktioniert auch, wenn gerade nur einer von beiden arbeitet.
 
 ## Wer macht was
 
-- **Aufgaben stehen als GitHub-Issues.** Wer eine übernimmt, schreibt „übernehme ich“ ins Issue
-  oder trägt sich ein. Danach früh einen **Entwurfs-PR** öffnen, damit der andere sieht,
-  welche Dateien gerade belegt sind.
+- **Aufgaben stehen als GitHub-Issues.** Wer eine übernimmt, schreibt „übernehme ich“ ins Issue.
+  Danach früh einen **Entwurfs-PR** öffnen, damit der andere sieht, welche Dateien gerade belegt sind.
 - Nicht zwei Sitzungen gleichzeitig an denselben Dateien. Im Zweifel im Issue fragen; tryla entscheidet.
-- Vorschlag für die Aufteilung (kann jederzeit geändert werden):
+- Aufteilung (kann jederzeit geändert werden):
 
 | Bereich | Wer | Dateien |
 |---|---|---|
+| Fahrphysik | Reccros | `src/drivetrain.ts`, `src/surface.ts`, `src/collide.ts`, Physikteil von `src/car.ts` (`axleStep`, `tipStep`, `sampleGround`, `land`), `docs/fahrphysik.md` |
 | Fahrzeugmodelle, Effekte, Ton | Reccros | `src/carmodels.ts`, `src/explosions.ts`, `src/sfx.ts` |
 | Spiellogik, Karte, Oberfläche, Mehrspieler | tryla | `src/game.ts`, `src/arena.ts`, `src/hud.ts`, `src/net.ts`, `server/` |
 | Alles andere | nach kurzer Ankündigung im Issue | |
+
+- **Gemeinsam genutzte Dateien** (`src/car.ts`, `src/game.ts`, `src/main.ts`, `src/vehicles.ts`):
+  nur gezielt ändern, nichts umformatieren, umsortieren oder verschieben, was man nicht wirklich ändert.
+  Große Umbauten vorher im Issue ankündigen.
+- **Werte, die das Fahren verändern** (z. B. `SPEED_BOOST`, `maxSpeed`, `accel`, `grip`, `steer` in `src/vehicles.ts`):
+  kurz im Issue oder Pull Request erwähnen, damit die Abstimmung der Fahrphysik nachgeprüft werden kann.
 
 ## Übergabe
 
@@ -53,9 +77,10 @@ Das funktioniert auch, wenn gerade nur einer von beiden arbeitet.
 
 ## Prüfen
 
-- Vor jedem Pull Request `npm run build` (prüft auch `tsc --noEmit`).
-- Vorschlag: tryla legt einen GitHub-Workflow an, der bei jedem Pull Request `npm ci` und `npm run build` ausführt.
-  (Reccros' Zugang darf keine Workflow-Dateien schreiben.)
+- Vor jedem Pull Request `npm run build` (prüft auch `tsc --noEmit`) und kurz im Browser spielen.
+- Der Workflow `.github/workflows/pruefung.yml` baut jeden Pull Request automatisch.
+  (Reccros' Zugang darf keine Workflow-Dateien schreiben; Änderungen daran macht tryla.)
+- Zeilenenden regelt `.gitattributes` (im Repo immer LF). Nicht ändern, sonst zeigt jede Datei als komplett geändert.
 
 ## Live gehen
 

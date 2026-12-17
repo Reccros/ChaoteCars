@@ -1,0 +1,11 @@
+# Zeilenenden: im Repo immer LF, egal wie Git auf dem jeweiligen Rechner eingestellt ist.
+# So zeigt ein Commit nie eine komplette Datei als geändert, nur weil sich die Zeilenenden geändert haben.
+* text=auto
+# Windows-Startskripte brauchen CRLF auf der Platte
+*.bat text eol=crlf
+*.ps1 text eol=crlf
+# Bilder und gebaute Dateien nie umwandeln
+*.png binary
+*.jpg binary
+*.ico binary
+*.glb binary
